@@ -41,22 +41,25 @@ fn write_skill(path: &Path, doc: &str) -> Result<(), String> {
 /// One line for each copy that `install` would write and that holds another
 /// shim, since nothing else refreshes it. A copy that cannot be read is no copy.
 fn stale_warnings(env: &Env) -> Vec<String> {
-    let mut stale: Vec<(PathBuf, Scope)> = Target::ALL
+    let mut stale: Vec<(PathBuf, &str)> = Target::ALL
         .into_iter()
-        .flat_map(|t| Scope::ALL.map(|s| (skill_path(t, s, env), s)))
+        .flat_map(|t| Scope::ALL.map(|s| (skill_path(t, s, env), install_command(s))))
         .filter(|(path, _)| fs::read(path).is_ok_and(|doc| doc != SHIM.as_bytes()))
         .collect();
+    // Both scopes of one target come next to each other: when cwd is $HOME
+    // they name one file.
     stale.dedup_by(|a, b| a.0 == b.0);
     stale
         .into_iter()
-        .map(|(path, scope)| {
-            let fix = match scope {
-                Scope::User => "tarmac skill install",
-                Scope::Project => "tarmac skill install --scope project",
-            };
-            format!("tarmac: the installed skill at {} is out of date; run {fix}", path.display())
-        })
+        .map(|(path, fix)| format!("tarmac: the installed skill at {} is out of date; run {fix}", path.display()))
         .collect()
+}
+
+fn install_command(scope: Scope) -> &'static str {
+    match scope {
+        Scope::User => "tarmac skill install",
+        Scope::Project => "tarmac skill install --scope project",
+    }
 }
 
 /// Returns the exit code: 0 ok, 1 a target failed, 2 usage.
@@ -65,7 +68,9 @@ pub(crate) fn run(args: &[String]) -> i32 {
         None => {
             print!("{GUIDE}");
             if let Ok(env) = Env::read_process() {
-                stale_warnings(&env).iter().for_each(|w| eprintln!("{w}"));
+                for warning in stale_warnings(&env) {
+                    eprintln!("{warning}");
+                }
             }
             0
         }
@@ -153,7 +158,7 @@ mod tests {
     #[test]
     fn every_copy_that_differs_is_named_with_the_install_that_fixes_it() {
         let dir = crate::fixtures::scratch();
-        let e = Env { home: dir.join("home"), claude_config_dir: None, cwd: dir.join("repo") };
+        let e = Env { home: dir.join("home"), cwd: dir.join("repo"), ..env() };
         let stale = |t, s| {
             let path = skill_path(t, s, &e);
             put(&path, "an older shim");
@@ -176,7 +181,7 @@ mod tests {
     #[test]
     fn a_copy_that_both_scopes_name_is_named_once() {
         let dir = crate::fixtures::scratch();
-        let e = Env { home: dir.clone(), claude_config_dir: None, cwd: dir };
+        let e = Env { home: dir.clone(), cwd: dir, ..env() };
         let path = skill_path(Target::ClaudeCode, Scope::User, &e);
         put(&path, "an older shim");
         assert_eq!(stale_warnings(&e), [warning(&path, "tarmac skill install")]);
