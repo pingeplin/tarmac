@@ -188,9 +188,10 @@ hook sees only when claude started from the same shell. codex is skipped for now
 `tarmac hooks run` reads the hook's JSON on stdin and sends the report; outside
 a Tarmac terminal it does nothing. It never writes to stdout.
 
-{DEV_HELP}`tarmac skill` never talks to the daemon. `install` writes one SKILL.md per
-target — claude-code (~/.claude/skills) and codex (~/.agents/skills) — and
-accepts:
+{DEV_HELP}`tarmac skill` never talks to the daemon. After the guide it names, on
+stderr, each installed SKILL.md that differs from this binary's, at either
+scope. `install` writes one SKILL.md per target — claude-code (~/.claude/skills)
+and codex (~/.agents/skills) — and accepts:
 ";
 
 const HELP_TAIL_FMT: &str = "

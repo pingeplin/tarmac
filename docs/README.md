@@ -76,8 +76,9 @@ in the repo settings, not to push around it.
 `tarmac skill` prints.
 [`../core/crates/tarmac-cli/src/SKILL.md`](../core/crates/tarmac-cli/src/SKILL.md) is the
 shim `tarmac skill install` copies into an agent's skills directory, frontmatter
-and all. An installed copy is never refreshed, so the shim holds no rule: it
-tells the agent to run `tarmac skill`. A new rule goes in the guide.
+and all. An installed copy is never refreshed, so the shim holds no rule and
+names no feature, not even in its description: it tells the agent to run
+`tarmac skill`. A new rule or feature goes in the guide.
 
 They carry no status banner and are not classified here because they are
 **not repo docs**: both are embedded verbatim in the CLI. Edit them as product

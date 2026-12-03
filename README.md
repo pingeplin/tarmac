@@ -195,8 +195,9 @@ agent how to surface files and how to author HTML cards that satisfy the board's
 sandbox and zoom model. `tarmac skill install` copies a short shim,
 [`core/crates/tarmac-cli/src/SKILL.md`](core/crates/tarmac-cli/src/SKILL.md), into Claude
 Code (`~/.claude/skills`) and Codex (`~/.agents/skills`). The shim holds no
-rule: it tells the agent to run `tarmac skill`, so the guide an agent reads is
-always the one of the installed CLI.
+rule and names no feature: it tells the agent to run `tarmac skill`, so the guide
+an agent reads is always the one of the installed CLI. `tarmac skill` names on
+stderr an installed shim that is out of date.
 
 ## Repo layout
 

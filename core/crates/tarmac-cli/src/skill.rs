@@ -5,8 +5,11 @@
 //! checkout to read them from. `GUIDE.md` is printed verbatim, so it is always
 //! the guide of the binary that ran. `SKILL.md` is copied verbatim and nothing
 //! refreshes a copy after an update, so it is a shim that names the verb and
-//! carries no rule that could go stale. Keep both self-contained (no repo paths,
-//! no relative links): they are read on a machine with no checkout.
+//! carries no rule that could go stale: its description and its trigger name no
+//! feature, because an agent reads them before it runs any command. Printing the
+//! guide names each installed copy that differs on stderr. Keep both
+//! self-contained (no repo paths, no relative links): they are read on a machine
+//! with no checkout.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -35,11 +38,35 @@ fn write_skill(path: &Path, doc: &str) -> Result<(), String> {
     fs::write(path, doc).map_err(|e| format!("cannot write {}: {e}", path.display()))
 }
 
+/// One line for each copy that `install` would write and that holds another
+/// shim, since nothing else refreshes it. A copy that cannot be read is no copy.
+fn stale_warnings(env: &Env) -> Vec<String> {
+    let mut stale: Vec<(PathBuf, Scope)> = Target::ALL
+        .into_iter()
+        .flat_map(|t| Scope::ALL.map(|s| (skill_path(t, s, env), s)))
+        .filter(|(path, _)| fs::read(path).is_ok_and(|doc| doc != SHIM.as_bytes()))
+        .collect();
+    stale.dedup_by(|a, b| a.0 == b.0);
+    stale
+        .into_iter()
+        .map(|(path, scope)| {
+            let fix = match scope {
+                Scope::User => "tarmac skill install",
+                Scope::Project => "tarmac skill install --scope project",
+            };
+            format!("tarmac: the installed skill at {} is out of date; run {fix}", path.display())
+        })
+        .collect()
+}
+
 /// Returns the exit code: 0 ok, 1 a target failed, 2 usage.
 pub(crate) fn run(args: &[String]) -> i32 {
     match args.first().map(String::as_str) {
         None => {
             print!("{GUIDE}");
+            if let Ok(env) = Env::read_process() {
+                stale_warnings(&env).iter().for_each(|w| eprintln!("{w}"));
+            }
             0
         }
         Some("install") => install(&args[1..]),
@@ -115,6 +142,46 @@ mod tests {
         assert_skill_path(&e, Target::Codex, Scope::User, "/home/u/.agents/skills/tarmac/SKILL.md");
     }
 
+    fn put(path: &Path, doc: &str) {
+        write_skill(path, doc).unwrap();
+    }
+
+    fn warning(path: &Path, fix: &str) -> String {
+        format!("tarmac: the installed skill at {} is out of date; run {fix}", path.display())
+    }
+
+    #[test]
+    fn every_copy_that_differs_is_named_with_the_install_that_fixes_it() {
+        let dir = crate::fixtures::scratch();
+        let e = Env { home: dir.join("home"), claude_config_dir: None, cwd: dir.join("repo") };
+        let stale = |t, s| {
+            let path = skill_path(t, s, &e);
+            put(&path, "an older shim");
+            path
+        };
+        let claude_user = stale(Target::ClaudeCode, Scope::User);
+        let codex_project = stale(Target::Codex, Scope::Project);
+        put(&skill_path(Target::Codex, Scope::User, &e), SHIM);
+        fs::create_dir_all(skill_path(Target::ClaudeCode, Scope::Project, &e)).unwrap();
+
+        assert_eq!(
+            stale_warnings(&e),
+            [
+                warning(&claude_user, "tarmac skill install"),
+                warning(&codex_project, "tarmac skill install --scope project"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_copy_that_both_scopes_name_is_named_once() {
+        let dir = crate::fixtures::scratch();
+        let e = Env { home: dir.clone(), claude_config_dir: None, cwd: dir };
+        let path = skill_path(Target::ClaudeCode, Scope::User, &e);
+        put(&path, "an older shim");
+        assert_eq!(stale_warnings(&e), [warning(&path, "tarmac skill install")]);
+    }
+
     /// The frontmatter as key → value, so the contract can be asserted without
     /// pinning key order or forbidding a future third key.
     fn frontmatter() -> Vec<(&'static str, &'static str)> {
@@ -142,6 +209,41 @@ mod tests {
         assert!(SHIM.contains("`tarmac skill`"));
         assert!(SHIM.contains("tarmac open <path>"));
         assert!(!SHIM.contains("tarmac-zoom"));
+    }
+
+    /// The words of the shim, lower case. `_` joins a word, so the variable
+    /// `TARMAC_TERM_ID` does not name the verb `term`.
+    fn shim_words() -> Vec<String> {
+        SHIM.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .filter(|w| !w.is_empty())
+            .map(str::to_lowercase)
+            .collect()
+    }
+
+    // Read from `--help`, so a verb added later is held out of the shim too: an
+    // installed shim is never refreshed, so a verb it names goes stale with it.
+    #[test]
+    fn the_shim_names_no_verb_but_open_and_skill() {
+        let help = crate::help::text();
+        let verbs: Vec<&str> = help
+            .lines()
+            .filter_map(|l| l.strip_prefix("    tarmac "))
+            .filter_map(|l| l.split_whitespace().next())
+            .filter(|v| !v.starts_with('-') && !["open", "skill"].contains(v))
+            .collect();
+        assert!(verbs.contains(&"term") && verbs.contains(&"push"), "no verbs read from --help: {verbs:?}");
+        let words = shim_words();
+        for verb in verbs {
+            assert!(!words.iter().any(|w| w == verb), "the shim names the verb `{verb}`");
+        }
+    }
+
+    #[test]
+    fn the_shim_names_no_card_kind() {
+        let words = shim_words();
+        for kind in ["html", "markdown"] {
+            assert!(!words.iter().any(|w| w == kind), "the shim names `{kind}`");
+        }
     }
 
     #[test]
