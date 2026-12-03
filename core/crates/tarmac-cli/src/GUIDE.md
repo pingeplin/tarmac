@@ -229,9 +229,16 @@ card stays prime and keeps the keys. With `wait`, one agent can start a second
 and wait for it:
 
 ```sh
-id=$(tarmac term new "claude 'review the diff in this repo'" | jq -r .term)
+id=$(tarmac term new "claude -n review-diff 'review the diff in this repo'" | jq -r .term)
 tarmac wait --report done --term "$id" --timeout 3600000
 ```
+
+Name every agent session you open, as `claude -n <name>` does. Use a short
+name that tells the task and that no other open session has. Without a name,
+Claude Code calls the session after its folder, such as `tarmac-3f`, and the
+user cannot tell your sessions apart. The name shows on the card, in Claude
+Code's list of running sessions and in its `@` picker. The terminal id is for
+`tarmac wait`; the name is how the user and other sessions find the agent.
 
 Exit status: `0` the terminal runs and the command is typed when its shell
 takes keys, `1` a refusal or a failure (the line on stderr says which), `2`
@@ -241,7 +248,7 @@ Hazards:
 
 - **One line, at most 4096 characters**, with no control or invisible
   characters. Give a long prompt by file:
-  `tarmac term new 'claude "$(cat brief.md)"'`.
+  `tarmac term new 'claude -n <name> "$(cat brief.md)"'`.
 - **After `the app did not answer`, the card can still open.** Run
   `tarmac terms` before you retry, or you get two.
 - **A board must be ready in the app.** It must have been shown once since
