@@ -6,12 +6,14 @@
 //! the guide of the binary that ran. `SKILL.md` is copied verbatim and nothing
 //! refreshes a copy after an update, so it is a shim that names the verb and
 //! carries no rule that could go stale: its description and its trigger name no
-//! feature, because an agent reads them before it runs any command. Printing the
+//! verb but `open` and `skill` and no card kind, only uses, because an agent
+//! reads them before it runs any command. Printing the
 //! guide names each installed copy that differs on stderr. Keep both
 //! self-contained (no repo paths, no relative links): they are read on a machine
 //! with no checkout.
 
 use std::fs;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use crate::agents::{Env, FLAGS_USAGE, Scope, Target, parse_flags};
@@ -39,18 +41,20 @@ fn write_skill(path: &Path, doc: &str) -> Result<(), String> {
 }
 
 /// One line for each copy that `install` would write and that holds another
-/// shim, since nothing else refreshes it. A copy that cannot be read is no copy.
+/// shim, since nothing else refreshes it. Only a regular file is read: a FIFO
+/// would wait for a writer. A file that two paths reach, as both scopes do when
+/// the cwd is `$HOME`, is named once, by the first: its user scope.
 fn stale_warnings(env: &Env) -> Vec<String> {
-    let mut stale: Vec<(PathBuf, &str)> = Target::ALL
+    let mut seen = Vec::new();
+    Target::ALL
         .into_iter()
         .flat_map(|t| Scope::ALL.map(|s| (skill_path(t, s, env), install_command(s))))
-        .filter(|(path, _)| fs::read(path).is_ok_and(|doc| doc != SHIM.as_bytes()))
-        .collect();
-    // Both scopes of one target come next to each other: when cwd is $HOME
-    // they name one file.
-    stale.dedup_by(|a, b| a.0 == b.0);
-    stale
-        .into_iter()
+        .filter(|(path, _)| {
+            let Some(meta) = fs::metadata(path).ok().filter(fs::Metadata::is_file) else { return false };
+            let first = !seen.contains(&(meta.dev(), meta.ino()));
+            seen.push((meta.dev(), meta.ino()));
+            first && fs::read(path).is_ok_and(|doc| doc != SHIM.as_bytes())
+        })
         .map(|(path, fix)| format!("tarmac: the installed skill at {} is out of date; run {fix}", path.display()))
         .collect()
 }
@@ -187,6 +191,33 @@ mod tests {
         assert_eq!(stale_warnings(&e), [warning(&path, "tarmac skill install")]);
     }
 
+    #[test]
+    fn a_copy_reached_through_a_symlinked_cwd_is_named_once_for_its_user_scope() {
+        let dir = crate::fixtures::scratch();
+        let home = dir.join("home");
+        fs::create_dir_all(&home).unwrap();
+        std::os::unix::fs::symlink(&home, dir.join("link")).unwrap();
+        let e = Env { home, cwd: dir.join("link"), ..env() };
+        let path = skill_path(Target::ClaudeCode, Scope::User, &e);
+        put(&path, "an older shim");
+        assert_eq!(stale_warnings(&e), [warning(&path, "tarmac skill install")]);
+    }
+
+    // Reading a FIFO waits for a writer, so `tarmac skill` would hang on one.
+    // The writer here opens only once something reads, so a read shows up as
+    // a stale line rather than a hung test.
+    #[test]
+    fn only_a_regular_file_is_read() {
+        let dir = crate::fixtures::scratch();
+        let e = Env { home: dir.join("home"), cwd: dir.join("repo"), ..env() };
+        let path = skill_path(Target::ClaudeCode, Scope::User, &e);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        assert!(std::process::Command::new("mkfifo").arg(&path).status().unwrap().success());
+        let writer = path.clone();
+        std::thread::spawn(move || fs::write(writer, "an older shim"));
+        assert_eq!(stale_warnings(&e), Vec::<String>::new());
+    }
+
     /// The frontmatter as key → value, so the contract can be asserted without
     /// pinning key order or forbidding a future third key.
     fn frontmatter() -> Vec<(&'static str, &'static str)> {
@@ -206,7 +237,9 @@ mod tests {
     fn the_shim_is_a_valid_skill_for_both_agents() {
         assert_eq!(field("name"), SKILL_NAME);
         assert!(SKILL_NAME.len() <= 64, "Codex caps `name` at 64 chars");
-        assert!(!field("description").trim_matches('"').trim().is_empty());
+        let description = field("description").trim_matches('"').trim();
+        assert!(!description.is_empty());
+        assert!(description.chars().count() <= 1024, "Codex once capped `description` at 1024 chars");
     }
 
     #[test]
@@ -216,10 +249,11 @@ mod tests {
         assert!(!SHIM.contains("tarmac-zoom"));
     }
 
-    /// The words of the shim, lower case. `_` joins a word, so the variable
-    /// `TARMAC_TERM_ID` does not name the verb `term`.
-    fn shim_words() -> Vec<String> {
-        SHIM.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+    /// The words of `text`, lower case. `_` and `-` join a word, so the variable
+    /// `TARMAC_TERM_ID` does not name the verb `term`, and a verb spelled with
+    /// a hyphen stays one word.
+    fn words(text: &str) -> Vec<String> {
+        text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
             .filter(|w| !w.is_empty())
             .map(str::to_lowercase)
             .collect()
@@ -237,7 +271,8 @@ mod tests {
             .filter(|v| !v.starts_with('-') && !["open", "skill"].contains(v))
             .collect();
         assert!(verbs.contains(&"term") && verbs.contains(&"push"), "no verbs read from --help: {verbs:?}");
-        let words = shim_words();
+        assert!(words("run `hook-me` now").contains(&"hook-me".to_string()), "a hyphenated verb splits");
+        let words = words(SHIM);
         for verb in verbs {
             assert!(!words.iter().any(|w| w == verb), "the shim names the verb `{verb}`");
         }
@@ -245,7 +280,7 @@ mod tests {
 
     #[test]
     fn the_shim_names_no_card_kind() {
-        let words = shim_words();
+        let words = words(SHIM);
         for kind in ["html", "markdown"] {
             assert!(!words.iter().any(|w| w == kind), "the shim names `{kind}`");
         }

@@ -1,6 +1,6 @@
 ---
 name: tarmac
-description: "Tarmac is the terminal cockpit you may be running in: an infinite board of live cards beside your terminal, driven by the `tarmac` command. Use this skill whenever you work inside Tarmac (TARMAC_TERM_ID is set), before you run any `tarmac` command, when a file is worth showing the user as a card on the board, when you write a page, chart or summary for the user to see on the board, or when you want to start another agent session or command beside this terminal. It tells you to run `tarmac skill`, which prints the current guide."
+description: "Use this skill whenever you work inside Tarmac (TARMAC_TERM_ID is set) or are about to run any `tarmac` command, when you want to start another agent session or command beside this terminal, when a file is worth showing the user as a card on the board, or when you write a page, chart or summary for the user to see on the board. Tarmac is the terminal cockpit you may be running in: a board of live cards beside your terminal. Run `tarmac skill` first; it prints the current guide."
 ---
 
 # Tarmac
