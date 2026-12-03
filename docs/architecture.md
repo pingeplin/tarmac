@@ -46,7 +46,10 @@ depends on `serde_json`, and on nothing else beyond the protocol crate and
 prints the agent-facing guide (`core/crates/tarmac-cli/src/GUIDE.md`, embedded in
 the binary); `tarmac skill install` copies a shim (`SKILL.md` beside it) into
 each supported agent's skills directory, which tells the agent to run
-`tarmac skill` and so cannot go stale with the guide.
+`tarmac skill`. Its description and trigger name no verb but `open` and
+`skill` and no card kind, only uses, so a new verb leaves an installed copy
+current; `tarmac skill` names on stderr each installed copy that differs from
+the binary's.
 Another family, `tarmac dev <verb>`, talks to the **app** rather than the daemon,
 over a second socket the app owns (`tarmac-dev.sock`, beside the daemon's in the
 same per-channel dir; override `TARMAC_DEV_SOCKET`). It is the in-app QA driver

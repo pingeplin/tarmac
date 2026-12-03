@@ -48,6 +48,8 @@ impl Target {
 }
 
 impl Scope {
+    pub(crate) const ALL: [Scope; 2] = [Scope::User, Scope::Project];
+
     pub(crate) fn parse(s: &str) -> Option<Self> {
         match s {
             "user" => Some(Scope::User),
@@ -72,7 +74,8 @@ impl Env {
         Self::read_process().map_err(|e| eprintln!("tarmac: {e}")).ok()
     }
 
-    fn read_process() -> Result<Self, String> {
+    /// The process's own, with no word on stderr when it cannot be read.
+    pub(crate) fn read_process() -> Result<Self, String> {
         let home = crate::env_override("HOME").ok_or_else(|| "HOME is not set".to_string())?;
         let cwd = std::env::current_dir().map_err(|e| format!("cannot read cwd: {e}"))?;
         Ok(Env {

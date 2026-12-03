@@ -239,6 +239,50 @@ fn skill_prints_the_guide_with_no_frontmatter() {
     assert!(text.contains("tarmac-zoom"));
 }
 
+const GUIDE: &str = include_str!("../src/GUIDE.md");
+
+/// `tarmac skill` with HOME at `home` and the working directory at a scratch
+/// dir of its own, so the project scope it checks holds no copy.
+fn guide_in(home: &Path) -> Report {
+    Report::of(skill_in(home).current_dir(scratch()))
+}
+
+#[track_caller]
+fn assert_guide_only(out: &Report) {
+    assert_eq!((out.code(), out.stdout.as_str(), out.stderr.as_str()), (Some(0), GUIDE, ""));
+}
+
+#[test]
+fn skill_names_a_stale_installed_copy_on_stderr_and_keeps_stdout_the_guide() {
+    let home = scratch();
+    let path = claude_skill(&home);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, "---\nname: tarmac\ndescription: an older shim\n---\n").unwrap();
+
+    let out = guide_in(&home);
+    assert_eq!(out.code(), Some(0));
+    assert_eq!(out.stdout, GUIDE);
+    assert_eq!(
+        out.one_stderr_line(),
+        format!("tarmac: the installed skill at {} is out of date; run tarmac skill install\n", path.display())
+    );
+}
+
+#[test]
+fn skill_says_nothing_on_stderr_with_a_current_copy_or_none() {
+    let home = scratch();
+    assert_guide_only(&guide_in(&home));
+    assert!(install(&home).status.success());
+    assert_guide_only(&guide_in(&home));
+}
+
+#[test]
+fn skill_without_home_prints_the_guide_and_nothing_else() {
+    let out =
+        Report::of(tarmac().env_remove("HOME").env_remove("CLAUDE_CONFIG_DIR").current_dir(scratch()).arg("skill"));
+    assert_guide_only(&out);
+}
+
 #[test]
 fn skill_never_talks_to_the_daemon() {
     let home = scratch();
