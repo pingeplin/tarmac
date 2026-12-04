@@ -180,6 +180,24 @@ final class DevSocketTests: XCTestCase {
         DevSocket.serve(connection) { _ in DevReply(ok: true, body: String(repeating: "x", count: 1 << 20)) }
     }
 
+    /// A caller can hang up before its connection is accepted. Set on the
+    /// accepted socket, `SO_NOSIGPIPE` then fails with EINVAL and stays off,
+    /// so the reply would raise SIGPIPE; it must come from the listener.
+    func testAConnectionWhoseCallerHungUpBeforeAcceptStillRaisesNoSIGPIPE() throws {
+        let path = directory + "/tarmac-dev.sock"
+        let socket = try claimed(path)
+        defer { socket.close() }
+        let client = try XCTUnwrap(DaemonSocket.connect(to: path))
+        write(.zoom(z: 1), to: client)
+        Darwin.close(client)
+        let connection = try connection(to: socket)
+        defer { Darwin.close(connection) }
+        var value: Int32 = 0
+        var length = socklen_t(MemoryLayout<Int32>.size)
+        XCTAssertEqual(getsockopt(connection, SOL_SOCKET, SO_NOSIGPIPE, &value, &length), 0)
+        XCTAssertEqual(value, 1)
+    }
+
     private func write(_ request: DevRequest, to client: Int32) {
         XCTAssertTrue(DaemonSocket.write(try! Framing.frame(request.encodedPayload()), to: client))
     }

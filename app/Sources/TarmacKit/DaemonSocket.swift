@@ -8,8 +8,7 @@ enum DaemonSocket {
     static func connect(to path: String) -> Int32? {
         let sock = socket(AF_UNIX, SOCK_STREAM, 0)
         guard sock >= 0 else { return nil }
-        var yes: Int32 = 1
-        setsockopt(sock, SOL_SOCKET, SO_NOSIGPIPE, &yes, socklen_t(MemoryLayout<Int32>.size))
+        _ = noSigPipe(sock)
 
         var addr = address(of: path)
         let result = withUnsafePointer(to: &addr) {
@@ -22,6 +21,12 @@ enum DaemonSocket {
             return nil
         }
         return sock
+    }
+
+    /// Makes a write to a closed peer fail with EPIPE instead of raising SIGPIPE.
+    static func noSigPipe(_ socket: Int32) -> Bool {
+        var yes: Int32 = 1
+        return setsockopt(socket, SOL_SOCKET, SO_NOSIGPIPE, &yes, socklen_t(MemoryLayout<Int32>.size)) == 0
     }
 
     /// `path` as a socket address. It must fit a `sockaddr_un`
