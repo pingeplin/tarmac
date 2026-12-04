@@ -46,8 +46,11 @@ public final class DevSocket: @unchecked Sendable {
                 bind(listener, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
             }
         }
-        // `bind` leaves whatever the umask allows.
-        guard bound == 0, chmod(path, 0o600) == 0, listen(listener, 8) == 0 else {
+        // `chmod`: `bind` leaves whatever the umask allows. `noSigPipe`: the
+        // accepted sockets inherit it, and `accept` cannot set it on one whose
+        // caller has already hung up (EINVAL).
+        guard bound == 0, chmod(path, 0o600) == 0, DaemonSocket.noSigPipe(listener), listen(listener, 8) == 0
+        else {
             let code = errno
             Darwin.close(listener)
             if bound == 0 { unlink(path) }
@@ -86,10 +89,10 @@ public final class DevSocket: @unchecked Sendable {
                 close()
                 return .failed(code)
             }
-            // A caller that gave up waiting has closed its end; the reply to it
-            // must fail the write, not kill the app.
-            var yes: Int32 = 1
-            setsockopt(connection, SOL_SOCKET, SO_NOSIGPIPE, &yes, socklen_t(MemoryLayout<Int32>.size))
+            // A caller that gives up waiting closes its end; the reply to it
+            // must fail the write, not kill the app. The listener already
+            // passed this on; this call fails (EINVAL) if the caller is gone.
+            _ = DaemonSocket.noSigPipe(connection)
             return .connection(connection)
         }
     }
