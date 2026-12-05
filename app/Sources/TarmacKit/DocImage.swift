@@ -1,9 +1,10 @@
 import Foundation
 
-/// Doc-card `<img src>` and `srcset` resolution (specs 2609.0014, 2612.0001). A markdown doc renders into
-/// the app's own document, so a doc-relative `src` would resolve against the app
-/// origin instead of the doc's directory; a local `src` is therefore resolved to
-/// an absolute file path here and re-addressed by the view layer.
+/// Doc-card `<img src>` and `srcset` resolution (specs 2609.0014, 2612.0001).
+/// A markdown doc renders into the app's own document, so a doc-relative `src`
+/// would resolve against the app origin instead of the doc's directory; a local
+/// `src` is therefore resolved to an absolute file path here and re-addressed
+/// by the view layer.
 ///
 /// The rules read Unicode scalars, never `Character`s: `\r\n`, or a `/` followed by
 /// a combining mark, is a single `Character` and would slip past a character-wise

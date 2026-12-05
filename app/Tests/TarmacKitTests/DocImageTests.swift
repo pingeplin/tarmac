@@ -232,8 +232,8 @@ final class DocImageSrcsetTests: XCTestCase {
     /// "Each value is answered by its attribute".
     func testEachValueIsAnsweredByItsAttribute() {
         XCTAssertEqual(
-            address([["src", "a.png"], ["srcset", "b.png 2x"]]),
-            [img("/r/a.png"), "\(img("/r/b.png")) 2x"]
+            address([["src", "a.png"], ["srcset", "b.png 2x"], ["src", "my logo.png"]]),
+            [img("/r/a.png"), "\(img("/r/b.png")) 2x", img("/r/my logo.png")]
         )
     }
 
@@ -244,8 +244,8 @@ final class DocImageSrcsetTests: XCTestCase {
 
     /// "An entry that is not a pair of strings is answered with an empty value".
     func testAnEntryThatIsNotAPairOfStringsIsAnsweredWithAnEmptyValue() {
-        let body: [Any] = ["a.png", ["src"], [1, 2], ["src", "b.png"]]
-        XCTAssertEqual(address(body), ["", "", "", img("/r/b.png")])
+        let body: [Any] = ["a.png", ["src"], [1, 2], ["src", "a.png", "x"], ["src", "b.png"]]
+        XCTAssertEqual(address(body), ["", "", "", "", img("/r/b.png")])
     }
 
     /// "A body that is not a list is answered with nothing".
