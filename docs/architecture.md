@@ -1403,7 +1403,8 @@ handlers they post to. No cookies, cache or storage outlive the app.
   thumb, and its own scrollbar is hidden. A dragged thumb sets the scroller's
   position (`tarmacDoc.scrollTo`).
 - **Images.** A local `<img src>` — doc-relative, absolute, or `file://` — is
-  re-addressed (`DocImage`) to the `img` host of `tarmac-card://` before it is
+  re-addressed (`DocImage`), and so is each local URL of the `srcset` of an
+  `<img>` or of a `<source>` in `<picture>`, to the `img` host of `tarmac-card://` before it is
   fetched; other schemes are left as written. Only the doc's own top frame
   loads from that host: every doc web view carries a content rule
   (`DocFrameRule`, compiled once by `DocFrameRules`) that blocks

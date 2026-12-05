@@ -1,6 +1,6 @@
 import Foundation
 
-/// Doc-card `<img src>` resolution (spec 2609.0014). A markdown doc renders into
+/// Doc-card `<img src>` and `srcset` resolution (specs 2609.0014, 2612.0001). A markdown doc renders into
 /// the app's own document, so a doc-relative `src` would resolve against the app
 /// origin instead of the doc's directory; a local `src` is therefore resolved to
 /// an absolute file path here and re-addressed by the view layer.
@@ -30,6 +30,69 @@ public enum DocImage {
     public static func src(_ src: String, docPath: String, mtimeMs: UInt64?) -> String {
         guard let path = localPath(src: src, docPath: docPath) else { return src }
         return CardURL.src(path: path, mtimeMs: mtimeMs, host: .img)
+    }
+
+    /// A `srcset` with each candidate's URL re-addressed as `src` is, and each
+    /// descriptor kept as written (spec 2612.0001). The candidates are split by
+    /// the URL and descriptor steps of the HTML standard's srcset parser, so
+    /// WebKit reads the same candidates from the result as from the original.
+    public static func srcset(_ srcset: String, docPath: String, mtimeMs: UInt64?) -> String {
+        candidates(srcset).map { candidate in
+            let url = src(candidate.url, docPath: docPath, mtimeMs: mtimeMs)
+            return candidate.descriptor.isEmpty ? url : url + " " + candidate.descriptor
+        }.joined(separator: ", ")
+    }
+
+    /// The answer to the page's `docImages` message: one value per
+    /// `[attribute, value]` entry, at the same index as the element it is set on.
+    public static func address(_ body: Any, docPath: String, mtimeMs: UInt64?) -> [String] {
+        guard let entries = body as? [Any] else { return [] }
+        return entries.map { entry in
+            guard let pair = entry as? [String], pair.count == 2 else { return "" }
+            switch pair[0] {
+            case "src": return src(pair[1], docPath: docPath, mtimeMs: mtimeMs)
+            case "srcset": return srcset(pair[1], docPath: docPath, mtimeMs: mtimeMs)
+            default: return pair[1]
+            }
+        }
+    }
+
+    private struct Candidate {
+        var url: String
+        var descriptor: String
+    }
+
+    private static func candidates(_ srcset: String) -> [Candidate] {
+        let scalars = Array(srcset.unicodeScalars)
+        var found: [Candidate] = []
+        var index = 0
+        while true {
+            while index < scalars.count, isASCIISpace(scalars[index]) || scalars[index] == "," { index += 1 }
+            if index == scalars.count { return found }
+            let urlStart = index
+            while index < scalars.count, !isASCIISpace(scalars[index]) { index += 1 }
+            var urlEnd = index
+            if scalars[urlEnd - 1] == "," {
+                while scalars[urlEnd - 1] == "," { urlEnd -= 1 }
+                found.append(Candidate(url: string(scalars[urlStart..<urlEnd]), descriptor: ""))
+                continue
+            }
+            let descriptorStart = index
+            var inParens = false
+            while index < scalars.count, inParens || scalars[index] != "," {
+                if scalars[index] == "(" { inParens = true } else if scalars[index] == ")" { inParens = false }
+                index += 1
+            }
+            let descriptor = trimmingASCIIWhitespace(string(scalars[descriptorStart..<index]))
+            found.append(Candidate(url: string(scalars[urlStart..<urlEnd]), descriptor: descriptor))
+            if index < scalars.count { index += 1 }
+        }
+    }
+
+    private static func string(_ scalars: ArraySlice<Unicode.Scalar>) -> String {
+        var text = String.UnicodeScalarView()
+        text.append(contentsOf: scalars)
+        return String(text)
     }
 
     private struct LocalRef {
@@ -76,13 +139,14 @@ public enum DocImage {
 
     /// The HTML/URL-standard set — tab, LF, FF, CR, space. A general trim would also
     /// strip VT and Unicode spaces.
+    private static func isASCIISpace(_ scalar: Unicode.Scalar) -> Bool {
+        scalar == "\t" || scalar == "\n" || scalar == "\u{0C}" || scalar == "\r" || scalar == " "
+    }
+
     private static func trimmingASCIIWhitespace(_ text: String) -> String {
-        let isSpace: (Unicode.Scalar) -> Bool = {
-            $0 == "\t" || $0 == "\n" || $0 == "\u{0C}" || $0 == "\r" || $0 == " "
-        }
         let scalars = text.unicodeScalars
-        guard let first = scalars.firstIndex(where: { !isSpace($0) }),
-            let last = scalars.lastIndex(where: { !isSpace($0) })
+        guard let first = scalars.firstIndex(where: { !isASCIISpace($0) }),
+            let last = scalars.lastIndex(where: { !isASCIISpace($0) })
         else { return "" }
         return String(scalars[first...last])
     }

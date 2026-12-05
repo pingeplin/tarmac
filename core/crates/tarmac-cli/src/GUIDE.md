@@ -273,7 +273,8 @@ pretty-printed.
 
 Ordinary markdown, rendered into the app's own DOM. Tables, code blocks, and
 lists all work. Local images load from disk, whether the image source is relative
-to the markdown file, an absolute path, or a `file://` URL. Scroll position is
+to the markdown file, an absolute path, or a `file://` URL, in `src` and in
+`srcset` (so a `<picture>` with a dark `<source>` works). Scroll position is
 preserved across rewrites, so a card the user is reading does not jump when you
 update it.
 

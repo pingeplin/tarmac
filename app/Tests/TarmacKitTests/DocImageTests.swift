@@ -144,3 +144,113 @@ final class DocImageTests: XCTestCase {
         )
     }
 }
+
+/// Spec 2612.0001: each local URL of a `srcset` is re-addressed by the rule of
+/// `src`, and the `docImages` message is answered by attribute.
+final class DocImageSrcsetTests: XCTestCase {
+    private func img(_ path: String) -> String {
+        CardURL.src(path: path, mtimeMs: 5, host: .img)
+    }
+
+    private func srcset(_ value: String) -> String {
+        DocImage.srcset(value, docPath: "/r/README.md", mtimeMs: 5)
+    }
+
+    private func address(_ body: Any) -> [String] {
+        DocImage.address(body, docPath: "/r/README.md", mtimeMs: 5)
+    }
+
+    /// "One local candidate is re-addressed".
+    func testOneLocalCandidateIsReAddressed() {
+        XCTAssertEqual(srcset("assets/logo-dark.svg"), img("/r/assets/logo-dark.svg"))
+    }
+
+    /// "Descriptors are kept".
+    func testDescriptorsAreKept() {
+        XCTAssertEqual(srcset("a.png 1x, b.png 2x"), "\(img("/r/a.png")) 1x, \(img("/r/b.png")) 2x")
+        XCTAssertEqual(srcset("a.png 480w"), "\(img("/r/a.png")) 480w")
+    }
+
+    /// "Non-local candidates are left as written".
+    func testNonLocalCandidatesAreLeftAsWritten() {
+        XCTAssertEqual(srcset("https://h/x.png 2x, a.png"), "https://h/x.png 2x, \(img("/r/a.png"))")
+    }
+
+    /// "A comma inside a data URL stays".
+    func testACommaInsideADataURLStays() {
+        XCTAssertEqual(
+            srcset("data:image/png;base64,AA,BB 1x, a.png 2x"),
+            "data:image/png;base64,AA,BB 1x, \(img("/r/a.png")) 2x"
+        )
+    }
+
+    /// "Trailing commas after a URL are dropped".
+    func testTrailingCommasAfterAURLAreDropped() {
+        XCTAssertEqual(srcset("a.png,, b.png"), "\(img("/r/a.png")), \(img("/r/b.png"))")
+        XCTAssertEqual(srcset("https://h/x.png,"), "https://h/x.png")
+    }
+
+    /// "A comma with no space stays in the URL".
+    func testACommaWithNoSpaceStaysInTheURL() {
+        XCTAssertEqual(srcset("a.png,b.png"), img("/r/a.png,b.png"))
+    }
+
+    /// "A comma in parentheses stays in the descriptor".
+    func testACommaInParenthesesStaysInTheDescriptor() {
+        XCTAssertEqual(srcset("a.png x(1, 2), b.png"), "\(img("/r/a.png")) x(1, 2), \(img("/r/b.png"))")
+    }
+
+    /// "Parentheses do not nest".
+    func testParenthesesDoNotNest() {
+        XCTAssertEqual(srcset("a.png x((1), b.png"), "\(img("/r/a.png")) x((1), \(img("/r/b.png"))")
+    }
+
+    /// "An unclosed parenthesis runs to the end".
+    func testAnUnclosedParenthesisRunsToTheEnd() {
+        XCTAssertEqual(srcset("a.png x(1, b.png"), "\(img("/r/a.png")) x(1, b.png")
+    }
+
+    /// "Whitespace around candidates is dropped".
+    func testWhitespaceAroundCandidatesIsDropped() {
+        XCTAssertEqual(srcset("\n a.png 2x ,\tb.png "), "\(img("/r/a.png")) 2x, \(img("/r/b.png"))")
+    }
+
+    /// "An empty srcset stays empty".
+    func testAnEmptySrcsetStaysEmpty() {
+        for value in ["", "   ", " , ,"] {
+            XCTAssertEqual(srcset(value), "", value.debugDescription)
+        }
+    }
+
+    /// "A space or comma in a name cannot split a candidate".
+    func testASpaceOrCommaInANameCannotSplitACandidate() {
+        let once = srcset("my%20logo.svg 2x, a%2Cb.svg")
+        XCTAssertEqual(once, "\(img("/r/my logo.svg")) 2x, \(img("/r/a,b.svg"))")
+        XCTAssertEqual(srcset(once), once)
+    }
+
+    /// "Each value is answered by its attribute".
+    func testEachValueIsAnsweredByItsAttribute() {
+        XCTAssertEqual(
+            address([["src", "a.png"], ["srcset", "b.png 2x"]]),
+            [img("/r/a.png"), "\(img("/r/b.png")) 2x"]
+        )
+    }
+
+    /// "An unknown attribute is answered as given".
+    func testAnUnknownAttributeIsAnsweredAsGiven() {
+        XCTAssertEqual(address([["href", "a.png"]]), ["a.png"])
+    }
+
+    /// "An entry that is not a pair of strings is answered with an empty value".
+    func testAnEntryThatIsNotAPairOfStringsIsAnsweredWithAnEmptyValue() {
+        let body: [Any] = ["a.png", ["src"], [1, 2], ["src", "b.png"]]
+        XCTAssertEqual(address(body), ["", "", "", img("/r/b.png")])
+    }
+
+    /// "A body that is not a list is answered with nothing".
+    func testABodyThatIsNotAListIsAnsweredWithNothing() {
+        XCTAssertEqual(address(42), [])
+        XCTAssertEqual(address("a.png"), [])
+    }
+}
