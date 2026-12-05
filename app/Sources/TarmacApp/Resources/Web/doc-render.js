@@ -423,19 +423,28 @@
       const mark = "m" + Math.random().toString(36).slice(2);
       const parsed = rules.parse(markdown, mark);
       // A template has no browsing context, so no image is fetched before its
-      // src is re-addressed.
+      // src and srcset are re-addressed.
       const template = createElement("template");
       template.innerHTML = parsed.html;
-      const images = Array.from(template.content.querySelectorAll("img[src]"));
-      if (images.length > 0) {
-        const sources = await webkit.messageHandlers.docImages.postMessage(
-          images.map(function (image) {
-            return image.getAttribute("src") || "";
+      const sources = [];
+      [
+        ["img[src]", "src"],
+        ["img[srcset]", "srcset"],
+        ["picture > source[srcset]", "srcset"],
+      ].forEach(function (rule) {
+        template.content.querySelectorAll(rule[0]).forEach(function (element) {
+          sources.push([element, rule[1]]);
+        });
+      });
+      if (sources.length > 0) {
+        const addressed = await webkit.messageHandlers.docImages.postMessage(
+          sources.map(function (source) {
+            return [source[1], source[0].getAttribute(source[1]) || ""];
           }),
         );
         if (render !== renders) return;
-        images.forEach(function (image, index) {
-          image.setAttribute("src", sources[index]);
+        sources.forEach(function (source, index) {
+          source[0].setAttribute(source[1], addressed[index]);
         });
       }
       prose.replaceChildren(template.content);

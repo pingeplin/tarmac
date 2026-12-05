@@ -260,10 +260,10 @@ final class DocWebView: NSView, DocCardBody, FontFollowing, ThemeFollowing, DocS
             ])
     }
 
-    /// The `src` each image of a render is loaded from: a local file through
-    /// the card scheme, anything else as written.
+    /// The `src` and `srcset` each image of a render is loaded from: a local
+    /// file through the card scheme, anything else as written.
     private func imageSources(for body: Any) -> [String] {
-        (body as? [String] ?? []).map { DocImage.src($0, docPath: path, mtimeMs: lastChangedMs) }
+        DocImage.address(body, docPath: path, mtimeMs: lastChangedMs)
     }
 
     /// A report the page cannot have meant is dropped: the card keeps what it had.
