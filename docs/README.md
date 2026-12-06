@@ -101,6 +101,7 @@ paths, no relative links.
 | Doc | What it is |
 | --- | --- |
 | [`proposed/v4c-editable-docs.md`](proposed/v4c-editable-docs.md) | Editable doc cards, borrowed focus, write-conflict banner. Captured from mocks; never started. Doc cards are read-only today. |
+| [`designs/2612.0002_capture_a_doc_card_as_png.md`](designs/2612.0002_capture_a_doc_card_as_png.md) | `tarmac capture`: a PNG of a markdown or HTML doc card for agents (#569). Approved, not built. |
 
 ## HISTORICAL
 
