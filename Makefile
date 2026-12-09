@@ -9,7 +9,7 @@ GOALS := setup core ghostty-vt app test docs-check arch-check check-test mutants
 help:
 	@echo "make <goal>, where the goal is one of:"
 	@echo "  $(GOALS)"
-	@echo "AGENTS.md (Build, run, test) says what each one does."
+	@echo "AGENTS.md (Build, run, test) says what each one does; the checks skill says how each check works."
 
 # git gives a hook the variables that name its repository, and the pre-push hook
 # runs `make test`. A test that starts a git of its own (a fixture repository)
