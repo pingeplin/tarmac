@@ -18,6 +18,17 @@ Pick the innermost layer that can express the failure.
 
 Name a new integration suite for its subject, not a milestone.
 
+**A test that needs wider visibility tests the wrong thing.** If a test can
+reach its target only after a production item is made more visible — `pub` or
+`public`, `private` to `internal` for `@testable import`, a test-only accessor,
+`#[cfg(test)]` or not — do not widen it. Find the rule the test protects and
+the type that owns the data for it, move the decision there, and put the test
+beside it. The structure change must stand without the test: say why in the
+PR. It is production work, so it does not go into a PR that only adds tests. A
+test for #239 once needed `conn::close_doc` made `pub`; it pinned the glue
+between the registry and the watcher, and that misplaced rule was the cause of
+#235 (both fixed in #247).
+
 ## 1.2 The kit-extraction rule
 
 The AppKit shell — the `TarmacApp` target, everything under
@@ -48,17 +59,21 @@ TDD is waived only where there is no *new* decision to test:
    `marked` — and the doc set itself.
 5. **A behaviour-preserving refactor** — no new test; the suite must be green
    before and after. If the refactor needs a *new* test to be safe, it is not
-   behaviour-preserving: write that test first.
+   behaviour-preserving: write that test first. Interfaces may change —
+   signatures, module layout, type shapes — but not the wire, the integration
+   suites, or the behaviour that the test scenarios describe. Adapt a unit
+   test only where its call site changed, keeping the scenario it asserts.
 6. **A dependency bump** — no new test; the suite must be green before and after.
 
 Every exception owes a discharge, named in the PR body. **1 and 2** owe a
 verification statement — what you exercised by hand and what you observed. **5**
-owes the tests that cover the moved code, green before and after; **6** owes the
-green suite alone. **3** owes the build it touches: `make bundle` for the bundle
-path, a green CI run for a workflow change, `make test` otherwise — the
-signing in `scripts/dmg.sh` and the publishing in `scripts/release.sh` are
-reached only by cutting a real release, so say what you verified there by hand. **4** owes `make docs-check` for docs,
-`make test` for generated or vendored code.
+owes the tests that cover the moved code, green before and after, and each
+changed assertion by name with its reason; **6** owes the green suite alone.
+**3** owes the build it touches: `make bundle` for the bundle path, a green CI
+run for a workflow change, `make test` otherwise — the signing in
+`scripts/dmg.sh` and the publishing in `scripts/release.sh` are reached only by
+cutting a real release, so say what you verified there by hand. **4** owes
+`make docs-check` for docs, `make test` for generated or vendored code.
 
 Work driven by a spec in `.blueprint/specs/` owes that statement per manual
 scenario, in one shape: the scenario, the build it ran against, the observed
