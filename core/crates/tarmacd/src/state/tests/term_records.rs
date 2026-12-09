@@ -74,10 +74,12 @@ async fn a_held_cwd_read_ends_the_shutdown_save_at_its_budget() {
     let daemon = r.daemon.clone();
     within(tokio::spawn(async move { daemon.final_save().await })).await;
 
-    // Two held reads share one deadline: the save waits it out once.
+    // Two held reads share one deadline: the save waits it out once. A wait
+    // per read takes at least twice the budget, so that is the bound; the
+    // rest of it is slack for a slow runner (#581).
     let took = started.elapsed();
     let budget = terms::SHUTDOWN_CWD_BUDGET;
-    assert!(took >= budget && took < budget + Duration::from_millis(300), "the save took {took:?}");
+    assert!(took >= budget && took < 2 * budget, "the save took {took:?}");
     let saved = r.saved();
     let records = &saved["boards"][0]["term_records"];
     assert_eq!(records["T1"]["last_cwd"], "/fresh/1");
