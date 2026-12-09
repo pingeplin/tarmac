@@ -22,9 +22,9 @@ Part of the `coding-style` skill (`../SKILL.md`).
 - **Rules that a tool can decide are lints.** `make lint` fails on any finding,
   and CI runs it. The rules are the lint table of `core/Cargo.toml` (§3 in
   `references/rust.md` names the lint beside each rule it holds) and the rules
-  of `.swift-format`; they are not repeated here. Clear a finding by fixing it. Where the fix would
-  change what the program does, or is a design change, keep the code with its
-  reason, in the one form the check accepts:
+  of `.swift-format`; they are not repeated here. Clear a finding by fixing
+  it. Where the fix would change what the program does, or is a design
+  change, keep the code with its reason, in the one form the check accepts:
   - Rust: `#[expect(lint, reason = "…")]` on the narrowest item, never
     `#[allow]` (`clippy::allow_attributes`). A stale `expect` fails by itself.
     State a bound in the reason only when the code beside it shows the bound.

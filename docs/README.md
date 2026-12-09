@@ -23,10 +23,12 @@ pages you may trust for present-tense claims.
 runs deterministic tripwires only — it never judges prose:
 
 1. every doc carries a status banner;
-2. every relative link resolves;
-3. **ACTIVE** docs and the project skills (each `.md` of `.agents/skills/*/`) may not
-   cite a source path that doesn't exist, unless git ignores it (HISTORICAL docs
-   are exempt — naming dead files is their job);
+2. every relative link in `docs/`, `README.md`, `AGENTS.md` and the project
+   skills resolves;
+3. **ACTIVE** docs and the project skills (each `.md` under
+   `.agents/skills/<name>/`) may not cite a source path that doesn't exist,
+   unless git ignores it (HISTORICAL docs are exempt — naming dead files is
+   their job);
 4. every `Msg` variant in `tarmac-protocol` appears in both `architecture.md` and
    `protocol.md`;
 5. every **ACTIVE** or **PROPOSED** doc under `docs/` is linked from this page by
