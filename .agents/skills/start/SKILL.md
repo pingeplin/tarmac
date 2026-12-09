@@ -51,7 +51,14 @@ accept a bare number or `#N`).
    `origin/main`, and the tree is clean. Surface the issue's acceptance criteria /
    key body points as the working checklist.
 
-5. **Hand off.** State the branch, the location (repo or worktree path), and a
+5. **Read what is already decided.** Find the sections of `docs/architecture.md`
+   for the area the issue touches (`grep -n '^#' docs/architecture.md`, then the
+   type names from the issue), and read them. Read `docs/backlog.md` §2
+   *Deferred by decision* and §4 *Removed on purpose*. If the issue asks for
+   something listed there, tell the user before you plan it. If the issue
+   conflicts with the architecture, tell the user too.
+
+6. **Hand off.** State the branch, the location (repo or worktree path), and a
    one-line plan from the issue. Don't start coding unless asked — `/start` opens
    the work; implementation is the next step. When done, a Conventional commit +
    `gh pr create` with `Closes #N` finishes it.

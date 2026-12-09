@@ -125,7 +125,7 @@ editor/IDE may show stale SourceKit diagnostics — `make` is the source of trut
    is `mutants (rust, in diff)`: when your pull request changes Rust, it
    changes those lines, one expression at a time, and fails when the tests still pass. Run
    it yourself with `make mutants` (it needs `cargo-mutants` 27.1.0).
-   `CLAUDE.md` (*Build, run, test*) describes every check, and the hooks an
+   `AGENTS.md` (*Build, run, test*) describes every check, and the hooks an
    agent in Claude Code gets.
 2. Make your change, keeping it focused. Format it with `make fmt` (rustfmt and
    swift-format); do not lay code out by hand.

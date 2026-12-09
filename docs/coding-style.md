@@ -4,7 +4,7 @@
 > See the [docs index](README.md) for how the doc set is classified, and
 > [`workflow.md`](workflow.md) for issue → branch → commit → PR mechanics.
 
-[`../CLAUDE.md`](../CLAUDE.md) carries the summary every agent session loads.
+[`../AGENTS.md`](../AGENTS.md) carries the summary every agent session loads.
 This is the reference behind it: the rules you cannot infer from the summary,
 each anchored to code that already does it. Rules bind **new code**; where the
 tree predates a rule, that is said inline.
@@ -121,6 +121,10 @@ back from a rendered bitmap.
 
 - **Smallest correct diff.** Prefer the narrow change to the thorough one. Do not
   reformat, rename, or reorganise code you are not otherwise changing.
+- **UI copy is English.** Every string on screen (chips, tooltips, panels,
+  toasts, pills, restore cards) is English, also in a spec written in another
+  language; a mockup for discussion may use any language. Localisation is a
+  later, separate plan (`backlog.md` §2).
 - **Layout belongs to the formatters.** `make fmt` formats every tracked Rust
   file with rustfmt (`core/rustfmt.toml`) and every tracked Swift file with
   swift-format (`.swift-format`); the edit hook does it as an agent writes a
