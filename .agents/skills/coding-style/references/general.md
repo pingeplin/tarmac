@@ -21,8 +21,8 @@ Part of the `coding-style` skill (`../SKILL.md`).
   a comment beside it.
 - **Rules that a tool can decide are lints.** `make lint` fails on any finding,
   and CI runs it. The rules are the lint table of `core/Cargo.toml` (§3 in
-  `references/rust.md` names the lint beside each rule it holds) and the rules of `.swift-format`; they
-  are not repeated here. Clear a finding by fixing it. Where the fix would
+  `references/rust.md` names the lint beside each rule it holds) and the rules
+  of `.swift-format`; they are not repeated here. Clear a finding by fixing it. Where the fix would
   change what the program does, or is a design change, keep the code with its
   reason, in the one form the check accepts:
   - Rust: `#[expect(lint, reason = "…")]` on the narrowest item, never
@@ -48,8 +48,8 @@ Part of the `coding-style` skill (`../SKILL.md`).
   nothing in a file that imports `XCTest` or `Testing`; a test fixture with no
   such import is checked like any source. Three Rust rules have no bullet in
   §3 (`references/rust.md`): a `SAFETY:` comment on every `unsafe` block, no
-  `dbg!()` outside a test, and no new integer `as` cast that can truncate, wrap or lose a sign without
-  a reason (a cast to a float is not checked).
+  `dbg!()` outside a test, and no new integer `as` cast that can truncate, wrap
+  or lose a sign without a reason (a cast to a float is not checked).
 - **One responsibility per module.** Depend on the narrow contract — the `Msg`
   enum, a pure function signature — rather than reaching across a layer.
 - **A comment earns its place by explaining a non-obvious *why***: a constraint,
