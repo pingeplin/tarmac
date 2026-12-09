@@ -19,9 +19,10 @@
 //      a skill of .agents/skills has no link there, so Claude Code misses it.
 //
 // Prose staleness is NOT in scope — no rule here reads meaning. Rule 2 holds every
-// doc and the skills. Rule 3 holds ACTIVE docs and the skills, rule 5 ACTIVE and
-// PROPOSED docs: HISTORICAL docs are frozen records and are *supposed* to name
-// things that no longer exist.
+// doc and the skills. Rule 3 holds ACTIVE docs and the skills: HISTORICAL docs are
+// frozen records and are *supposed* to name things that no longer exist. Rule 5
+// holds ACTIVE and PROPOSED docs: the index classifies designs/ and archive/ as
+// wholes, so a HISTORICAL page needs no row of its own.
 //
 // Usage:
 //   node scripts/docs-check.mjs                  # the blocking rules (make docs-check)
