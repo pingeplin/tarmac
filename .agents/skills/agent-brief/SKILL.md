@@ -71,9 +71,9 @@ HARD RULES
   nothing there: tell the agent to read its final diff again against the
   original, and to open the changed window once in a live `make run`.
 - **Rust changes:** run `make mutants` before the review, and report survivors.
-- **A refactor:** interfaces may change, the behaviour that the test scenarios
-  describe may not. Give the baseline pass counts, keep integration suites
-  untouched, and ask for every changed assertion by name with its reason.
+- **A refactor:** copy item 5 of the `coding-style` skill §1.3
+  (`references/tests.md`), and what §1.3 says item 5 owes, into the brief word
+  for word, and give the baseline pass counts.
 - **A run with terminal cards**: a dev channel's terminal starts the user's real
   login shell, with the user's real start-up files. Shell start-up code that
   updates itself or fetches runs for real. Ask the agent to say how the dev shell
