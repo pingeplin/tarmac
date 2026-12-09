@@ -6,4 +6,4 @@ Closes #
 
 ## How it was verified
 
-<!-- A TDD exception (docs/coding-style.md §1.3): name which one and give what it owes. Delete this line if none. -->
+<!-- A TDD exception (the coding-style skill §1.3): name which one and give what it owes. Delete this line if none. -->

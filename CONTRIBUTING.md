@@ -133,7 +133,7 @@ editor/IDE may show stale SourceKit diagnostics — `make` is the source of trut
    fail on the unmodified tree, then make it pass. The house style, the placement
    table (which layer a given test belongs in), the rule for the AppKit shell —
    which is not unit-tested by design — and the closed list of exceptions are
-   all in [`docs/coding-style.md`](docs/coding-style.md). Ensure all suites pass
+   all in the [`coding-style` skill](.agents/skills/coding-style/SKILL.md). Ensure all suites pass
    (`make test` — it stages libghostty-vt itself; only a bare `swift build` /
    `swift test` or an editor needs `make ghostty-vt` first).
 4. Commit with a clear message, a DCO sign-off (`git commit -s`), and the
@@ -142,7 +142,7 @@ editor/IDE may show stale SourceKit diagnostics — `make` is the source of trut
 5. Open a pull request from the branch of step 1, describing the change and
    the motivation, with `Closes #N` (or `Refs #N`) in the body. If your change
    took one of the TDD exceptions, discharge what
-   [`docs/coding-style.md`](docs/coding-style.md) §1.3 asks of it.
+   the [`coding-style` skill](.agents/skills/coding-style/SKILL.md) §1.3 asks of it.
 
 ## Questions
 

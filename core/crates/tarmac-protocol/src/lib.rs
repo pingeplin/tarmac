@@ -1,7 +1,7 @@
 //! Wire types, codec, and framing for the tarmac unix-socket protocol.
 //! Authoritative contract: docs/protocol.md.
 
-// The protocol crate logs nothing (docs/coding-style.md §3).
+// The protocol crate logs nothing (the coding-style skill §3).
 #![warn(clippy::print_stdout, clippy::print_stderr)]
 
 mod channel;

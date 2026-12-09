@@ -146,7 +146,7 @@ Tracked for completeness; these were explicit decisions, not omissions.
 - **Localised UI copy** (2026-11-14) — every string on screen (chips, tooltips,
   panels, toasts, pills, restore cards) is English. Localisation will be a
   separate plan. Until then, do not ship UI copy in another language, even
-  when the discussion is in that language (`coding-style.md` §2).
+  when the discussion is in that language (the `coding-style` skill §2).
 - **Network hardening of HTML cards** (2026-11-11) — WebRTC, preconnect, DNS
   and similar exits that a CSP does not govern stay open. A fix was merged and
   reverted before any release (#307, #310): a browser has the same exits, and

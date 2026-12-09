@@ -5,7 +5,7 @@
 > `scroll-band-probe.html`, which listens for the relay's message, no longer
 > hears one. The band check lives on in [`native-wheel-qa.md`](native-wheel-qa.md).
 
-Manual checklist for **"Non-integer zoom scroll shows no white band" [Q]** and the `docs/coding-style.md` §1.3 exception-2
+Manual checklist for **"Non-integer zoom scroll shows no white band" [Q]** and the `coding-style` skill §1.3 exception-2
 discharge owed by the `HtmlCard` wheel-relay wiring. The kit scenarios (from "Whole delta passes through with no carry"
 to "Carry stays under one pixel") are covered by `desktop/src/kit/cardZoom.test.ts`; this file covers what a
 unit test cannot see — that the shipped wiring sends whole pixels, and that the
