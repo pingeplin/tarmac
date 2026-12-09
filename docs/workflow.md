@@ -5,7 +5,7 @@
 How an idea becomes shipped code. The issue number is the thread that ties
 **issue → branch → worktree → commit → PR → board card** together. Everything
 below is derivable from the issue, so most of it is automatable (see
-`/issue` and `/start` skills in `.claude/skills/`).
+`/issue` and `/start` skills in `.agents/skills/`).
 
 ## Issues
 
@@ -76,7 +76,7 @@ check, the lints and the tree checks on what is staged, and `pre-push` runs
 `make setup`); CI cannot. The squash merge makes the PR title the subject (the
 repository setting is `PR_TITLE`, for a PR of one commit too), so CI holds the
 title to the same subject rule (`.github/workflows/pr.yml`). An agent in Claude Code gets most of them sooner, after
-each edit and at the end of a turn (not clippy, which needs the whole build). `CLAUDE.md` (*Build, run, test*) is the one
+each edit and at the end of a turn (not clippy, which needs the whole build). `AGENTS.md` (*Build, run, test*) is the one
 description of what each hook runs.
 
 `make test` must pass first; see [`coding-style.md`](coding-style.md) for the TDD

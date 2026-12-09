@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
@@ -13,17 +13,32 @@ const scratch = scratchIn("docs-check-test-");
 const banner = (status) => `# Doc\n\n> **Doc status: ${status}**\n\n`;
 const INDEX = `${banner("ACTIVE")}[a](architecture.md) [p](protocol.md)\n`;
 
-/** A git repository that breaks no rule, plus the listed files, all tracked. */
-const repo = (files = {}) =>
-  tracked(scratch(), {
+/** The link Claude Code loads a skill of `.agents/skills/<name>` through. */
+const linkSkill = (dir, name) => {
+  mkdirSync(join(dir, ".claude/skills"), { recursive: true });
+  symlinkSync(`../../.agents/skills/${name}`, join(dir, ".claude/skills", name));
+};
+
+/**
+ * A git repository that breaks no rule, plus the listed files, all tracked:
+ * `CLAUDE.md` links to `AGENTS.md` unless a file replaces it, and each skill of
+ * `.agents/skills` is linked from `.claude/skills` unless `bare` is set.
+ */
+const repo = (files = {}, { bare = false } = {}) => {
+  const dir = scratch();
+  if (!("CLAUDE.md" in files)) symlinkSync("AGENTS.md", join(dir, "CLAUDE.md"));
+  const skills = Object.keys(files).flatMap((p) => p.match(/^\.agents\/skills\/([^/]+)\/SKILL\.md$/)?.[1] ?? []);
+  if (!bare) for (const name of skills) linkSkill(dir, name);
+  return tracked(dir, {
     "README.md": "# Readme\n",
-    "CLAUDE.md": "# Claude\n",
+    "AGENTS.md": "# Agents\n",
     "docs/README.md": INDEX,
     "docs/architecture.md": `${banner("ACTIVE")}Ping\n`,
     "docs/protocol.md": `${banner("ACTIVE")}ping\n`,
     "core/crates/tarmac-protocol/src/lib.rs": "pub enum Msg {\n    Ping,\n    #[serde(other)]\n    Unknown,\n}\n",
     ...files,
   });
+};
 
 const failures = (files) => docsCheck(repo(files), []).failures;
 
@@ -32,6 +47,17 @@ const script = (files) => ({
   "scripts/docs-check.mjs": readFileSync(join(import.meta.dirname, "../docs-check.mjs"), "utf8"),
   "scripts/check/git.mjs": readFileSync(join(import.meta.dirname, "git.mjs"), "utf8"),
   ...files,
+});
+
+test("a CLAUDE.md that is a file of its own fails, because it would drift from AGENTS.md", () => {
+  assert.deepEqual(failures({ "CLAUDE.md": "# Claude\n" }), ["CLAUDE.md:1: must be a symlink to AGENTS.md"]);
+});
+
+test("a CLAUDE.md that links somewhere else than AGENTS.md fails", () => {
+  const dir = repo({ "OTHER.md": "# Other\n" });
+  rmSync(join(dir, "CLAUDE.md"));
+  symlinkSync("OTHER.md", join(dir, "CLAUDE.md"));
+  assert.deepEqual(docsCheck(dir, []).failures, ["CLAUDE.md:1: must be a symlink to AGENTS.md"]);
 });
 
 test("a repository that breaks no rule has no failure and counts its docs", () => {
@@ -114,26 +140,65 @@ test("a HISTORICAL doc needs no link; a PROPOSED record needs its own link, not 
 test("a skill that cites a missing path is a failure at its line", () => {
   const skill = "---\nname: s\n---\n\nRun `scripts/gone.sh`, then read `kit/Gone.swift`.\n";
 
-  assert.deepEqual(failures({ ".claude/skills/s/SKILL.md": skill }), [
-    ".claude/skills/s/SKILL.md:5: cites a path that does not exist: scripts/gone.sh",
-    ".claude/skills/s/SKILL.md:5: cites a source file no tracked path ends with: kit/Gone.swift",
+  assert.deepEqual(failures({ ".agents/skills/s/SKILL.md": skill }), [
+    ".agents/skills/s/SKILL.md:5: cites a path that does not exist: scripts/gone.sh",
+    ".agents/skills/s/SKILL.md:5: cites a source file no tracked path ends with: kit/Gone.swift",
   ]);
 });
 
 test("a skill citing a live path, a placeholder, a glob, a directory, a URL or a command line is no failure", () => {
   const skill = ["`scripts/here.sh`", "`cd ../tarmac-worktrees/<N>-<slug>`", "`docs/designs/2606.0002_*`", "`dist/`", "`app/Vendor/`", "`docs/designs/<N>_x.md`", "`https://example.com/a.js`", "`swift scripts/gone.swift`", "`/start <N>`", "`~/.config/tarmac`", "`origin/main`"].join("\n");
 
-  assert.deepEqual(failures({ ".claude/skills/s/SKILL.md": skill, "scripts/here.sh": "" }), []);
+  assert.deepEqual(failures({ ".agents/skills/s/SKILL.md": skill, "scripts/here.sh": "" }), []);
 });
 
 test("a gitignored path that is absent is no failure, in a skill or in an ACTIVE doc", () => {
-  const files = { ".gitignore": "/core/target/\n", ".claude/skills/s/SKILL.md": "`core/target/debug/tarmacd`\n", "docs/README.md": `${INDEX}\`core/target/debug\`\n` };
+  const files = { ".gitignore": "/core/target/\n", ".agents/skills/s/SKILL.md": "`core/target/debug/tarmacd`\n", "docs/README.md": `${INDEX}\`core/target/debug\`\n` };
 
   assert.deepEqual(failures(files), []);
 });
 
+test("a skill of .agents/skills with no link in .claude/skills fails, because Claude Code would not load it", () => {
+  const dir = repo({ ".agents/skills/s/SKILL.md": "# S\n" }, { bare: true });
+
+  assert.deepEqual(docsCheck(dir, []).failures, [".agents/skills/s/SKILL.md:1: needs the symlink .claude/skills/s → ../../.agents/skills/s"]);
+});
+
+test("a link in .claude/skills that points somewhere else fails", () => {
+  const dir = repo({ ".agents/skills/s/SKILL.md": "# S\n", "elsewhere/SKILL.md": "# E\n" }, { bare: true });
+  mkdirSync(join(dir, ".claude/skills"), { recursive: true });
+  symlinkSync("../../elsewhere", join(dir, ".claude/skills/s"));
+
+  assert.deepEqual(docsCheck(dir, []).failures, [".agents/skills/s/SKILL.md:1: needs the symlink .claude/skills/s → ../../.agents/skills/s"]);
+});
+
+test("a skill written in .claude/skills fails, because only Claude Code reads it there", () => {
+  assert.deepEqual(failures({ ".claude/skills/s/SKILL.md": "# S\n" }), [
+    ".claude/skills/s/SKILL.md:1: a skill lives in .agents/skills/s, and .claude/skills/s is a symlink to it",
+  ]);
+});
+
+test("a link in .claude/skills whose skill is gone fails, so a rename leaves no dead entry", () => {
+  const dir = repo({}, { bare: true });
+  linkSkill(dir, "gone");
+  git(dir, "add", "-A");
+
+  assert.deepEqual(docsCheck(dir, []).failures, [".claude/skills/gone:1: links to no tracked skill: ../../.agents/skills/gone/SKILL.md"]);
+});
+
+test("a repository with no CLAUDE.md fails", () => {
+  const dir = repo();
+  rmSync(join(dir, "CLAUDE.md"));
+
+  assert.deepEqual(docsCheck(dir, []).failures, ["CLAUDE.md:1: must be a symlink to AGENTS.md"]);
+});
+
+test("a Claude Code mod in .claude/skills with no SKILL.md is no failure", () => {
+  assert.deepEqual(failures({ ".claude/skills/m/.claude-plugin/plugin.json": "{}\n" }), []);
+});
+
 test("a skill is not a classified doc: it needs no banner and does not change the count", () => {
-  const dir = repo({ ".claude/skills/s/SKILL.md": "# S\n", ".claude/skills/s/notes.md": "`scripts/gone.sh`\n" });
+  const dir = repo({ ".agents/skills/s/SKILL.md": "# S\n", ".agents/skills/s/notes.md": "`scripts/gone.sh`\n" });
 
   assert.deepEqual(docsCheck(dir, []), { failures: [], notices: [], count: 5 });
 });

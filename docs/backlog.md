@@ -143,6 +143,34 @@ Tracked for completeness; these were explicit decisions, not omissions.
   draw with CoreText, because the board has to scale, clip and composite a
   terminal card like any other view and decide key routing itself
   ([`designs/2610.0001_native_swift_ui.md`](designs/2610.0001_native_swift_ui.md)).
+- **Localised UI copy** (2026-11-14) — every string on screen (chips, tooltips,
+  panels, toasts, pills, restore cards) is English. Localisation will be a
+  separate plan. Until then, do not ship UI copy in another language, even
+  when the discussion is in that language (`coding-style.md` §2).
+- **Network hardening of HTML cards** (2026-11-11) — WebRTC, preconnect, DNS
+  and similar exits that a CSP does not govern stay open. A fix was merged and
+  reverted before any release (#307, #310): a browser has the same exits, and
+  Tarmac does not carry code and upkeep for a wall that a browser does not have. An HTML card is not a network boundary
+  (`architecture.md`, *HTML cards*). If a new feature makes this exposure
+  worse (a card that reads more files), say so once and let the owner decide.
+- **A setting that lifts the hidden-name rule of card data** (2026-11-13) — a
+  data path with a component that starts with `.` below the card's directory
+  is never read (spec 2611.0005). Because a card is not a network boundary, a
+  card that could read a dot-file in the home directory could send it away.
+- **Doc identity by inode or by normalised name** (#314, 2026-11-25) — the
+  daemon decides a doc's identity (its canonical path), and the app compares
+  doc paths as bytes (`DocPath`), never with Swift `String ==`. There is no
+  `(dev, inode)` join and no Unicode normalisation on any volume: only the
+  file system knows its own name rule, an atomic save changes the inode,
+  SMB and FUSE inode numbers can collide, and a join would merge hard links.
+  The accepted cost: a file that is deleted, then made again under its other
+  NFC/NFD form, then opened, shows as two cards. Reconsider only if that case
+  is seen in use.
+- **Semantic-zoom "locards"** — a zoomed-out card shows its real content,
+  scaled; zoom is a pure view transform and never re-flows content
+  (`architecture.md`, *Pan, zoom, fly*). Terminal cols×rows and the terminal
+  font stay fixed under zoom, and clipping at a far zoom-out is accepted.
+  Do not bring back zoom-driven reflow or per-zoom summaries.
 
 ---
 

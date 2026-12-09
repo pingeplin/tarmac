@@ -12,7 +12,11 @@
 //      Swift → Tauri rebuild);
 //   4. a wire message ships without reaching the architecture/protocol tables
 //      (TermClose and DocClose both did);
-//   5. an ACTIVE or PROPOSED doc is added without a row in docs/README.md.
+//   5. an ACTIVE or PROPOSED doc is added without a row in docs/README.md;
+//   6. CLAUDE.md, which Claude Code loads, stops being a symlink to AGENTS.md,
+//      which other agents load, and the two briefs drift apart;
+//   7. a skill is written where only Claude Code reads it (.claude/skills), or
+//      a skill of .agents/skills has no link there, so Claude Code misses it.
 //
 // Prose staleness is NOT in scope — no rule here reads meaning. Rule 3 holds ACTIVE
 // docs and the skills, rule 5 ACTIVE and PROPOSED docs; HISTORICAL docs are frozen
@@ -23,7 +27,7 @@
 //   node scripts/docs-check.mjs --deleted <ref>  # + advisory scan of files deleted since <ref>
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readlinkSync, statSync } from "node:fs";
 import { dirname, join, normalize, resolve } from "node:path";
 
 import { startedAs } from "./check/git.mjs";
@@ -41,7 +45,7 @@ export function docsCheck(root = ROOT, argv = process.argv) {
 
   /** Every markdown doc under docs/, plus the two root docs that describe `main`. */
   const docs = tracked.filter((p) => p.startsWith("docs/") && p.endsWith(".md"));
-  const rootDocs = ["README.md", "CLAUDE.md"];
+  const rootDocs = ["README.md", "AGENTS.md"];
   const read = (p) => readFileSync(join(root, p), "utf8");
 
   // ---------------------------------------------------------------- rule 1: banner
@@ -84,7 +88,7 @@ export function docsCheck(root = ROOT, argv = process.argv) {
 
   // ---------------------------------------- rule 3: cited paths (ACTIVE, skills)
   // A backticked token that looks like a concrete file in this repo must resolve.
-  // The project skills (.claude/skills/*/SKILL.md) are held to it too: an agent
+  // The project skills (.agents/skills/*/SKILL.md) are held to it too: an agent
   // follows their paths as literally as an ACTIVE doc's.
   // Deliberately narrow so it never guesses:
   //   - directory-shaped tokens (trailing "/") are skipped — build outputs like
@@ -105,7 +109,7 @@ export function docsCheck(root = ROOT, argv = process.argv) {
   // CI does not have, nor a GIT_DIR a hook set. .git/info/exclude still applies.
   const { GIT_DIR, GIT_WORK_TREE, ...env } = process.env;
   const ignored = (t) => spawnSync("git", ["-c", "core.excludesFile=/dev/null", "check-ignore", "-q", "--no-index", t], { cwd: root, env }).status === 0;
-  const skills = tracked.filter((f) => /^\.claude\/skills\/[^/]+\/SKILL\.md$/.test(f));
+  const skills = tracked.filter((f) => /^\.agents\/skills\/[^/]+\/SKILL\.md$/.test(f));
   const active = [...statusOf].filter(([, status]) => status === "ACTIVE").map(([p]) => p);
 
   for (const p of [...active, ...skills]) {
@@ -173,6 +177,37 @@ export function docsCheck(root = ROOT, argv = process.argv) {
       if (status === "HISTORICAL" || p === INDEX || !p.startsWith("docs/") || indexed.has(p)) continue;
       fail(p, 1, `${status} doc is not linked from ${INDEX}`);
     }
+  }
+
+  // ------------------------------------ rule 6: CLAUDE.md is AGENTS.md, linked
+
+  const CLAUDE = join(root, "CLAUDE.md");
+  if (!existsSync(CLAUDE) || !lstatSync(CLAUDE).isSymbolicLink() || readlinkSync(CLAUDE) !== "AGENTS.md") {
+    fail("CLAUDE.md", 1, "must be a symlink to AGENTS.md");
+  }
+
+  // ------------------------- rule 7: skills in .agents, linked from .claude
+  // Codex and other agents read .agents/skills; Claude Code reads .claude/skills
+  // and follows a link per skill (a link of the whole directory is not loaded
+  // reliably). A Claude Code mod with no SKILL.md may stay in .claude/skills.
+
+  for (const p of skills) {
+    const name = p.split("/")[2];
+    const link = join(root, ".claude/skills", name);
+    const want = `../../.agents/skills/${name}`;
+    if (!existsSync(link) || !lstatSync(link).isSymbolicLink() || readlinkSync(link) !== want) {
+      fail(p, 1, `needs the symlink .claude/skills/${name} → ${want}`);
+    }
+  }
+  for (const p of tracked.filter((f) => /^\.claude\/skills\/[^/]+\/SKILL\.md$/.test(f))) {
+    const name = p.split("/")[2];
+    fail(p, 1, `a skill lives in .agents/skills/${name}, and .claude/skills/${name} is a symlink to it`);
+  }
+  for (const p of tracked.filter((f) => /^\.claude\/skills\/[^/]+$/.test(f))) {
+    const at = join(root, p);
+    if (!lstatSync(at, { throwIfNoEntry: false })?.isSymbolicLink()) continue;
+    const skill = join(readlinkSync(at), "SKILL.md");
+    if (!tracked.includes(normalize(join(dirname(p), skill)))) fail(p, 1, `links to no tracked skill: ${skill}`);
   }
 
   // ------------------------------------- advisory: files deleted since <ref>

@@ -93,8 +93,8 @@ test("the script reads the message file and the identity git would commit with",
   assert.deepEqual([merge.status, merge.stderr], [0, ""]);
 });
 
-test("Docs name the six hooks and no verify: the types in CLAUDE.md are the types the script accepts", () => {
-  const doc = readFileSync(join(import.meta.dirname, "../../CLAUDE.md"), "utf8");
+test("Docs name the six hooks and no verify: the types in AGENTS.md are the types the script accepts", () => {
+  const doc = readFileSync(join(import.meta.dirname, "../../AGENTS.md"), "utf8");
   const line = doc.split("\n").find((text) => text.includes("Commits: Conventional Commits"));
   const named = [...line.matchAll(/`([a-z]+):?`/g)].map(([, type]) => type).filter((type) => type !== "type");
 

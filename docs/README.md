@@ -24,14 +24,19 @@ runs deterministic tripwires only — it never judges prose:
 
 1. every doc carries a status banner;
 2. every relative link resolves;
-3. **ACTIVE** docs and the project skills (`.claude/skills/*/SKILL.md`) may not
+3. **ACTIVE** docs and the project skills (`.agents/skills/*/SKILL.md`) may not
    cite a source path that doesn't exist, unless git ignores it (HISTORICAL docs
    are exempt — naming dead files is their job);
 4. every `Msg` variant in `tarmac-protocol` appears in both `architecture.md` and
    `protocol.md`;
 5. every **ACTIVE** or **PROPOSED** doc under `docs/` is linked from this page by
    its own inline link (a link to `designs/` or `archive/` covers HISTORICAL
-   records only; a reference-style link or one with a title is not read).
+   records only; a reference-style link or one with a title is not read);
+6. `CLAUDE.md` is a symlink to `AGENTS.md`;
+7. every project skill is in `.agents/skills/<name>/` (Codex and other agents
+   read it there), and `.claude/skills/<name>` is a symlink to it (Claude Code
+   reads it there), and no link there points at a skill that is gone. A
+   Claude Code mod with no `SKILL.md` may stay in `.claude/skills/`.
 
 On a PR it additionally *reports* (never fails) when an ACTIVE doc still names a
 file the PR deleted. Prose that is merely out of date is out of scope — that
@@ -62,7 +67,7 @@ in the repo settings, not to push around it.
 | Doc | What it is |
 | --- | --- |
 | [`../README.md`](../README.md) | Product overview, status, build & run. |
-| [`../CLAUDE.md`](../CLAUDE.md) | Agent-facing repo brief: architecture, build, conventions, gotchas. |
+| [`../AGENTS.md`](../AGENTS.md) | Agent-facing repo brief (`CLAUDE.md` is a symlink to it): architecture, build, conventions, gotchas. |
 | [`architecture.md`](architecture.md) | The engineering overview. The single normative description of how Tarmac works. |
 | [`protocol.md`](protocol.md) | The authoritative wire contract + frozen conformance vectors. |
 | [`workflow.md`](workflow.md) | issue → branch → worktree → commit → PR conventions. |

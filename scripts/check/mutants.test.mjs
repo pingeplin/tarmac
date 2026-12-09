@@ -647,7 +647,7 @@ test("Git config does not change the diff: an external diff program, colour and 
 
 test("Docs describe make mutants: the three documents name the command, and the workflow document its CI job", () => {
   const read = (path) => readFileSync(join(ROOT, path), "utf8");
-  const claude = read("CLAUDE.md").split("\n## ").find((section) => section.startsWith("Build, run, test"));
+  const claude = read("AGENTS.md").split("\n## ").find((section) => section.startsWith("Build, run, test"));
 
   assert.match(claude, /^- `make mutants` — /m);
   assert.match(claude, new RegExp(`cargo-mutants --version ${VERSION.replaceAll(".", "\\.")} `));

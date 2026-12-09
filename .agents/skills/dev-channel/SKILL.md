@@ -9,6 +9,10 @@ A dev build and an installed Tarmac **coexist on purpose**. Everything below
 exists so a dev build can be driven and inspected without ever reaching the app
 the user actually works in.
 
+Real pointer gestures, keys posted to a pid, the Settings window and pixel
+captures are in the `gui-qa` skill; the rules for a subagent that runs a dev
+channel are in the `agent-brief` skill.
+
 ## The two rules that matter
 
 **Never `pkill tarmacd`, `pkill tarmac-app`, or `killall` anything by name.**
