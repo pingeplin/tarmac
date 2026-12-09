@@ -65,6 +65,8 @@ accept a bare number or `#N`).
 
 ## Notes
 - Never branch off a dirty tree — stash or ask first.
+- Spec and design numbers share one `YYMM.NNNN` sequence. Before you pick one,
+  check `main` and the open PRs for the highest number in use.
 - If a branch/worktree for `<N>` already exists, switch to it instead of
   recreating.
 - Build verification is `make` (the source of truth, not the editor) — remind

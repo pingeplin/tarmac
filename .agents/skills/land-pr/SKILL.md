@@ -12,9 +12,9 @@ This skill is what happens after the push.
 
 - **Swift change (tests included): run `make lint ONLY=swiftc`** (about 22 s),
   with `make fmt-check` and `make lint ONLY=swift`. No hook and not `make test`
-  runs the compiler lint, and `lint (swiftc)` in the `macOS checks` job is a
-  required check: a new warning in a test file has failed a PR after every local
-  check passed.
+  runs the compiler lint, and `lint (swiftc)` is a step of the required
+  `macOS checks` job: a new warning in a test file has failed a PR after every
+  local check passed.
 - **Rust change: run `make mutants`** and handle every survivor.
 - **Sign-off from the git identity.** Use `git commit -s`, or write the
   `Signed-off-by:` line by hand from `git config user.name` and
@@ -34,7 +34,7 @@ This skill is what happens after the push.
 read the job's annotations:
 
 ```
-gh api repos/pingeplin/tarmac/check-runs/<job id>/annotations
+gh api repos/{owner}/{repo}/check-runs/<job id>/annotations
 ```
 
 If it says `The job was not acquired by Runner of type hosted even after multiple attempts`

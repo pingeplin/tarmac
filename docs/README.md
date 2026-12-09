@@ -35,8 +35,8 @@ runs deterministic tripwires only — it never judges prose:
 6. `CLAUDE.md` is a symlink to `AGENTS.md`;
 7. every project skill is in `.agents/skills/<name>/` (Codex and other agents
    read it there), and `.claude/skills/<name>` is a symlink to it (Claude Code
-   reads it there). A Claude Code mod with no `SKILL.md` may stay in
-   `.claude/skills/`.
+   reads it there), and no link there points at a skill that is gone. A
+   Claude Code mod with no `SKILL.md` may stay in `.claude/skills/`.
 
 On a PR it additionally *reports* (never fails) when an ACTIVE doc still names a
 file the PR deleted. Prose that is merely out of date is out of scope — that

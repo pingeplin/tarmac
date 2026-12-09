@@ -66,6 +66,9 @@ Also measured:
   `activateIgnoringOtherApps(true)` makes its window key.
 - JavaScript given to a page with `eval` runs as a global script: wrap it in a
   block or an IIFE, or a top-level `const` breaks the second eval in the same load.
+- An HTML card's frame sees a posted ⌘Q first: a `keydown` `preventDefault`
+  in the frame swallows it before the menu. The frame is cross-origin; reach it
+  through `postMessage` only.
 - Doc-card focus can be driven through the DOM with no native event. Markdown:
   `pointerdown`/`pointerup` on `.card-body` selects. To drop focus from a focused
   iframe, focus a temporary `tabIndex=-1` div and remove it (`.blur()`,
@@ -84,7 +87,9 @@ Read each script's header comment for the full verb list.
   `tarmac dev focus board` first, or the click selects nothing.
 - `scripts/qa/settings-window.swift <pid> …` — the Settings window through
   Accessibility, plus `click` and `wheel` at a point. Pause between two `pick`
-  calls: a menu that is still closing shows `items: 0`. The second-window trap
+  calls: a menu that is still closing shows `items: 0`. `tarmac dev press`
+  cannot spell `cmd+,` (its base must be a letter or a digit): the script's
+  `open` posts ⌘, to the pid. The second-window trap
   for `tarmac dev key` (⌃C, ⌃F, ⌃R) is in the `dev-channel` skill.
 - `qa/*.md` hold the checklists and records of earlier hand QA, and
   `qa/*.html` the probe pages (`qa/wheel-travel-probe.html` paints its own
@@ -97,15 +102,12 @@ Read each script's header comment for the full verb list.
   is null before a click scenario.
 - **The dev window opens at 1100×700**, its minimum. A 1280-wide card does not fit
   at zoom 1: resize the window by pid with Accessibility, or measure at zoom 0.5.
-- **A board switch, or a move between a 2× and a 1× display, shifts a web card by
-  half a pixel** until the next zoom (#450). Change the zoom once and back before
-  a pixel capture.
 - A terminal that takes the keys is raised over an overlapping doc card; a click
   there then lands on the terminal.
 - `tarmac dev key <term> escape` answers `not_focused` once a click on a doc card
   has put the keys on the board; type Escape with `wheel-gesture.swift --key escape`.
 - A dev board's shells run the user's real shell start-up. Several shells at
-  once can wait on a lock (`pyenv rehash` waited up to 60 s); wait until
+  once can wait on a lock in a start-up hook for up to 60 s; wait until
   `cards[<id>].term.proc == "zsh"` before `make qa`.
 - A state that lasts a frame or two: sample `tarmac dev snapshot` in a tight loop
   (about every 17 ms) and `uniq -c` it. `--until` polls at 50 ms and misses it.

@@ -29,7 +29,8 @@ HARD RULES
   .dev/state.json. Stop the daemon (make kill-daemon DEV_DIR=…) before you
   remove that dir or a worktree.
 - Never create a file name that is not valid UTF-8 on disk, and never mount a
-  disk image: the installed daemon aborts on it.
+  disk image under a folder a daemon watches: an installed Tarmac older than
+  0.20.1 aborts on it.
 - Work in your own worktree. Write no file in the main checkout (mind
   redirections such as `>0`). Temp files go in one `mktemp -d` directory, and
   remove only that directory — never delete by glob in a shared directory.
@@ -81,6 +82,11 @@ HARD RULES
 - **Heavy work in parallel**: verifiers, per-worktree cargo builds and a dev app
   at the same time have used up the memory of a development Mac. While a dev app
   is up for a hand test, run them one after the other.
+
+- **Checking the environment of a shell the daemon spawned**: `ps eww -p <pid>`
+  does not show it on macOS. Write an integration test that spawns a terminal
+  through the daemon and reads its output back, as
+  `core/crates/tarmacd/tests/cjk_locale_integration.rs` does.
 
 ## After it returns
 

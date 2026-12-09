@@ -74,21 +74,22 @@ A finding has two parts: the mechanism and the magnitude.
 
 ## Measuring the file watcher
 
-Use a file that existed **minutes** before `tarmac open`. A file made just before
-the open (as the integration harness does: `write_doc`, then open) gives
-different results: for a new file FSEvents repeats the `ItemCreated` flag on
-each append, and the debouncer handles that queue another way. With an old
-file, continuous writes give no event until they stop for 100 ms
-(`notify-debouncer-full`). A 20 s wait lost the flag in 9 of 12 trials; several
-minutes in 40 of 40. State in the result which case you measured. A "silent"
-watcher test is this effect before it is anything else.
+Measure with a file that existed **minutes** before `tarmac open`, and also
+with one made just before it, as the integration harness does (`write_doc`,
+then open). For a new file FSEvents repeats the `ItemCreated` flag on each
+append; after a 20 s wait the flag was gone in 9 of 12 trials, after several
+minutes in 40 of 40. The two cases have given different event counts before
+(#258, measured with the debouncer that #266 removed). State in the result which
+case you measured. How the daemon spaces its looks today is `BURST` in
+`core/crates/tarmacd/src/watch.rs` and `docs::watch_loop`.
 
-**Never make a file name that is not valid UTF-8 on disk** while a Tarmac daemon
-runs on the machine. notify's FSEvents callback panics on it inside an
-`extern "C"` function, the daemon aborts, and every terminal it owns ends. Test
-such names in unit tests over byte arrays only. Before a probe touches the file
-system, know which folders the installed daemon watches: the parent folders of
-the open docs.
+**Do not make a file name that is not valid UTF-8 on disk** while a Tarmac
+daemon runs on the machine. A Tarmac older than 0.20.1 (notify 8.2) aborts on
+it: the FSEvents callback panics inside an `extern "C"` function, and every
+terminal the daemon owns ends. #320 fixed it, but the machine may still run an
+older installed copy. Test such names in unit tests over byte arrays, and do
+not mount probe disk images under a folder the daemon watches (the parent
+folders of the open docs).
 
 ## "Not verified" is a short list
 
@@ -112,6 +113,15 @@ Before you write a "not verified" section, sort each item:
   with a bash script or an array.
 - Two `cargo mutants` runs in one directory collide: the second, even `--list`,
   makes the running one exit 2. Run one at a time, and only through `make mutants`.
+- **In a linked worktree, git gives every hook `GIT_DIR`.** A child git that a
+  test or script starts (a fixture's `git init`, `commit`, `config`) then
+  writes to the hook's repository, whatever its working directory: a
+  `pre-push` once set `core.bare = true` in the shared `.git/config` (#502). A
+  script that runs git on a fixture drops the repository variables first
+  (`scripts/check/test-env.mjs`). Test a hook in a linked worktree, not only in
+  a clone. After a first commit or push through new hooks, check
+  `git config core.bare`, `git worktree list` and the branch tip.
+- A nested `node --test` under `NODE_TEST_CONTEXT` runs nothing and exits 0.
 - A shell-text heuristic (such as a guard that reads a command) converges only
   with a closed contract: write what it reads, what it does not read and what it
   does not cover first, one test per claim, and have the verifier check only that.

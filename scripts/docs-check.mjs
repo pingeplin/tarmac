@@ -203,6 +203,12 @@ export function docsCheck(root = ROOT, argv = process.argv) {
     const name = p.split("/")[2];
     fail(p, 1, `a skill lives in .agents/skills/${name}, and .claude/skills/${name} is a symlink to it`);
   }
+  for (const p of tracked.filter((f) => /^\.claude\/skills\/[^/]+$/.test(f))) {
+    const at = join(root, p);
+    if (!lstatSync(at, { throwIfNoEntry: false })?.isSymbolicLink()) continue;
+    const skill = join(readlinkSync(at), "SKILL.md");
+    if (!tracked.includes(normalize(join(dirname(p), skill)))) fail(p, 1, `links to no tracked skill: ${skill}`);
+  }
 
   // ------------------------------------- advisory: files deleted since <ref>
   // Not blocking. Deleting a component is the single most reliable way to make a

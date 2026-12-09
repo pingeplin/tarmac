@@ -178,6 +178,21 @@ test("a skill written in .claude/skills fails, because only Claude Code reads it
   ]);
 });
 
+test("a link in .claude/skills whose skill is gone fails, so a rename leaves no dead entry", () => {
+  const dir = repo({}, { bare: true });
+  linkSkill(dir, "gone");
+  git(dir, "add", "-A");
+
+  assert.deepEqual(docsCheck(dir, []).failures, [".claude/skills/gone:1: links to no tracked skill: ../../.agents/skills/gone/SKILL.md"]);
+});
+
+test("a repository with no CLAUDE.md fails", () => {
+  const dir = repo();
+  rmSync(join(dir, "CLAUDE.md"));
+
+  assert.deepEqual(docsCheck(dir, []).failures, ["CLAUDE.md:1: must be a symlink to AGENTS.md"]);
+});
+
 test("a Claude Code mod in .claude/skills with no SKILL.md is no failure", () => {
   assert.deepEqual(failures({ ".claude/skills/m/.claude-plugin/plugin.json": "{}\n" }), []);
 });

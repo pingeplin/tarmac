@@ -150,7 +150,7 @@ Tracked for completeness; these were explicit decisions, not omissions.
 - **Network hardening of HTML cards** (2026-11-11) — WebRTC, preconnect, DNS
   and similar exits that a CSP does not govern stay open. A fix was merged and
   reverted before any release (#307, #310): a browser has the same exits, and
-  no wall closes them all. An HTML card is not a network boundary
+  Tarmac does not carry code and upkeep for a wall that a browser does not have. An HTML card is not a network boundary
   (`architecture.md`, *HTML cards*). If a new feature makes this exposure
   worse (a card that reads more files), say so once and let the owner decide.
 - **A setting that lifts the hidden-name rule of card data** (2026-11-13) — a

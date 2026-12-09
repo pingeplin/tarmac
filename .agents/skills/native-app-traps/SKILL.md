@@ -56,13 +56,14 @@ green suite proves little there. Each trap below cost a debugging session once.
 
 ## The page scripts have tests
 
-The scripts under `app/Sources/TarmacApp/Resources/Web/` run as shipped inside
+Most scripts under `app/Sources/TarmacApp/Resources/Web/` run as shipped inside
 `TarmacKitTests`, through JavaScriptCore with a stand-in page:
-`CardHostScriptTests.swift` and `CardHostMessageTests.swift` (`card-host.js`),
-`CardShimTests.swift` (`card_shim.js`), `DocLayoutScriptTests.swift`
-(`doc-layout.js`) and `DocTemplateTests.swift`. They pin the exact messages the
-scripts post. So a change to a page script is test-first, like kit code: before
-the edit, grep `app/Tests/TarmacKitTests` for the suite that loads the file. A
+`CardHostScriptTests.swift` (`card-host.js`), `CardShimTests.swift`
+(`card_shim.js`) and `DocLayoutScriptTests.swift` (`doc-layout.js`). They pin
+the exact messages the scripts post. `doc-render.js` has only text-level checks
+(`DocTemplateTests.swift`). So a change to a page script is test-first, like kit
+code: before the edit, grep `app/Tests/TarmacKitTests` for `JSContext` and the
+file's name. A
 new global the script reads (for example `location`) must be added to the
 stand-in page in the test's setup.
 
