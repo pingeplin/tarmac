@@ -2,7 +2,7 @@
 
 Part of the `coding-style` skill (`../SKILL.md`).
 
-### 1.1 Where the red test goes
+## 1.1 Where the red test goes
 
 Pick the innermost layer that can express the failure.
 
@@ -18,7 +18,7 @@ Pick the innermost layer that can express the failure.
 
 Name a new integration suite for its subject, not a milestone.
 
-### 1.2 The kit-extraction rule
+## 1.2 The kit-extraction rule
 
 The AppKit shell — the `TarmacApp` target, everything under
 `app/Sources/TarmacApp/` — is not unit-tested by design (root
@@ -35,7 +35,7 @@ it is the reason for this rule:
 and queue rules; the second's header records what was left in the view layer. If you cannot name what you would extract, the change is genuinely
 wiring: take the exception below and say so.
 
-### 1.3 Exceptions — the closed list
+## 1.3 Exceptions — the closed list
 
 TDD is waived only where there is no *new* decision to test:
 

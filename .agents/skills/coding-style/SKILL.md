@@ -1,11 +1,13 @@
 ---
 name: coding-style
-description: Tarmac's coding style and mandatory TDD — red, green, refactor; where a failing test goes; the closed list of TDD exceptions and what each owes in the PR; and the rules for Rust and Swift that no tool holds (errors, naming, layering, comments, logging, tests). Use before you write or change Rust or Swift code or a test in this repo, when you decide where a decision or a test belongs, and before you open a PR.
+description: Tarmac's coding style and mandatory TDD — red, green, refactor; where a failing test goes; the closed list of TDD exceptions and what each owes in the PR; and the rules for Rust and Swift that no tool holds. Use before you write or change Rust or Swift code or a test in this repo, when you decide where a decision or a test belongs, and before you open a PR.
 ---
 
 # Tarmac — coding style & TDD
 
-The rules new code on `main` is held to. `AGENTS.md` carries the summary every
+Normative: the rules new code on `main` is held to. See
+[`docs/workflow.md`](../../../docs/workflow.md) for issue → branch → commit → PR
+mechanics. `AGENTS.md` carries the summary every
 agent session loads. This is the reference behind it: the rules you cannot infer
 from the summary, each anchored to code that already does it. Rules bind **new
 code**; where the tree predates a rule, that is said inline. Rules that a tool

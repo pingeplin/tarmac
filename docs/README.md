@@ -73,6 +73,10 @@ in the repo settings, not to push around it.
 | [`workflow.md`](workflow.md) | issue → branch → worktree → commit → PR conventions. |
 | [`backlog.md`](backlog.md) | The audited list of what is **not** built, and what was removed on purpose. Active *as a list*; its contents are unbuilt by definition. |
 
+The coding style and the mandatory TDD workflow are not a doc here: they are the
+[`coding-style` skill](../.agents/skills/coding-style/SKILL.md), which an agent
+loads when it writes code or tests.
+
 ### Not a doc — the agent guide and its shim
 
 [`../core/crates/tarmac-cli/src/GUIDE.md`](../core/crates/tarmac-cli/src/GUIDE.md) explains

@@ -146,6 +146,24 @@ test("a skill that cites a missing path is a failure at its line", () => {
   ]);
 });
 
+test("a reference file of a skill that cites a missing path is a failure at its line, as its SKILL.md would be", () => {
+  const files = { ".agents/skills/s/SKILL.md": "# S\n", ".agents/skills/s/references/r.md": "# R\n\nRun `scripts/gone.sh`.\n" };
+
+  assert.deepEqual(failures(files), [".agents/skills/s/references/r.md:3: cites a path that does not exist: scripts/gone.sh"]);
+});
+
+test("a dead relative link in a skill or its reference file is a failure, resolved from that file's own directory", () => {
+  const files = {
+    ".agents/skills/s/SKILL.md": "[gone](../../../docs/gone.md) [here](references/r.md)\n",
+    ".agents/skills/s/references/r.md": "[up](../SKILL.md) [root](../../../../README.md) [gone](../../../../docs/gone.md)\n",
+  };
+
+  assert.deepEqual(failures(files), [
+    ".agents/skills/s/SKILL.md:1: dead relative link → ../../../docs/gone.md",
+    ".agents/skills/s/references/r.md:1: dead relative link → ../../../../docs/gone.md",
+  ]);
+});
+
 test("a skill citing a live path, a placeholder, a glob, a directory, a URL or a command line is no failure", () => {
   const skill = ["`scripts/here.sh`", "`cd ../tarmac-worktrees/<N>-<slug>`", "`docs/designs/2606.0002_*`", "`dist/`", "`app/Vendor/`", "`docs/designs/<N>_x.md`", "`https://example.com/a.js`", "`swift scripts/gone.swift`", "`/start <N>`", "`~/.config/tarmac`", "`origin/main`"].join("\n");
 
@@ -198,7 +216,7 @@ test("a Claude Code mod in .claude/skills with no SKILL.md is no failure", () =>
 });
 
 test("a skill is not a classified doc: it needs no banner and does not change the count", () => {
-  const dir = repo({ ".agents/skills/s/SKILL.md": "# S\n", ".agents/skills/s/notes.md": "`scripts/gone.sh`\n" });
+  const dir = repo({ ".agents/skills/s/SKILL.md": "# S\n", ".agents/skills/s/notes.md": "# Notes\n" });
 
   assert.deepEqual(docsCheck(dir, []), { failures: [], notices: [], count: 5 });
 });
