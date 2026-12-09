@@ -7,11 +7,11 @@ description: Tarmac's coding style and mandatory TDD — red, green, refactor; w
 
 Normative: the rules new code on `main` is held to. See
 [`docs/workflow.md`](../../../docs/workflow.md) for issue → branch → commit → PR
-mechanics. `AGENTS.md` carries the summary every
-agent session loads. This is the reference behind it: the rules you cannot infer
-from the summary, each anchored to code that already does it. Rules bind **new
-code**; where the tree predates a rule, that is said inline. Rules that a tool
-holds are in the `checks` skill.
+mechanics. `AGENTS.md` carries the summary every agent session loads. This is
+the reference behind it: the rules you cannot infer from the summary, each
+anchored to code that already does it. Rules bind **new code**; where the tree
+predates a rule, that is said inline. What each check does, and where its rules
+are, is in the `checks` skill.
 
 Read this file whole. Read a reference file when the task needs it:
 

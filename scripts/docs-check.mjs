@@ -6,7 +6,7 @@
 // which happened in this repo before this script did:
 //   1. a doc gets added with no ACTIVE/PROPOSED/HISTORICAL banner, so readers
 //      (human or agent) can't tell whether it describes `main`;
-//   2. a doc moves and inbound links rot;
+//   2. a doc or a skill moves and inbound links rot;
 //   3. an ACTIVE doc or a project skill cites a source path that was renamed or
 //      deleted (this is how `app/Sources/…` and `DocTemplate.html` survived the
 //      Swift → Tauri rebuild);
@@ -18,8 +18,9 @@
 //   7. a skill is written where only Claude Code reads it (.claude/skills), or
 //      a skill of .agents/skills has no link there, so Claude Code misses it.
 //
-// Prose staleness is NOT in scope — no rule here reads meaning. Rule 3 holds ACTIVE
-// docs and the skills, rule 5 ACTIVE and PROPOSED docs; HISTORICAL docs are frozen
+// Prose staleness is NOT in scope — no rule here reads meaning. Rule 2 holds every
+// doc and the skills, rule 3 ACTIVE docs and the skills, rule 5 ACTIVE and
+// PROPOSED docs; HISTORICAL docs are frozen
 // records and are *supposed* to name things that no longer exist.
 //
 // Usage:
