@@ -5,7 +5,7 @@ description: AppKit, CoreText and WebKit traps found while building Tarmac's nat
 
 # Traps in the native app
 
-The `TarmacApp` shell has no unit tests by design (`docs/coding-style.md`), so a
+The `TarmacApp` shell has no unit tests by design (the `coding-style` skill), so a
 green suite proves little there. Each trap below cost a debugging session once.
 
 ## AppKit

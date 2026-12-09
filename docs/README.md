@@ -23,10 +23,12 @@ pages you may trust for present-tense claims.
 runs deterministic tripwires only — it never judges prose:
 
 1. every doc carries a status banner;
-2. every relative link resolves;
-3. **ACTIVE** docs and the project skills (`.agents/skills/*/SKILL.md`) may not
-   cite a source path that doesn't exist, unless git ignores it (HISTORICAL docs
-   are exempt — naming dead files is their job);
+2. every relative link in `docs/`, `README.md`, `AGENTS.md` and the project
+   skills resolves;
+3. **ACTIVE** docs and the project skills (each `.md` under
+   `.agents/skills/<name>/`) may not cite a source path that doesn't exist,
+   unless git ignores it (HISTORICAL docs are exempt — naming dead files is
+   their job);
 4. every `Msg` variant in `tarmac-protocol` appears in both `architecture.md` and
    `protocol.md`;
 5. every **ACTIVE** or **PROPOSED** doc under `docs/` is linked from this page by
@@ -71,8 +73,11 @@ in the repo settings, not to push around it.
 | [`architecture.md`](architecture.md) | The engineering overview. The single normative description of how Tarmac works. |
 | [`protocol.md`](protocol.md) | The authoritative wire contract + frozen conformance vectors. |
 | [`workflow.md`](workflow.md) | issue → branch → worktree → commit → PR conventions. |
-| [`coding-style.md`](coding-style.md) | Coding style and the mandatory TDD workflow. What new code is held to. |
 | [`backlog.md`](backlog.md) | The audited list of what is **not** built, and what was removed on purpose. Active *as a list*; its contents are unbuilt by definition. |
+
+The coding style and the mandatory TDD workflow are not a doc here: they are the
+[`coding-style` skill](../.agents/skills/coding-style/SKILL.md), which an agent
+loads when it writes code or tests.
 
 ### Not a doc — the agent guide and its shim
 

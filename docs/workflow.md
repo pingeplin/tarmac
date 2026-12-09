@@ -79,7 +79,7 @@ title to the same subject rule (`.github/workflows/pr.yml`). An agent in Claude 
 each edit and at the end of a turn (not clippy, which needs the whole build). The `checks` skill
 (`.agents/skills/checks/SKILL.md`) is the one description of what each hook runs.
 
-`make test` must pass first; see [`coding-style.md`](coding-style.md) for the TDD
+`make test` must pass first; see the [`coding-style` skill](../.agents/skills/coding-style/SKILL.md) for the TDD
 workflow it gates. For a change to Rust, run `make mutants` before the review:
 it changes the lines you changed, one expression at a time, and names each
 change that no test saw. The `mutants (rust, in diff)` CI job runs the same

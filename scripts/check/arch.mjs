@@ -322,7 +322,7 @@ const RULES = [
   },
   {
     summary: "TarmacTerm must not import TarmacKit or TarmacApp",
-    why: "the terminal card stands alone: the layering is one-way (docs/coding-style.md §4)",
+    why: "the terminal card stands alone: the layering is one-way (the coding-style skill §4)",
     fix: "pass what it needs in from TarmacApp, through an initializer or a closure",
     find: forbiddenImports("app/Sources/TarmacTerm/", ["TarmacKit", "TarmacApp"]),
   },
@@ -371,20 +371,20 @@ const RULES = [
   },
   {
     summary: "a TarmacKit module has no paired test file, or an exception is no longer needed",
-    why: "every kit module ships with its <Module>Tests.swift (docs/coding-style.md §4)",
+    why: "every kit module ships with its <Module>Tests.swift (the coding-style skill §4)",
     fix: `add ${KIT_TESTS}<Module>Tests.swift, or remove the entry from ${LIST}`,
     find: untested,
   },
   {
     summary: "#[rustfmt::skip] has no reason in a // comment beside it",
-    why: "layout belongs to rustfmt; a skip is the exception, and its reason is what a reviewer weighs (docs/coding-style.md §2)",
+    why: "layout belongs to rustfmt; a skip is the exception, and its reason is what a reviewer weighs (the coding-style skill §2)",
     fix: "say why in a // comment on the line above the attribute or after it on its line, or remove the skip",
     // A `///` line is not a reason; `rustfmt.toml`'s `ignore` and a skip inside `cfg_attr` are not seen.
     find: (tree) => placesWhere(tree, rustFiles(tree), skipsWithoutReason),
   },
   {
     summary: "a Rust function is named get_…, or a test function test_…",
-    why: "getters read as nouns and test names are sentences (docs/coding-style.md §3)",
+    why: "getters read as nouns and test names are sentences (the coding-style skill §3)",
     fix: "drop the prefix: name a getter for what it returns, a test for what it shows; a name fixed elsewhere (a foreign trait's, a C library's) takes a // reason after it on its line",
     // A test is a function under #[test] or #[<path>::test]; a test_ helper is not one. get_mut, get_unchecked(_mut) and
     // get_or_… are the API guidelines' names; an extern "…" fn is a C name. An attribute split over lines is not seen.
@@ -392,14 +392,14 @@ const RULES = [
   },
   {
     summary: "a crate depends on thiserror",
-    why: "errors follow the crate's role, and no crate may take thiserror (docs/coding-style.md §3)",
+    why: "errors follow the crate's role, and no crate may take thiserror (the coding-style skill §3)",
     fix: "return the error of the crate's role: anyhow in tarmacd, a string or a small enum in tarmac-cli, io and rmp_serde errors in tarmac-protocol",
     // Dependency tables of every tracked Cargo.toml; Cargo.lock lists what other crates bring in, which is not ours.
     find: thiserror,
   },
   {
     summary: "an integration suite is named for a milestone",
-    why: "M0–M3 and v4 are closed history; a suite is named for its subject (docs/coding-style.md §1.1)",
+    why: "M0–M3 and v4 are closed history; a suite is named for its subject (the coding-style skill §1.1)",
     fix: "rename the file for the behaviour it tests, as boards_integration.rs is",
     // The milestone is a whole _-separated part of the name: m0basics.rs is not seen, and a v4_… (IPv4) or m1_…/m2_…
     // (Apple chips) suite is reported, whose fix is another name.
@@ -407,14 +407,14 @@ const RULES = [
   },
   {
     summary: "@unchecked Sendable has no comment directly above it",
-    why: "the compiler no longer checks that type's state; the comment says what guards it (docs/coding-style.md §4)",
+    why: "the compiler no longer checks that type's state; the comment says what guards it (the coding-style skill §4)",
     fix: "say what guards the state (a lock, a condition) in a comment above the declaration",
     // It sees that a comment is there, not what it says.
     find: (tree) => placesWhere(tree, swiftFiles(tree), uncheckedWithoutComment),
   },
   {
     summary: "a Swift test file does not declare final class <its name>: XCTestCase",
-    why: "one final class <Module>Tests: XCTestCase per module, and one main type per file, the file named for it (docs/coding-style.md §4)",
+    why: "one final class <Module>Tests: XCTestCase per module, and one main type per file, the file named for it (the coding-style skill §4)",
     fix: "name the file's test class for the file, and make it final",
     // A file with no XCTestCase class is not judged, nor a shared base case (not final, not named …Tests), nor a class
     // that subclasses another test case.
@@ -422,7 +422,7 @@ const RULES = [
   },
   {
     summary: "#[allow] or #![allow] is used outside a shared tests/common harness",
-    why: "a kept lint finding is #[expect(lint, reason = …)], which fails once it is stale; clippy refuses an outer #[allow] only (docs/coding-style.md §2)",
+    why: "a kept lint finding is #[expect(lint, reason = …)], which fails once it is stale; clippy refuses an outer #[allow] only (the coding-style skill §2)",
     fix: "use #[expect(lint, reason = \"…\")] on the narrowest item, or fix the finding",
     // A line's code, without its // comment and its one-line strings. An allow inside cfg_attr is not seen.
     find: allows,

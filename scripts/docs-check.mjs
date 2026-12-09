@@ -6,7 +6,7 @@
 // which happened in this repo before this script did:
 //   1. a doc gets added with no ACTIVE/PROPOSED/HISTORICAL banner, so readers
 //      (human or agent) can't tell whether it describes `main`;
-//   2. a doc moves and inbound links rot;
+//   2. a doc or a skill moves and inbound links rot;
 //   3. an ACTIVE doc or a project skill cites a source path that was renamed or
 //      deleted (this is how `app/Sources/…` and `DocTemplate.html` survived the
 //      Swift → Tauri rebuild);
@@ -18,9 +18,11 @@
 //   7. a skill is written where only Claude Code reads it (.claude/skills), or
 //      a skill of .agents/skills has no link there, so Claude Code misses it.
 //
-// Prose staleness is NOT in scope — no rule here reads meaning. Rule 3 holds ACTIVE
-// docs and the skills, rule 5 ACTIVE and PROPOSED docs; HISTORICAL docs are frozen
-// records and are *supposed* to name things that no longer exist.
+// Prose staleness is NOT in scope — no rule here reads meaning. Rule 2 holds every
+// doc and the skills. Rule 3 holds ACTIVE docs and the skills: HISTORICAL docs are
+// frozen records and are *supposed* to name things that no longer exist. Rule 5
+// holds ACTIVE and PROPOSED docs: the index classifies designs/ and archive/ as
+// wholes, so a HISTORICAL page needs no row of its own.
 //
 // Usage:
 //   node scripts/docs-check.mjs                  # the blocking rules (make docs-check)
@@ -46,6 +48,8 @@ export function docsCheck(root = ROOT, argv = process.argv) {
   /** Every markdown doc under docs/, plus the two root docs that describe `main`. */
   const docs = tracked.filter((p) => p.startsWith("docs/") && p.endsWith(".md"));
   const rootDocs = ["README.md", "AGENTS.md"];
+  /** Every markdown file of a project skill: its SKILL.md and the reference files it sends an agent to. */
+  const skillDocs = tracked.filter((p) => /^\.agents\/skills\/[^/]+\/.+\.md$/.test(p));
   const read = (p) => readFileSync(join(root, p), "utf8");
 
   // ---------------------------------------------------------------- rule 1: banner
@@ -73,7 +77,7 @@ export function docsCheck(root = ROOT, argv = process.argv) {
 
   const LINK = /\[[^\]]*\]\(([^)\s]+)\)/g;
 
-  for (const p of [...docs, ...rootDocs]) {
+  for (const p of [...docs, ...rootDocs, ...skillDocs]) {
     const lines = read(p).split("\n");
     lines.forEach((text, i) => {
       for (const m of text.matchAll(LINK)) {
@@ -88,8 +92,9 @@ export function docsCheck(root = ROOT, argv = process.argv) {
 
   // ---------------------------------------- rule 3: cited paths (ACTIVE, skills)
   // A backticked token that looks like a concrete file in this repo must resolve.
-  // The project skills (.agents/skills/*/SKILL.md) are held to it too: an agent
-  // follows their paths as literally as an ACTIVE doc's.
+  // The project skills (.agents/skills/*/**/*.md: each SKILL.md and its reference
+  // files) are held to it too: an agent follows their paths as literally as an
+  // ACTIVE doc's.
   // Deliberately narrow so it never guesses:
   //   - directory-shaped tokens (trailing "/") are skipped — build outputs like
   //     core/target/ are gitignored and legitimately absent;
@@ -112,7 +117,7 @@ export function docsCheck(root = ROOT, argv = process.argv) {
   const skills = tracked.filter((f) => /^\.agents\/skills\/[^/]+\/SKILL\.md$/.test(f));
   const active = [...statusOf].filter(([, status]) => status === "ACTIVE").map(([p]) => p);
 
-  for (const p of [...active, ...skills]) {
+  for (const p of [...active, ...skillDocs]) {
     read(p).split("\n").forEach((text, i) => {
       for (const m of text.matchAll(CODE)) {
         const t = m[1].trim();

@@ -873,7 +873,7 @@ Three targets with one-way dependencies (`app/Package.swift`):
 | --- | --- | --- |
 | `TarmacKit` | No AppKit, no WebKit. The msgpack codec and `Message` types, `DaemonClient`, and every decision that can be a pure function — one small module per rule (`KeyLadder`, `ReconnectRestore`, `Placement`, `Cull`, …). | `app/Tests/TarmacKitTests/` |
 | `TarmacTerm` | The terminal card, usable without the rest of the app: `TerminalEngine`, `FrameReader`, `TerminalRenderer`, `TerminalView`. Links `GhosttyVt`. | `app/Tests/TarmacTermTests/` |
-| `TarmacApp` | The AppKit shell: wiring, views, event routing. Depends on both. | none, by design — see [`coding-style.md`](coding-style.md) |
+| `TarmacApp` | The AppKit shell: wiring, views, event routing. Depends on both. | none, by design — see the [`coding-style` skill](../.agents/skills/coding-style/SKILL.md) |
 
 Two more executables live beside them: `tarmac-smoke` drives a real daemon over
 the socket and asserts the M0 contract end to end, and `tarmac-term-demo` binds

@@ -57,7 +57,7 @@ redundant_closure_for_method_calls = "warn"
 # outer #[allow], and does not read an inner #![allow], which arch-check
 # refuses; both need a reason. The exception is a crate's tests/common/mod.rs,
 # where an expect is unfulfilled in each test binary that uses the item
-# (docs/coding-style.md §2).
+# (the coding-style skill §2).
 allow_attributes = "warn"
 allow_attributes_without_reason = "warn"
 
