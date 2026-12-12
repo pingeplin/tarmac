@@ -355,20 +355,28 @@ struct SpawnOpts<'a> {
     succeeds: Option<&'a str>,
 }
 
-/// The step of a `SpawnTerm` of `argv`, on a task of its own, and how long
-/// it took to return.
-async fn spawn(daemon: &Arc<Daemon>, term_id: &str, argv: &[&str], opts: SpawnOpts<'_>) -> Duration {
+/// The step of a `SpawnTerm` of `argv`.
+fn spawn_step(
+    daemon: &Arc<Daemon>,
+    term_id: &str,
+    argv: &[&str],
+    opts: SpawnOpts<'_>,
+) -> impl Future<Output = ()> + Send + 'static + use<> {
     let (daemon, term_id) = (daemon.clone(), term_id.to_owned());
     let cmd = argv.iter().map(ToString::to_string).collect();
     let owned = |s: Option<&str>| s.map(str::to_owned);
     let (board, inherit_cwd_from, succeeds) = (owned(opts.board), owned(opts.inherit_cwd_from), owned(opts.succeeds));
     let cwd = opts.cwd.map(|c| c.to_string_lossy().into_owned());
-    let started = std::time::Instant::now();
-    within(tokio::spawn(async move {
+    async move {
         crate::conn::spawn_requested(&daemon, term_id, (80, 24), cwd, Some(cmd), board, inherit_cwd_from, succeeds)
             .await;
-    }))
-    .await;
+    }
+}
+
+/// `spawn_step` on a task of its own, and how long it took to return.
+async fn spawn(daemon: &Arc<Daemon>, term_id: &str, argv: &[&str], opts: SpawnOpts<'_>) -> Duration {
+    let started = std::time::Instant::now();
+    within(tokio::spawn(spawn_step(daemon, term_id, argv, opts))).await;
     started.elapsed()
 }
 

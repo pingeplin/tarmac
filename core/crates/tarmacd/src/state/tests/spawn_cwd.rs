@@ -20,14 +20,24 @@ async fn inherit_out(tag: &str) -> Rig {
     r
 }
 
+const PWD: &[&str] = &["/bin/sh", "-c", "pwd -P"];
+
 async fn spawn_pwd(
     daemon: &Arc<Daemon>,
     term_id: &str,
     cwd: Option<&Path>,
     inherit_cwd_from: Option<&str>,
 ) -> Duration {
-    spawn(daemon, term_id, &["/bin/sh", "-c", "pwd -P"], SpawnOpts { cwd, inherit_cwd_from, ..Default::default() })
-        .await
+    spawn(daemon, term_id, PWD, SpawnOpts { cwd, inherit_cwd_from, ..Default::default() }).await
+}
+
+/// The spawn of a `pwd` named `t1` on paused time, which ends one limit
+/// after its one held call; then time runs again.
+async fn spawn_pwd_paused(r: &mut Rig, call: Call, cwd: Option<&Path>, inherit_cwd_from: Option<&str>) {
+    r.pause();
+    let step = spawn_step(&r.daemon, "t1", PWD, SpawnOpts { cwd, inherit_cwd_from, ..Default::default() });
+    r.watchdog().ends_at(LIMIT, || r.fs.held(call) == 1, step).await;
+    tokio::time::resume();
 }
 
 /// A terminal `src` in `dir`, at a `read` once this returns, whose own
@@ -64,13 +74,13 @@ async fn after_an_inherit_out(tag: &str) -> Rig {
 }
 
 // 2610.0013 "Held cwd check waits then uses home"
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[tokio::test]
 async fn a_spawn_whose_cwd_does_not_answer_runs_in_home() {
     let mut r = cwd_out("cwd-out").await;
+    let dir = r.dir.clone();
 
-    let took = spawn_pwd(&r.daemon, "t1", Some(&r.dir), None).await;
+    spawn_pwd_paused(&mut r, Call::IsDir, Some(&dir), None).await;
 
-    assert!(took < 2 * LIMIT, "the spawn took {took:?}");
     assert_eq!(printed(&mut r.app, "t1", None).await, home());
     assert_eq!(r.fs.held(Call::IsDir), 1);
     let _ = std::fs::remove_dir_all(&r.tmp);
@@ -107,13 +117,12 @@ async fn a_spawn_runs_in_its_cwd_that_answers() {
 }
 
 // 2610.0013 "Held inherited cwd lookup falls back to home"
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[tokio::test]
 async fn a_spawn_whose_source_cwd_does_not_answer_runs_in_home() {
     let mut r = inherit_out("inherit-out").await;
 
-    let took = spawn_pwd(&r.daemon, "t1", None, Some("src")).await;
+    spawn_pwd_paused(&mut r, Call::PidCwd, None, Some("src")).await;
 
-    assert!(took < 2 * LIMIT, "the spawn took {took:?}");
     assert_eq!(printed(&mut r.app, "t1", None).await, home());
     assert_eq!(r.fs.held(Call::PidCwd), 1);
     end_source(&r.daemon, &mut r.app).await;
@@ -121,15 +130,14 @@ async fn a_spawn_whose_source_cwd_does_not_answer_runs_in_home() {
 }
 
 // 2610.0013 "Held check of inherited dir uses home"
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[tokio::test]
 async fn a_spawn_whose_inherited_cwd_does_not_answer_runs_in_home() {
     let mut r = rig("inherit-dir-out").await;
     source_in(&r.daemon, &mut r.app, &r.dir).await;
     r.fs.hold(Call::IsDir, &r.dir);
 
-    let took = spawn_pwd(&r.daemon, "t1", None, Some("src")).await;
+    spawn_pwd_paused(&mut r, Call::IsDir, None, Some("src")).await;
 
-    assert!(took < 2 * LIMIT, "the spawn took {took:?}");
     assert_eq!(printed(&mut r.app, "t1", None).await, home());
     // src's own first read (2611.0007), and the inherit's.
     assert_eq!((r.fs.pid_cwd_calls(pid_of(&r.daemon, "src").await), r.fs.held(Call::IsDir)), (2, 1));
