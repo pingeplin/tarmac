@@ -141,9 +141,14 @@ async fn stuck_daemon(
     (tmp, daemon, app, fs, release)
 }
 
-async fn look_at(daemon: &Arc<Daemon>) {
+/// The step of a look that reports what changed.
+fn report_step(daemon: &Arc<Daemon>) -> impl Future<Output = ()> + Send + 'static + use<> {
     let daemon = daemon.clone();
-    answers(async move { crate::docs::report_changes(&daemon).await }).await;
+    async move { crate::docs::report_changes(&daemon).await }
+}
+
+async fn look_at(daemon: &Arc<Daemon>) {
+    answers(report_step(daemon)).await;
 }
 
 /// An open registers the canonical path, and a hold on a resolve matches
