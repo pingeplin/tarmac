@@ -290,15 +290,31 @@ struct Rig {
     app: mpsc::Receiver<Msg>,
     fs: Arc<StuckFs>,
     release: Option<std::sync::mpsc::Sender<()>>,
+    watchdog: Option<Watchdog>,
 }
 
 impl Rig {
     /// Lets every held call return, and each later one.
     fn release(&mut self) {
         self.release = None;
+        self.watchdog = None;
+    }
+
+    /// Pauses time, which from now on only the test moves, and hands the
+    /// release to a watchdog.
+    fn pause(&mut self) {
+        tokio::time::pause();
+        self.watchdog = Some(Watchdog::arm(self.release.take().expect("held calls not released")));
+    }
+
+    fn watchdog(&self) -> &Watchdog {
+        self.watchdog.as_ref().expect("paused")
     }
 
     async fn end(mut self) {
+        if let Some(watchdog) = &self.watchdog {
+            watchdog.check();
+        }
         self.release();
         let terms: Vec<_> = self.daemon.terms.lock().await.values().cloned().collect();
         for term in terms {
@@ -327,7 +343,7 @@ async fn rig_with(tag: &str, state: Option<serde_json::Value>, limit: Duration) 
     let (fs, release) = stuck_fs();
     let daemon = held_within(&tmp, Box::new(Silent), fs.clone(), limit).await;
     let app = connect_app(&daemon).await;
-    Rig { tmp, dir, daemon, app, fs, release: Some(release) }
+    Rig { tmp, dir, daemon, app, fs, release: Some(release), watchdog: None }
 }
 
 /// What a test's `SpawnTerm` names beside its id and argv.

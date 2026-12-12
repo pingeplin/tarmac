@@ -508,20 +508,31 @@ mod tests {
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
-    // A volume that is gone takes each of its docs.
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    // A volume that is gone takes each of its docs: the batch waits one
+    // limit on its first read, and the other three are read apart, within
+    // one more limit.
+    #[tokio::test]
     async fn a_look_waits_two_limits_at_most_for_all_its_stuck_reads() {
-        let tmp = tmp_dir("stuck-many");
-        let docs: Vec<PathBuf> = (0..4).map(|i| write_doc(tmp.join(format!("gone/{i}.md")))).collect();
-        let (reader, stuck, _release) = stuck_reader();
-        stuck.hold(Call::Stamp, &tmp.join("gone"));
+        let tmp = TmpDir::new("stuck-many");
+        let docs: Vec<PathBuf> = (0..4).map(|i| write_doc(tmp.0.join(format!("gone/{i}.md")))).collect();
+        let (reader, stuck, release) = stuck_reader();
+        stuck.hold(Call::Stamp, &tmp.0.join("gone"));
+        tokio::time::pause();
+        let watchdog = Watchdog::arm(release);
 
-        let before = std::time::Instant::now();
-        let now = answers(async move { reader.stamps(docs).await }).await;
-        assert!(before.elapsed() < 3 * LIMIT, "it waited {:?}", before.elapsed());
-        assert_eq!(now, HashMap::new());
+        let started = Instant::now();
+        let look = tokio::spawn(async move { reader.stamps(docs).await });
+        watchdog.until("the batch's held read", || stuck.held(Call::Stamp) == 1).await;
+        pass_time(LIMIT - MS).await;
+        watchdog.stays("the batch waits on its held read", || stuck.held(Call::Stamp) == 1).await;
+        // The batch's timer fires at LIMIT + 1 ms, and the one of the read it
+        // then leaves 1 ms later.
+        pass_time(3 * MS).await;
+        watchdog.until("the held reads apart", || stuck.held(Call::Stamp) == 4).await;
+        watchdog.ends_after(LIMIT, &look).await;
 
-        let _ = std::fs::remove_dir_all(&tmp);
+        assert_eq!(started.elapsed(), 2 * LIMIT + 3 * MS);
+        assert_eq!(look.await.unwrap(), HashMap::new());
     }
 
     // The second stuck read is on a thread of its own (`read_apart`), and the

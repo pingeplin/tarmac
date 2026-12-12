@@ -130,9 +130,9 @@ async fn subscribers_and_the_terms_list_make_no_watch() {
 }
 
 // "Terms list does not wait on stuck cwd"
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[tokio::test]
 async fn the_cwd_reads_of_the_terms_list_run_at_the_same_time() {
-    let r = rig("terms-stuck").await;
+    let mut r = rig("terms-stuck").await;
     for term_id in ["t1", "t2", "t3", "t4"] {
         spawn_idle(&r.daemon, term_id, SpawnOpts::default()).await;
     }
@@ -143,16 +143,12 @@ async fn the_cwd_reads_of_the_terms_list_run_at_the_same_time() {
         .await;
     }
     r.fs.hold(Call::PidCwd, Path::new(""));
+    r.pause();
 
-    let started = std::time::Instant::now();
-    let rows = answers({
-        let daemon = r.daemon.clone();
-        async move { daemon.terms_list().await }
-    })
-    .await;
-    let took = started.elapsed();
+    let daemon = r.daemon.clone();
+    let all_held = || r.fs.held(Call::PidCwd) == 4;
+    let rows = r.watchdog().ends_at(LIMIT, all_held, async move { daemon.terms_list().await }).await;
 
-    assert!(took < 2 * LIMIT, "the list took {took:?}");
     assert_eq!(rows.iter().map(|row| row.term_id.as_str()).collect::<Vec<_>>(), ["t1", "t2", "t3", "t4"]);
     assert!(rows.iter().all(|row| row.cwd.is_none() && row.proc.is_some()), "{rows:?}");
     r.end().await;
