@@ -1,3 +1,5 @@
+import CoreGraphics
+
 /// One capture of a card, from its open to its close (spec 2612.0002, steps
 /// 2–6 of the design's *How the app takes it*): the settle, the hand-run
 /// rounds, the snapshots until two in a row are equal, the `animating`
@@ -76,13 +78,19 @@ public struct CaptureSettle<Image: Equatable & Sendable>: Equatable, Sendable {
         return snapshotNext(at: now)
     }
 
-    /// A snapshot came back. One not within 1 px of the target starts step 5
-    /// again at the width its scale gives; otherwise the run ends at two equal
-    /// in a row, or at the fifth.
-    public mutating func snapshot(_ image: Image, width: Int, height: Int, at now: Double) -> [Action] {
+    /// A snapshot of a web view of `view` points came back. One not within
+    /// 1 px of the target starts step 5 again at the width its scale gives,
+    /// and is refused when that width is the same, since the same picture
+    /// would come back; otherwise the run ends at two equal in a row, or at
+    /// the fifth.
+    public mutating func snapshot(_ image: Image, width: Int, height: Int, view: CGSize, at now: Double) -> [Action] {
         if let out = outOfBudget(now) { return out }
-        guard size.accepts(width: width, height: height) else {
-            self.width = size.snapshotWidth(scale: CaptureSize.scale(imageWidth: width, snapshotWidth: self.width))
+        guard size.accepts(width: width, height: height, view: view) else {
+            let next = size.snapshotWidth(scale: CaptureSize.scale(imageWidth: width, snapshotWidth: self.width))
+            guard next != self.width else {
+                return failed("the snapshot is \(width)x\(height) px, not \(size.width)x\(size.height(view: view))")
+            }
+            self.width = next
             (last, taken) = (nil, 0)
             return snapshotNext(at: now)
         }

@@ -7,19 +7,49 @@ import XCTest
 final class CaptureSizeTests: XCTestCase {
     func testAWholeCardGivesTwicePerPointOfItsBody() {
         let size = CaptureSize(tile: CGSize(width: 600, height: 400))
-        XCTAssertEqual([size.width, size.height], [1196, 736])
+        XCTAssertEqual([size.width, size.height(view: CGSize(width: 598, height: 368))], [1196, 736])
+    }
+
+    /// 2612.0002 "Height follows the view's aspect": the 392 x 310 card
+    /// (780 px wide) in the web view sizes measured at board zooms 0.25,
+    /// 0.3, 0.45, 0.75, 0.5 and 1 on a 1x display.
+    func testHeightFollowsTheViewsAspect() {
+        let size = CaptureSize(tile: CGSize(width: 392, height: 310))
+        let measured: [(CGSize, Int)] = [
+            (CGSize(width: 98, height: 69), 549), (CGSize(width: 117, height: 83), 553),
+            (CGSize(width: 176, height: 125), 554), (CGSize(width: 293, height: 208), 554),
+            (CGSize(width: 195, height: 139), 556), (CGSize(width: 390, height: 278), 556),
+        ]
+        for (view, height) in measured {
+            XCTAssertEqual(size.height(view: view), height, "\(view)")
+            XCTAssertTrue(size.accepts(width: 780, height: height, view: view), "\(view)")
+        }
+    }
+
+    /// 2612.0002 "Size bound is measured per view": at zoom 0.25 the
+    /// picture is 7 px off the body's 556, and is taken; 1 px off the
+    /// view's height is the bound.
+    func testSizeBoundIsMeasuredPerView() {
+        let size = CaptureSize(tile: CGSize(width: 392, height: 310))
+        let view = CGSize(width: 98, height: 69)
+        XCTAssertTrue(size.accepts(width: 780, height: 549, view: view), "the view's height")
+        XCTAssertTrue(size.accepts(width: 780, height: 550, view: view), "1 px over")
+        XCTAssertFalse(size.accepts(width: 780, height: 556, view: view), "the body's height")
+        XCTAssertFalse(size.accepts(width: 780, height: 551, view: view), "2 px over")
+        XCTAssertFalse(size.accepts(width: 778, height: 549, view: view), "2 px narrow")
     }
 
     /// 2612.0002 "Capture size rounds a fractional card".
     func testCaptureSizeRoundsAFractionalCard() {
         let size = CaptureSize(tile: CGSize(width: 600.4, height: 400.6))
-        XCTAssertEqual([size.width, size.height], [1197, 737], "W x H")
+        let body = CGSize(width: 598.4, height: 368.6)
+        XCTAssertEqual([size.width, size.height(view: body)], [1197, 737], "W x H")
         XCTAssertEqual(size.snapshotWidth(scale: 1), 1197, "snapshotWidth at scale 1")
         XCTAssertEqual(size.snapshotWidth(scale: 2), 598.5, "snapshotWidth at scale 2")
-        XCTAssertTrue(size.accepts(width: 1196, height: 738), "1196 x 738")
-        XCTAssertTrue(size.accepts(width: 1197, height: 737), "1197 x 737")
-        XCTAssertFalse(size.accepts(width: 1195, height: 737), "1195 x 737")
-        XCTAssertFalse(size.accepts(width: 1197, height: 739), "1197 x 739")
+        XCTAssertTrue(size.accepts(width: 1196, height: 738, view: body), "1196 x 738")
+        XCTAssertTrue(size.accepts(width: 1197, height: 737, view: body), "1197 x 737")
+        XCTAssertFalse(size.accepts(width: 1195, height: 737, view: body), "1195 x 737")
+        XCTAssertFalse(size.accepts(width: 1197, height: 739, view: body), "1197 x 739")
     }
 
     /// 2612.0002 "Scale is taken from the image".

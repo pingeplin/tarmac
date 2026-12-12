@@ -2,28 +2,31 @@ import CoreGraphics
 import Foundation
 
 /// The size of a capture's picture (spec 2612.0002): 2 px for each point of
-/// the card's body, whatever the board zoom and the screen.
+/// the card's body across, whatever the board zoom and the screen. WebKit
+/// takes the height from the web view's aspect, which `ScreenSpaceHost` snaps
+/// to whole pixels, so the height is the view's, not the body's.
 public struct CaptureSize: Equatable, Sendable {
     public static let pixelsPerPoint = 2
 
-    /// W × H, the picture's target size in pixels.
+    /// W, the picture's target width in pixels.
     public let width: Int
-    public let height: Int
 
     /// For a card whose tile is `tile` in board points.
     public init(tile: CGSize) {
-        let body = CardBox.body(of: tile).size
-        width = Int((body.width * CGFloat(Self.pixelsPerPoint)).rounded())
-        height = Int((body.height * CGFloat(Self.pixelsPerPoint)).rounded())
+        width = Int((CardBox.body(of: tile).size.width * CGFloat(Self.pixelsPerPoint)).rounded())
+    }
+
+    /// The height of a W-wide picture of a web view of `view`'s aspect.
+    public func height(view: CGSize) -> Int {
+        Int((CGFloat(width) * view.height / view.width).rounded())
     }
 
     /// The `snapshotWidth` that gives W pixels at a backing `scale`.
     public func snapshotWidth(scale: Double) -> Double { Double(width) / scale }
 
-    /// WebKit derives the height from the rect's aspect, so either side can
-    /// come out 1 px off.
-    public func accepts(width: Int, height: Int) -> Bool {
-        abs(width - self.width) <= 1 && abs(height - self.height) <= 1
+    /// Either side may come out 1 px off the one computed here.
+    public func accepts(width: Int, height: Int, view: CGSize) -> Bool {
+        abs(width - self.width) <= 1 && abs(height - self.height(view: view)) <= 1
     }
 
     /// The backing scale a capture starts from: the card's window's, else the

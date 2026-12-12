@@ -89,6 +89,7 @@ final class CardCapture {
 
     private func snapshot(width: Double) {
         guard !view.bounds.isEmpty else { return run(settle.hasNoSize()) }
+        let bounds = view.bounds.size
         let configuration = WKSnapshotConfiguration()
         configuration.snapshotWidth = NSNumber(value: width)
         view.takeSnapshot(with: configuration) { [weak self] image, error in
@@ -96,7 +97,7 @@ final class CardCapture {
             guard let image = image?.cgImage(forProposedRect: nil, context: nil, hints: nil),
                 let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
             else { return run(settle.failed(error?.localizedDescription ?? "no image")) }
-            run(settle.snapshot(png, width: image.width, height: image.height, at: CaptureClock.now))
+            run(settle.snapshot(png, width: image.width, height: image.height, view: bounds, at: CaptureClock.now))
         }
     }
 
