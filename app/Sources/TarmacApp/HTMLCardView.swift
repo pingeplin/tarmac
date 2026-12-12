@@ -331,6 +331,7 @@ final class HTMLCardView: NSView, DocCardBody, ThemeFollowing, FontFollowing, WK
         // the flush is queued behind the frames already on the main queue.
         case .flushEvents: DispatchQueue.main.async { [weak self] in self?.flushEvents() }
         case .pendingOverLimit(let count): onPendingOverLimit?(count)
+        case .reported: break
         }
     }
 

@@ -46,6 +46,38 @@ final class CardConsoleTests: XCTestCase {
         XCTAssertNil(parse(["tarmac": "shown", "load": 1.5]))
     }
 
+    // MARK: - report (2612.0002)
+
+    private func report(_ changes: [String: Any] = [:]) -> [String: Any] {
+        ["tarmac": "report", "asked": true, "frame": false, "timer": true, "animation": false, "load": 3]
+            .merging(changes) { $1 }
+    }
+
+    /// 2612.0002 "Console parser reads the capture report".
+    func testAReportCarriesWhatIsPendingWhetherItWasAskedForAndItsLoad() {
+        XCTAssertEqual(
+            parse(report()), .report(CaptureReport(frame: false, timer: true, animation: false), asked: true, load: 3))
+        XCTAssertEqual(
+            parse(report(["asked": false, "frame": true, "timer": false, "animation": true])),
+            .report(CaptureReport(frame: true, timer: false, animation: true), asked: false, load: 3))
+    }
+
+    /// 2612.0002 "Console parser reads the capture report": a boolean crosses
+    /// as a number, so a number is no flag and a boolean is no load.
+    func testAReportWithAFieldMissingOrOfAnotherTypeIsUnparseable() {
+        for key in ["asked", "frame", "timer", "animation", "load"] {
+            XCTAssertNil(parse(report().filter { $0.key != key }), "no \(key)")
+        }
+        for key in ["asked", "frame", "timer", "animation"] {
+            for value in [1, 0, "true", NSNull()] as [Any] {
+                XCTAssertNil(parse(report([key: value])), "\(key) \(value)")
+            }
+        }
+        for load in [true, "3", 1.5, NSNull()] as [Any] {
+            XCTAssertNil(parse(report(["load": load])), "load \(load)")
+        }
+    }
+
     /// The document's own first word stops at the host page.
     func testRejectsAStartedPayload() {
         XCTAssertNil(parse(["tarmac": "started"]))

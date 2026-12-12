@@ -46,6 +46,9 @@ public enum CardConsole {
         /// The document of the frame's load number `load` is on screen. The
         /// host page says this itself, and carries no such word from the card.
         case shown(load: Int)
+        /// A capture's report (spec 2612.0002) from the document of the
+        /// frame's load `load`: after a round, or `asked` for after a snapshot.
+        case report(CaptureReport, asked: Bool, load: Int)
     }
 
     /// Validates a `WKScriptMessage` body. A `ready` must carry the `meta` key — a
@@ -71,6 +74,13 @@ public enum CardConsole {
             guard case .number(let number)? = JSONValue(foundation: rawLoad), let load = Int(exactly: number)
             else { return nil }
             return .ready(meta: meta, data: data, load: load)
+        case "report":
+            guard let asked = flag(payload["asked"]), let frame = flag(payload["frame"]),
+                let timer = flag(payload["timer"]), let animation = flag(payload["animation"]),
+                case .number(let number)? = payload["load"].flatMap(JSONValue.init(foundation:)),
+                let load = Int(exactly: number)
+            else { return nil }
+            return .report(CaptureReport(frame: frame, timer: timer, animation: animation), asked: asked, load: load)
         case "console":
             guard let name = payload["level"] as? String, let level = Level(rawValue: name),
                 let rawArgs = payload["args"] as? [Any]
@@ -85,6 +95,12 @@ public enum CardConsole {
         default:
             return nil
         }
+    }
+
+    /// A boolean, and nil for anything else: a number is no flag.
+    private static func flag(_ value: Any?) -> Bool? {
+        guard case .bool(let flag)? = value.flatMap(JSONValue.init(foundation:)) else { return nil }
+        return flag
     }
 
     /// `.some(nil)` for null, the text for a string, and nil for anything
