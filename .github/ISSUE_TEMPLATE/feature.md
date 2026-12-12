@@ -23,4 +23,4 @@ over "looks right" where possible. -->
 
 ## Notes
 
-<!-- Design pointers, affected crates/components, links to docs/ or backlog. -->
+<!-- Design pointers, affected crates/components, links to docs/ or related issues. -->

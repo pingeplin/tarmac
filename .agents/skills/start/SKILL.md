@@ -53,8 +53,8 @@ accept a bare number or `#N`).
 
 5. **Read what is already decided.** Find the sections of `docs/architecture.md`
    for the area the issue touches (`grep -n '^#' docs/architecture.md`, then the
-   type names from the issue), and read them. Read `docs/backlog.md` §2
-   *Deferred by decision* and §4 *Removed on purpose*. If the issue asks for
+   type names from the issue), and read them. Read its §7
+   *Deferred by decision* and *Removed on purpose*. If the issue asks for
    something listed there, tell the user before you plan it. If the issue
    conflicts with the architecture, tell the user too.
 

@@ -30,7 +30,7 @@ jobs:
 
       # Advisory only. Deleting a component is the most reliable way to strand a
       # doc (the shelf and DockPane both outlived their code here), but a doc may
-      # legitimately name a dead symbol — backlog.md's removals register exists to
+      # legitimately name a dead symbol — architecture.md's *Removed on purpose* exists to
       # do exactly that. So this reports, it never fails the build.
       - name: Deleted-file doc references (advisory)
         if: github.event_name == 'pull_request'
@@ -40,7 +40,7 @@ jobs:
             {
               echo "### Docs still naming files deleted by this PR"
               echo
-              echo "Advisory — check whether these should be updated, or whether the mention is deliberate (e.g. \`docs/backlog.md\` §4 records removals on purpose)."
+              echo "Advisory — check whether these should be updated, or whether the mention is deliberate (e.g. \`docs/architecture.md\` §7 *Removed on purpose* records removals on purpose)."
               echo
               echo '```'
               echo "$out"

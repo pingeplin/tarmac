@@ -1,7 +1,7 @@
 import AppKit
 import TarmacKit
 
-/// The restore card (backlog §1.2, #358), after the v3 handoff's `.tm-veil`
+/// The restore card (#358), after the v3 handoff's `.tm-veil`
 /// and `.tm-card`: a veil over the board area and a centred card with the
 /// restore's lines, and either its three choices (2611.0015 D8) or the any-key
 /// footer. It takes every click over the board area and reports it: a choice's
