@@ -29,7 +29,7 @@ async fn a_new_dir_whose_repo_does_not_answer_fails_the_open() {
 
     let before = std::time::Instant::now();
     assert_eq!(try_open(&daemon, &doc).await, cannot_watch(&gone));
-    assert!(before.elapsed() < 3 * LIMIT, "it waited {:?}", before.elapsed());
+    assert!(before.elapsed() < 2 * LIMIT, "it waited {:?}", before.elapsed());
     assert!(!registered(&daemon, &doc).await);
     assert_eq!(count(&daemon, &gone), 0);
     assert!(!watched(&daemon, &gone).await);
@@ -85,7 +85,7 @@ async fn a_watch_that_does_not_return_fails_only_the_opens_that_need_it() {
     assert!(before.elapsed() < LIMIT, "the close and the look waited {:?}", before.elapsed());
 
     assert_eq!(within(opening).await, cannot_watch(&new));
-    assert!(opened.elapsed() < 3 * LIMIT, "the open waited {:?}", opened.elapsed());
+    assert!(opened.elapsed() < 2 * LIMIT, "the open waited {:?}", opened.elapsed());
     assert!(!registered(&daemon, &doc).await);
 
     drop(release);

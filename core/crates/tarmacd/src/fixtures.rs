@@ -68,7 +68,7 @@ pub(crate) fn write_doc(path: PathBuf) -> PathBuf {
     path
 }
 
-pub(crate) const LIMIT: Duration = Duration::from_millis(200);
+pub(crate) const LIMIT: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum Call {

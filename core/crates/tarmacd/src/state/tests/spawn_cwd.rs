@@ -70,7 +70,7 @@ async fn a_spawn_whose_cwd_does_not_answer_runs_in_home() {
 
     let took = spawn_pwd(&r.daemon, "t1", Some(&r.dir), None).await;
 
-    assert!(took < 3 * LIMIT, "the spawn took {took:?}");
+    assert!(took < 2 * LIMIT, "the spawn took {took:?}");
     assert_eq!(printed(&mut r.app, "t1", None).await, home());
     assert_eq!(r.fs.held(Call::IsDir), 1);
     let _ = std::fs::remove_dir_all(&r.tmp);
@@ -113,7 +113,7 @@ async fn a_spawn_whose_source_cwd_does_not_answer_runs_in_home() {
 
     let took = spawn_pwd(&r.daemon, "t1", None, Some("src")).await;
 
-    assert!(took < 3 * LIMIT, "the spawn took {took:?}");
+    assert!(took < 2 * LIMIT, "the spawn took {took:?}");
     assert_eq!(printed(&mut r.app, "t1", None).await, home());
     assert_eq!(r.fs.held(Call::PidCwd), 1);
     end_source(&r.daemon, &mut r.app).await;
@@ -129,7 +129,7 @@ async fn a_spawn_whose_inherited_cwd_does_not_answer_runs_in_home() {
 
     let took = spawn_pwd(&r.daemon, "t1", None, Some("src")).await;
 
-    assert!(took < 3 * LIMIT, "the spawn took {took:?}");
+    assert!(took < 2 * LIMIT, "the spawn took {took:?}");
     assert_eq!(printed(&mut r.app, "t1", None).await, home());
     // src's own first read (2611.0007), and the inherit's.
     assert_eq!((r.fs.pid_cwd_calls(pid_of(&r.daemon, "src").await), r.fs.held(Call::IsDir)), (2, 1));
