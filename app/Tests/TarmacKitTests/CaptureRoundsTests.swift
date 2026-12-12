@@ -68,6 +68,19 @@ final class CaptureRoundsTests: XCTestCase {
         XCTAssertEqual(ticks(&rounds, 1201...1240), [1216, 1232], "the ticks go on")
     }
 
+    /// 2612.0002 "Step four ends at one second", for a page that never
+    /// reports (one served without the shim).
+    func testStepFourEndsAtOneSecondWithNoReport() {
+        var rounds = CaptureRounds()
+        let capture = rounds.open(at: 0)
+        rounds.startWindow(capture, at: 200)
+
+        _ = ticks(&rounds, 0...1199)
+        XCTAssertEqual(rounds.step4(capture), .running(end: 1200, animation: false), "before 1 s")
+        _ = ticks(&rounds, 1200...1200)
+        XCTAssertEqual(rounds.step4(capture), .ended(limit: true, animation: false), "at 1 s")
+    }
+
     /// 2612.0002 "Timer due in the window keeps rounds": each tick gives the
     /// shim the rest of the window, so a timer due past it is not due in it.
     func testTimerDueInTheWindowKeepsRounds() {
