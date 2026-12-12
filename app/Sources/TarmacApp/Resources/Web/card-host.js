@@ -57,6 +57,7 @@
     // This page's own word: a card cannot say that it is on screen.
     if (data.tarmac === "shown") return undefined;
     if (data.tarmac === "ready") return stamped(data);
+    if (data.tarmac === "report") return reported(data);
     if (data.tarmac !== "console" || !Array.isArray(data.args)) return small(data) ? data : undefined;
     if (!small(data.level)) return undefined;
     return { tarmac: "console", level: data.level, ...cutArgs(data.args) };
@@ -121,6 +122,16 @@
       stamp = null;
     }
     return ready;
+  }
+
+  // A capture's report (spec 2612.0002) with the number of the load whose
+  // document made it, as only this page can say. The document that was
+  // replaced reports for no load.
+  function reported(data) {
+    const { source: from, load: _, ...report } = data;
+    if (asked === 0 || !ofThisLoad(from) || !small(report)) return undefined;
+    report.load = asked;
+    return report;
   }
 
   window.addEventListener("message", function (event) {

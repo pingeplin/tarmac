@@ -508,4 +508,39 @@ final class CardHostScriptTests: XCTestCase {
             [["tarmac": "events", "texts": texts]]
         )
     }
+    // MARK: - a capture (spec 2612.0002)
+
+    /// 2612.0002 "Host relays capture messages to the frame".
+    func testHostRelaysCaptureMessagesToTheFrame() throws {
+        load(sourceA, number: 3)
+        hear("{ tarmac: 'started', source: '\(sourceA)' }")
+        let messages: [CardHostMessage] = [.capture(open: true, drawn: false), .tick(within: 984), .preSnapshot]
+        for message in messages { context.evaluateScript("window.tarmacCard.post(\(message.json))") }
+        let expected = try messages.map {
+            try XCTUnwrap(JSONSerialization.jsonObject(with: Data($0.json.utf8)) as? NSDictionary)
+        }
+        XCTAssertEqual(
+            context.evaluateScript("cardWindow.posted").toArray() as? [NSDictionary], expected,
+            "Host relays capture messages to the frame: into the frame")
+
+        let report = "tarmac: 'report', asked: false, frame: true, timer: false, animation: false"
+        XCTAssertEqual(
+            carried("{ \(report), source: '\(sourceA)', load: 99 }") as? [NSDictionary],
+            [["tarmac": "report", "asked": false, "frame": true, "timer": false, "animation": false, "load": 3]],
+            "Host relays capture messages to the frame: the report")
+    }
+
+    /// 2612.0002 "Host relays capture messages to the frame": the document
+    /// that was replaced cannot report for the new load.
+    func testTheReplacedDocumentsReportIsNotCarried() {
+        load(sourceA, number: 3)
+        hear("{ tarmac: 'started', source: '\(sourceA)' }")
+        load(sourceB, number: 4)
+        frameLoaded()
+        let report = "tarmac: 'report', asked: true, frame: false, timer: false, animation: true"
+        XCTAssertEqual(carried("{ \(report), source: '\(sourceA)' }").count, 0)
+        XCTAssertEqual(
+            carried("{ \(report), source: '\(sourceB)' }") as? [NSDictionary],
+            [["tarmac": "report", "asked": true, "frame": false, "timer": false, "animation": true, "load": 4]])
+    }
 }
