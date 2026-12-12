@@ -312,6 +312,14 @@ public enum Message: Equatable, Sendable {
     case termNewOK(reqID: UInt64?, termID: String)
     /// 2611.0016 (app → daemon): the request was refused.
     case termNewErr(reqID: UInt64, msg: String)
+    /// 2612.0002 (daemon → app): a PNG of the doc card `path`, on the first board of `boardIDs` that the app built,
+    /// within `budgetMs`. The cli leg has the path only.
+    case capture(reqID: UInt64?, boardIDs: [String]?, path: String, budgetMs: UInt64?)
+    /// 2612.0002 (app → daemon): the picture and the board it came from. The daemon's answer to the cli has no
+    /// `reqID`.
+    case captureOK(reqID: UInt64?, boardID: String, png: Data, width: Int, height: Int, scale: Int, animating: Bool)
+    /// 2612.0002 (app → daemon): the capture was refused.
+    case captureErr(reqID: UInt64, msg: String)
     /// Unknown message types are ignored per the protocol (log and continue).
     case unknown(type: String)
 }
@@ -532,6 +540,26 @@ extension Message {
         case "term_new_err":
             return .termNewErr(
                 reqID: try fields.req("req_id", \.uint64Value), msg: try fields.req("msg", \.stringValue))
+        case "capture":
+            return .capture(
+                reqID: try fields.opt("req_id", \.uint64Value),
+                boardIDs: try fields.opt("board_ids", Self.stringArray),
+                path: try fields.req("path", \.stringValue),
+                budgetMs: try fields.opt("budget_ms", \.uint64Value)
+            )
+        case "capture_ok":
+            return .captureOK(
+                reqID: try fields.opt("req_id", \.uint64Value),
+                boardID: try fields.req("board_id", \.stringValue),
+                png: try fields.req("png", \.binaryValue),
+                width: try fields.req("width", \.intValue),
+                height: try fields.req("height", \.intValue),
+                scale: try fields.req("scale", \.intValue),
+                animating: try fields.req("animating", \.boolValue)
+            )
+        case "capture_err":
+            return .captureErr(
+                reqID: try fields.req("req_id", \.uint64Value), msg: try fields.req("msg", \.stringValue))
         default:
             return .unknown(type: t)
         }
@@ -740,6 +768,28 @@ extension Message {
             }
         case .termNewErr(let reqID, let msg):
             return Self.tagged("term_new_err") {
+                $0.put("req_id", Self.uintValue(reqID))
+                $0.put("msg", .string(msg))
+            }
+        case .capture(let reqID, let boardIDs, let path, let budgetMs):
+            return Self.tagged("capture") {
+                $0.put("req_id", unlessNil: reqID.map(Self.uintValue))
+                $0.put("board_ids", unlessNil: boardIDs.map(Self.stringArrayValue))
+                $0.put("path", .string(path))
+                $0.put("budget_ms", unlessNil: budgetMs.map(Self.uintValue))
+            }
+        case .captureOK(let reqID, let boardID, let png, let width, let height, let scale, let animating):
+            return Self.tagged("capture_ok") {
+                $0.put("req_id", unlessNil: reqID.map(Self.uintValue))
+                $0.put("board_id", .string(boardID))
+                $0.put("png", .binary(png))
+                $0.put("width", .int(Int64(width)))
+                $0.put("height", .int(Int64(height)))
+                $0.put("scale", .int(Int64(scale)))
+                $0.put("animating", .bool(animating))
+            }
+        case .captureErr(let reqID, let msg):
+            return Self.tagged("capture_err") {
                 $0.put("req_id", Self.uintValue(reqID))
                 $0.put("msg", .string(msg))
             }

@@ -23,6 +23,12 @@ pub const MAX_FRAME_LEN: u32 = 16 * 1024 * 1024;
 /// someone else for a cli (`term_new`) bounds that wait below it.
 pub const DAEMON_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// How long the daemon waits for the app's `capture` answer, the forward's
+/// send included, and how long `tarmac capture` waits for the daemon.
+pub const CAPTURE_DAEMON_WAIT: std::time::Duration = std::time::Duration::from_secs(9);
+pub const CAPTURE_CLI_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+const _: () = assert!(CAPTURE_DAEMON_WAIT.as_millis() < CAPTURE_CLI_WAIT.as_millis());
+
 // No `Eq` on Msg, Tile or BoardViewport: their geometry fields are f64.
 //
 // Optional keys are additive: a missing key decodes to `None`, and `None` is
@@ -312,6 +318,35 @@ pub enum Msg {
     },
     /// App -> daemon: the request was refused; the cli gets `err`.
     TermNewErr {
+        req_id: u64,
+        msg: String,
+    },
+    /// cli -> daemon -> app (spec 2612.0002): a PNG of the doc card `path`.
+    /// The daemon numbers the request, names the boards that hold the doc
+    /// and gives the app its budget; the cli sends none of them.
+    Capture {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        req_id: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        board_ids: Option<Vec<String>>,
+        path: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        budget_ms: Option<u64>,
+    },
+    /// App -> daemon -> cli: the picture. Only the app's carries `req_id`.
+    CaptureOk {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        req_id: Option<u64>,
+        board_id: String,
+        #[serde(with = "serde_bytes")]
+        png: Vec<u8>,
+        width: u32,
+        height: u32,
+        scale: u32,
+        animating: bool,
+    },
+    /// App -> daemon: the capture was refused; the cli gets `err`.
+    CaptureErr {
         req_id: u64,
         msg: String,
     },

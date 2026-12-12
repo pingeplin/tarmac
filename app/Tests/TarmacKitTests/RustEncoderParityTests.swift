@@ -333,6 +333,52 @@ final class RustEncoderParityTests: XCTestCase {
         )
     }
 
+    /// 2612.0002 "Capture frames round trip in both codecs". The spec's vectors 45 to 49: the Rust side's capture
+    /// of them is `tarmac-protocol`'s own vector test.
+    func testCapture() {
+        let png = Data([0x89, 0x50, 0x4E, 0x47])
+        // Msg::Capture { req_id: None, board_ids: None, path: "/w/a.html", budget_ms: None } — conformance vector 45.
+        assertParity(
+            .capture(reqID: nil, boardIDs: nil, path: "/w/a.html", budgetMs: nil),
+            "82 a1 74 a7 63 61 70 74 75 72 65 a4 70 61 74 68 a9 2f 77 2f 61 2e 68 74 6d 6c"
+        )
+        // Msg::Capture { req_id: Some(1), board_ids: Some(["board-0", "board-1"]), .., budget_ms: Some(8000) } — vector 46.
+        assertParity(
+            .capture(reqID: 1, boardIDs: ["board-0", "board-1"], path: "/w/a.html", budgetMs: 8000),
+            """
+            85 a1 74 a7 63 61 70 74 75 72 65 a6 72 65 71 5f 69 64 01 a9 62 6f 61 72
+            64 5f 69 64 73 92 a7 62 6f 61 72 64 2d 30 a7 62 6f 61 72 64 2d 31 a4 70
+            61 74 68 a9 2f 77 2f 61 2e 68 74 6d 6c a9 62 75 64 67 65 74 5f 6d 73 cd
+            1f 40
+            """
+        )
+        // Msg::CaptureOk { req_id: Some(1), board_id: "board-1", .., animating: false } — conformance vector 47.
+        assertParity(
+            .captureOK(reqID: 1, boardID: "board-1", png: png, width: 1196, height: 736, scale: 2, animating: false),
+            """
+            88 a1 74 aa 63 61 70 74 75 72 65 5f 6f 6b a6 72 65 71 5f 69 64 01 a8 62
+            6f 61 72 64 5f 69 64 a7 62 6f 61 72 64 2d 31 a3 70 6e 67 c4 04 89 50 4e
+            47 a5 77 69 64 74 68 cd 04 ac a6 68 65 69 67 68 74 cd 02 e0 a5 73 63 61
+            6c 65 02 a9 61 6e 69 6d 61 74 69 6e 67 c2
+            """
+        )
+        // Msg::CaptureOk { req_id: None, board_id: "board-1", .., animating: true } — conformance vector 48.
+        assertParity(
+            .captureOK(reqID: nil, boardID: "board-1", png: png, width: 1196, height: 736, scale: 2, animating: true),
+            """
+            87 a1 74 aa 63 61 70 74 75 72 65 5f 6f 6b a8 62 6f 61 72 64 5f 69 64 a7
+            62 6f 61 72 64 2d 31 a3 70 6e 67 c4 04 89 50 4e 47 a5 77 69 64 74 68 cd
+            04 ac a6 68 65 69 67 68 74 cd 02 e0 a5 73 63 61 6c 65 02 a9 61 6e 69 6d
+            61 74 69 6e 67 c3
+            """
+        )
+        // Msg::CaptureErr { req_id: 1, msg: "m" } — conformance vector 49.
+        assertParity(
+            .captureErr(reqID: 1, msg: "m"),
+            "83 a1 74 ab 63 61 70 74 75 72 65 5f 65 72 72 a6 72 65 71 5f 69 64 01 a3 6d 73 67 a1 6d"
+        )
+    }
+
     /// 2611.0013 "Inbox wire frames match in both codecs". The spec's vectors 28 to 30: the Rust side's capture
     /// of them is `tarmac-protocol`'s own vector test.
     func testThePlaceOfAReportAndTheBoardOfABellAndAnExit() {

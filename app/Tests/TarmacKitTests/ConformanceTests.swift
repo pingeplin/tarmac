@@ -807,6 +807,82 @@ final class ConformanceTests: XCTestCase {
         )
     }
 
+    private static let png = Data([0x89, 0x50, 0x4E, 0x47])
+
+    private static func captureOKMap(reqID: Int64?, animating: Bool) -> MsgPackValue {
+        var map: [String: MsgPackValue] = [
+            "t": .string("capture_ok"), "board_id": .string("board-1"), "png": .binary(png),
+            "width": .int(1196), "height": .int(736), "scale": .int(2), "animating": .bool(animating),
+        ]
+        map["req_id"] = reqID.map(MsgPackValue.int)
+        return .map(map)
+    }
+
+    /// 2612.0002 "Capture frames round trip in both codecs" (cli → daemon): V45, the path only.
+    func testVector45CaptureFromTheCLI() throws {
+        try assertVector(
+            "82 a1 74 a7 63 61 70 74 75 72 65 a4 70 61 74 68 a9 2f 77 2f 61 2e 68 74 6d 6c",
+            .map(["t": .string("capture"), "path": .string("/w/a.html")]),
+            .capture(reqID: nil, boardIDs: nil, path: "/w/a.html", budgetMs: nil)
+        )
+    }
+
+    /// 2612.0002 "Capture frames round trip in both codecs" (daemon → app): V46, numbered, two boards and the budget.
+    func testVector46CaptureToTheAppWithTwoBoards() throws {
+        try assertVector(
+            """
+            85 a1 74 a7 63 61 70 74 75 72 65 a6 72 65 71 5f 69 64 01
+            a9 62 6f 61 72 64 5f 69 64 73 92 a7 62 6f 61 72 64 2d 30 a7 62 6f 61 72 64 2d 31
+            a4 70 61 74 68 a9 2f 77 2f 61 2e 68 74 6d 6c a9 62 75 64 67 65 74 5f 6d 73 cd 1f 40
+            """,
+            .map([
+                "t": .string("capture"), "req_id": .int(1),
+                "board_ids": .array([.string("board-0"), .string("board-1")]), "path": .string("/w/a.html"),
+                "budget_ms": .int(8000),
+            ]),
+            .capture(reqID: 1, boardIDs: ["board-0", "board-1"], path: "/w/a.html", budgetMs: 8000)
+        )
+    }
+
+    /// 2612.0002 "Capture frames round trip in both codecs" (app → daemon): V47, with `animating: false` on the wire.
+    func testVector47CaptureOKFromTheApp() throws {
+        try assertVector(
+            """
+            88 a1 74 aa 63 61 70 74 75 72 65 5f 6f 6b a6 72 65 71 5f 69 64 01
+            a8 62 6f 61 72 64 5f 69 64 a7 62 6f 61 72 64 2d 31 a3 70 6e 67 c4 04 89 50 4e 47
+            a5 77 69 64 74 68 cd 04 ac a6 68 65 69 67 68 74 cd 02 e0 a5 73 63 61 6c 65 02
+            a9 61 6e 69 6d 61 74 69 6e 67 c2
+            """,
+            Self.captureOKMap(reqID: 1, animating: false),
+            .captureOK(
+                reqID: 1, boardID: "board-1", png: Self.png, width: 1196, height: 736, scale: 2, animating: false)
+        )
+    }
+
+    /// 2612.0002 "Capture frames round trip in both codecs" (daemon → cli): V48, no `req_id`, `animating: true`.
+    func testVector48CaptureOKToTheCLI() throws {
+        try assertVector(
+            """
+            87 a1 74 aa 63 61 70 74 75 72 65 5f 6f 6b
+            a8 62 6f 61 72 64 5f 69 64 a7 62 6f 61 72 64 2d 31 a3 70 6e 67 c4 04 89 50 4e 47
+            a5 77 69 64 74 68 cd 04 ac a6 68 65 69 67 68 74 cd 02 e0 a5 73 63 61 6c 65 02
+            a9 61 6e 69 6d 61 74 69 6e 67 c3
+            """,
+            Self.captureOKMap(reqID: nil, animating: true),
+            .captureOK(
+                reqID: nil, boardID: "board-1", png: Self.png, width: 1196, height: 736, scale: 2, animating: true)
+        )
+    }
+
+    /// 2612.0002 "Capture frames round trip in both codecs" (app → daemon): V49.
+    func testVector49CaptureErr() throws {
+        try assertVector(
+            "83 a1 74 ab 63 61 70 74 75 72 65 5f 65 72 72 a6 72 65 71 5f 69 64 01 a3 6d 73 67 a1 6d",
+            .map(["t": .string("capture_err"), "req_id": .int(1), "msg": .string("m")]),
+            .captureErr(reqID: 1, msg: "m")
+        )
+    }
+
     /// 2611.0015 "Resume push wire frames match in both codecs".
     func testATermResumeWithANilCmdHasNoCmdKey() throws {
         let fields = try MsgPack.decode(Message.termResume(termID: "t1", cmd: nil).encodedPayload()).mapValue

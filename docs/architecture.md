@@ -203,6 +203,9 @@ reports.
 | | `TermNew {req_id?, cmd, cwd, term_id?, board_id?}` | cli→D→app | a terminal card that types `cmd` into a login shell; the daemon numbers it and names the board |
 | | `TermNewOk {req_id?, term_id}` | app→D→cli | the new card's terminal; the cli leg has no `req_id` |
 | | `TermNewErr {req_id, msg}` | app→D | the app refused; the cli gets `Err {msg}` |
+| | `Capture {req_id?, board_ids?, path, budget_ms?}` | cli→D→app | a PNG of the doc card `path`; the daemon numbers it, names the boards that hold the doc and sets the app's budget |
+| | `CaptureOk {req_id?, board_id, png, width, height, scale, animating}` | app→D→cli | the picture and the board it came from; the cli leg has no `req_id` |
+| | `CaptureErr {req_id, msg}` | app→D | the app refused; the cli gets `Err {msg}` |
 | | `ScrollbackRequest {term_id}` | app→D | re-send one term's scrollback ring now |
 | | `Scrollback {term_id, bytes}` | D→app | that ring, one frame per request |
 | Layout | `Layout {dock, tiles, board?, board_id?}` | app→D | layout snapshot for a board |
