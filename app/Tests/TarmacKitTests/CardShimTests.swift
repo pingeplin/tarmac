@@ -324,9 +324,12 @@ final class CardShimTests: XCTestCase {
               const animation = {
                 playState: "running",
                 finishes: 0,
+                // How many messages the parent had at each finish.
+                finishedAt: [],
                 effect: { getComputedTiming: () => ({ endTime }) },
                 finish() {
                   this.finishes++;
+                  this.finishedAt.push(posted.length);
                   this.playState = "finished";
                 },
               };
@@ -350,6 +353,23 @@ final class CardShimTests: XCTestCase {
 
         func pause() { run("h.send({ tarmac: 'cull', culled: true })") }
         func resume() { run("h.send({ tarmac: 'cull', culled: false })") }
+
+        func send(_ message: CardHostMessage) { run("h.send(\(message.json))") }
+        func capture(_ open: Bool, drawn: Bool = true) { send(.capture(open: open, drawn: drawn)) }
+        /// One round at `clock` on the page's clock.
+        func tick(at clock: Double, within: Double = 1000) {
+            run("h.clock = \(clock)")
+            send(.tick(within: within))
+        }
+
+        /// The capture reports posted so far, without their `source`.
+        func reports() throws -> [NSDictionary] {
+            try posted().filter { $0["tarmac"] as? String == "report" }.map {
+                let report = $0.mutableCopy() as! NSMutableDictionary
+                report.removeObject(forKey: "source")
+                return report
+            }
+        }
 
         /// Resume and let both flush carriers run — the `setTimeout(..., 0)`
         /// hop, then the catch-up frame — as an engine does once the message
@@ -472,7 +492,10 @@ final class CardShimTests: XCTestCase {
     /// missing would have captured nothing, and every other scenario would
     /// pass whatever it did.
     func testFailsLoudlyIfASchedulerNativeIsMissingWhenTheShimCaptures() throws {
-        for native in ["requestAnimationFrame", "cancelAnimationFrame", "setTimeout", "clearTimeout", "setInterval"] {
+        for native in [
+            "requestAnimationFrame", "cancelAnimationFrame", "setTimeout", "clearTimeout", "setInterval",
+            "clearInterval",
+        ] {
             let context = try window(meta: "magnify", omitting: native)
             var thrown: JSValue?
             context.exceptionHandler = { _, error in thrown = error }
@@ -1807,6 +1830,500 @@ final class CardShimTests: XCTestCase {
         paused.pause()
         paused.run("h.send({ tarmac: 'cull', culled: 0 })")
         XCTAssertFalse(try paused.stillRunning(), "Malformed cull messages change nothing: paused, culled 0")
+    }
+
+    // MARK: - the shim in a capture (spec 2612.0002)
+
+    private static func report(asked: Bool = false, frame: Bool = false, timer: Bool = false, animation: Bool = false)
+        -> NSDictionary
+    {
+        ["tarmac": "report", "asked": asked, "frame": frame, "timer": timer, "animation": animation]
+    }
+
+    /// The card's schedulers, armed at clock 0: a timeout of 16 ms, an
+    /// interval of 100 ms and a frame, each pushing its name to `ran`.
+    private func loadArmedShim() throws -> Shim {
+        let shim = try loadShim()
+        shim.run(
+            """
+            var ran = [];
+            var t = window.setTimeout(() => ran.push("timeout"), 16);
+            var i = window.setInterval(() => ran.push("interval"), 100);
+            """)
+        return shim
+    }
+
+    /// Whether the shim is paused, as the card sees it: a frame asks no
+    /// native, a timeout that fires is held and an interval tick dropped.
+    private func assertPaused(_ shim: Shim, _ scenario: String) throws {
+        XCTAssertEqual(try shim.ids("h.pendingFrameIds()"), [], "\(scenario): a native frame is pending")
+        XCTAssertFalse(try shim.stillRunning(), "\(scenario): a frame reached the native")
+        shim.run(
+            """
+            ran = [];
+            var late = window.setTimeout(() => ran.push("late timeout"), 1);
+            h.fireTimeout(late);
+            h.tickInterval(h.calls.setInterval[0].id);
+            """)
+        XCTAssertEqual(try shim.strings("ran"), [], "\(scenario): ran while paused")
+    }
+
+    /// 2612.0002 "Cull then capture pauses at close". Nothing in a capture
+    /// asks a native frame, so at the close there is no native request or
+    /// catch-up frame left to cancel: what is checked is that none is pending.
+    func testCullThenCapturePausesAtClose() throws {
+        let shim = try loadArmedShim()
+        shim.pause()
+        shim.run("h.clock = 16; h.fireTimeout(t); window.requestAnimationFrame(() => ran.push('frame'));")
+        let frames = try shim.count("h.calls.requestAnimationFrame")
+
+        shim.capture(true)
+        XCTAssertEqual(
+            try shim.count("h.calls.requestAnimationFrame"), frames, "Cull then capture pauses at close: native frame")
+        shim.tick(at: 120)
+        shim.run("h.drainTimeouts()")
+        XCTAssertEqual(
+            try shim.strings("ran").sorted(), ["frame", "interval", "timeout"],
+            "Cull then capture pauses at close: the next tick")
+
+        shim.capture(false)
+        try assertPaused(shim, "Cull then capture pauses at close")
+    }
+
+    /// 2612.0002 "Capture then cull pauses at close".
+    func testCaptureThenCullPausesAtClose() throws {
+        let shim = try loadArmedShim()
+        shim.capture(true)
+        shim.pause()
+
+        shim.run("h.clock = 16; h.fireTimeout(t);")
+        XCTAssertEqual(try shim.strings("ran"), ["timeout"], "Capture then cull pauses at close: native fire")
+        shim.tick(at: 100)
+        XCTAssertEqual(try shim.strings("ran"), ["timeout", "interval"], "Capture then cull pauses at close: tick")
+
+        shim.capture(false)
+        try assertPaused(shim, "Capture then cull pauses at close")
+    }
+
+    /// 2612.0002 "Cull false in a capture asks no frame".
+    func testCullFalseInACaptureAsksNoFrame() throws {
+        let shim = try loadShim()
+        shim.pause()
+        shim.capture(true)
+        shim.run("var runs = 0; window.requestAnimationFrame(() => { runs++; });")
+        let frames = try shim.count("h.calls.requestAnimationFrame")
+
+        shim.resume()
+        XCTAssertEqual(
+            try shim.count("h.calls.requestAnimationFrame"), frames,
+            "Cull false in a capture asks no frame: cull(false)")
+
+        shim.capture(false)
+        XCTAssertEqual(
+            try shim.count("h.calls.requestAnimationFrame"), frames + 1,
+            "Cull false in a capture asks no frame: the last close")
+        shim.run("h.driveFrame(1); h.driveFrame(2);")
+        XCTAssertEqual(shim.number("runs"), 1, "Cull false in a capture asks no frame: runs")
+    }
+
+    /// 2612.0002 "Capture open cancels native frame requests", by
+    /// `capture(true)` and by the state posted after `ready`.
+    func testCaptureOpenCancelsNativeFrameRequests() throws {
+        for afterReady in [false, true] {
+            let scenario = "Capture open cancels native frame requests (after ready: \(afterReady))"
+            let shim = try loadShim()
+            shim.pause()
+            shim.run("var ran = []; window.requestAnimationFrame(() => ran.push('held'));")
+            shim.resume()
+            let catchUp = try shim.id("h.calls.requestAnimationFrame[0]")
+            shim.run("window.requestAnimationFrame(() => ran.push('live'));")
+            let live = try shim.id("h.calls.requestAnimationFrame[1]")
+            if afterReady { shim.run("h.domReady()") }
+
+            shim.capture(true)
+            XCTAssertEqual(
+                try shim.ids("h.calls.cancelAnimationFrame").sorted(), [catchUp, live].sorted(),
+                "\(scenario): cancelled")
+
+            shim.run("h.lateFrame(\(catchUp), 45); h.lateFrame(\(live), 45);")
+            XCTAssertEqual(try shim.strings("ran"), [], "\(scenario): a late native before the tick")
+            shim.tick(at: 50)
+            shim.run("h.lateFrame(\(catchUp), 60); h.lateFrame(\(live), 60);")
+            XCTAssertEqual(try shim.strings("ran"), ["held", "live"], "\(scenario): ran")
+        }
+    }
+
+    /// 2612.0002 "No native frame during a capture".
+    func testNoNativeFrameDuringACapture() throws {
+        let shim = try loadShim()
+        shim.capture(true)
+
+        shim.run(
+            """
+            var seen = [];
+            window.requestAnimationFrame((ts) => seen.push(["kept", ts]));
+            var gone = window.requestAnimationFrame((ts) => seen.push(["gone", ts]));
+            window.cancelAnimationFrame(gone);
+            """)
+        XCTAssertEqual(try shim.count("h.calls.requestAnimationFrame"), 0, "No native frame during a capture: asked")
+
+        shim.tick(at: 40)
+        shim.tick(at: 56)
+        XCTAssertEqual(shim.run("seen").toArray() as NSArray?, [["kept", 40]], "No native frame during a capture: ran")
+    }
+
+    /// 2612.0002 "Last close rearms native frames".
+    func testLastCloseRearmsNativeFrames() throws {
+        for culled in [false, true] {
+            let scenario = "Last close rearms native frames (culled: \(culled))"
+            let shim = try loadShim()
+            if culled { shim.pause() }
+            shim.capture(true)
+            shim.run(
+                "var ran = []; window.requestAnimationFrame(() => ran.push('a')); window.requestAnimationFrame(() => ran.push('b'));"
+            )
+
+            shim.capture(false)
+            XCTAssertEqual(
+                try shim.count("h.calls.requestAnimationFrame"), culled ? 0 : 1, "\(scenario): native frames")
+            shim.run("h.driveFrame(1); h.driveFrame(2);")
+            XCTAssertEqual(try shim.strings("ran"), culled ? [] : ["a", "b"], "\(scenario): ran")
+        }
+    }
+
+    /// 2612.0002 "Tick runs each held frame once".
+    func testTickRunsEachHeldFrameOnce() throws {
+        let shim = try loadShim()
+        shim.capture(true)
+        shim.run(
+            """
+            var seen = [];
+            window.requestAnimationFrame((ts) => {
+              seen.push(["a", ts]);
+              window.requestAnimationFrame((ts) => seen.push(["c", ts]));
+            });
+            window.requestAnimationFrame((ts) => seen.push(["b", ts]));
+            """)
+
+        shim.tick(at: 500)
+        XCTAssertEqual(
+            shim.run("seen").toArray() as NSArray?, [["a", 500], ["b", 500]], "Tick runs each held frame once: first")
+
+        shim.tick(at: 516)
+        XCTAssertEqual(
+            shim.run("seen").toArray() as NSArray?, [["a", 500], ["b", 500], ["c", 516]],
+            "Tick runs each held frame once: next")
+    }
+
+    /// 2612.0002 "Tick runs timeouts due within 4 ms".
+    func testTickRunsTimeoutsDueWithin4Ms() throws {
+        let shim = try loadShim()
+        shim.capture(true)
+        shim.run(
+            """
+            h.clock = 1000;
+            var ran = [];
+            window.setTimeout(() => ran.push("1003"), 3);
+            window.setTimeout(() => ran.push("1005"), 5);
+            """)
+        let first = try shim.id("h.calls.setTimeout[0].id")
+
+        shim.tick(at: 1000)
+        XCTAssertEqual(try shim.strings("ran"), ["1003"], "Tick runs timeouts due within 4 ms: ran")
+        XCTAssertEqual(try shim.ids("h.calls.clearTimeout"), [first], "Tick runs timeouts due within 4 ms: cleared")
+
+        shim.run("h.lateTimeout(\(first))")
+        XCTAssertEqual(try shim.strings("ran"), ["1003"], "Tick runs timeouts due within 4 ms: the late native")
+    }
+
+    /// 2612.0002 "Native fire takes a timer out".
+    func testNativeFireTakesATimerOut() throws {
+        let shim = try loadShim()
+        shim.capture(true)
+        shim.run("var runs = 0; var t = window.setTimeout(() => { runs++; }, 10);")
+
+        shim.run("h.clock = 10; h.fireTimeout(t);")
+        shim.tick(at: 30)
+
+        XCTAssertEqual(shim.number("runs"), 1, "Native fire takes a timer out")
+    }
+
+    /// 2612.0002 "Cancel in a round stops the other".
+    func testCancelInARoundStopsTheOther() throws {
+        let shim = try loadShim()
+        shim.capture(true)
+        shim.run(
+            """
+            var ran = [];
+            var b, d;
+            window.requestAnimationFrame(() => { ran.push("a"); window.cancelAnimationFrame(b); });
+            b = window.requestAnimationFrame(() => ran.push("b"));
+            window.setTimeout(() => { ran.push("c"); window.clearTimeout(d); }, 0);
+            d = window.setTimeout(() => ran.push("d"), 0);
+            """)
+
+        shim.tick(at: 10)
+
+        XCTAssertEqual(try shim.strings("ran"), ["a", "c"], "Cancel in a round stops the other")
+    }
+
+    /// 2612.0002 "Timer armed in a round waits", with the next tick first and
+    /// with the native fire first.
+    func testTimerArmedInARoundWaits() throws {
+        for tickFirst in [true, false] {
+            let scenario = "Timer armed in a round waits (tick first: \(tickFirst))"
+            let shim = try loadShim()
+            shim.capture(true)
+            shim.run("var runs = 0; window.requestAnimationFrame(() => window.setTimeout(() => { runs++; }, 0));")
+
+            shim.tick(at: 10)
+            XCTAssertEqual(shim.number("runs"), 0, "\(scenario): in the round")
+            let native = try shim.id("h.calls.setTimeout[0].id")
+
+            if tickFirst {
+                shim.tick(at: 26)
+                shim.run("h.lateTimeout(\(native))")
+            } else {
+                shim.run("h.fireTimeout(\(native))")
+                shim.tick(at: 26)
+            }
+            XCTAssertEqual(shim.number("runs"), 1, "\(scenario): runs")
+        }
+    }
+
+    /// 2612.0002 "Either clear call ends a timer".
+    func testEitherClearCallEndsATimer() throws {
+        let shim = try loadShim()
+        shim.capture(true)
+        shim.run(
+            """
+            var ran = [];
+            var i1 = window.setInterval(() => ran.push("i1"), 10);
+            var i2 = window.setInterval(() => ran.push("i2"), 10);
+            var t = window.setTimeout(() => ran.push("t"), 10);
+            var i3 = window.setInterval(() => ran.push("i3"), 10);
+            window.clearInterval(i1);
+            window.clearTimeout(i2);
+            window.clearInterval(t);
+            var shimsClearInterval = window.clearInterval;
+            window.clearInterval = () => { throw new Error("the page's clearInterval"); };
+            shimsClearInterval(i3);
+            """)
+        XCTAssertTrue(
+            try shim.ids("h.calls.clearInterval").contains(shim.id("i3")),
+            "Either clear call ends a timer: the native clearInterval")
+
+        shim.tick(at: 20)
+        shim.capture(false)
+        shim.run(
+            """
+            h.clock = 30;
+            h.lateInterval(i1);
+            h.tickInterval(i2);
+            h.fireTimeout(t);
+            h.lateInterval(i3);
+            """)
+        XCTAssertEqual(try shim.strings("ran"), [], "Either clear call ends a timer")
+    }
+
+    /// 2612.0002 "Interval runs once per due time".
+    func testIntervalRunsOncePerDueTime() throws {
+        let shim = try loadShim()
+        shim.capture(true)
+        shim.run("h.clock = 0; var runs = []; var i = window.setInterval(() => runs.push(h.clock), 100);")
+
+        shim.tick(at: 98)
+        shim.run("h.clock = 100; h.tickInterval(i); h.clock = 200; h.tickInterval(i);")
+        shim.tick(at: 190)
+        shim.tick(at: 195)
+        XCTAssertEqual(try shim.ids("runs"), [98, 195], "Interval runs once per due time")
+
+        shim.capture(false)
+        shim.pause()
+        shim.capture(true)
+        shim.tick(at: 900)
+        XCTAssertEqual(try shim.ids("runs"), [98, 195, 900], "Interval runs once per due time: several periods late")
+    }
+
+    /// 2612.0002 "Visibility reads visible in a capture".
+    func testVisibilityReadsVisibleInACapture() throws {
+        let shim = try loadShim()
+        shim.run(
+            """
+            h.setHidden(true);
+            var heard = 0;
+            document.addEventListener("visibilitychange", () => { heard++; });
+            window.addEventListener("visibilitychange", () => { heard++; });
+            """)
+
+        shim.capture(true)
+        XCTAssertEqual(shim.flag("document.hidden"), false, "Visibility reads visible in a capture: hidden")
+        XCTAssertEqual(
+            shim.run("document.visibilityState").toString(), "visible",
+            "Visibility reads visible in a capture: visibilityState")
+        shim.run("h.fireDocument('visibilitychange', {})")
+        XCTAssertEqual(shim.number("heard"), 1, "Visibility reads visible in a capture: a real visibilitychange")
+
+        shim.capture(false)
+        XCTAssertEqual(shim.flag("document.hidden"), true, "Visibility reads visible in a capture: hidden after")
+        XCTAssertEqual(
+            shim.run("document.visibilityState").toString(), "hidden",
+            "Visibility reads visible in a capture: visibilityState after")
+        XCTAssertEqual(shim.number("heard"), 1, "Visibility reads visible in a capture: the shim's own")
+        XCTAssertEqual(try shim.count("h.docDispatched"), 0, "Visibility reads visible in a capture: dispatched")
+    }
+
+    /// 2612.0002 "Never drawn page finishes finite animations".
+    func testNeverDrawnPageFinishesFiniteAnimations() throws {
+        let shim = try loadShim()
+        shim.run("var finite = h.animate(2000); var endless = h.animate(Infinity);")
+
+        shim.capture(true, drawn: false)
+        XCTAssertEqual(shim.number("finite.finishes"), 1, "Never drawn page finishes finite animations: at open")
+
+        shim.run("finite.playState = 'running'")
+        shim.tick(at: 16)
+        XCTAssertEqual(shim.number("finite.finishes"), 2, "Never drawn page finishes finite animations: first tick")
+        let afterTick = try shim.count("h.posted")
+
+        shim.run("finite.playState = 'running'")
+        shim.send(.preSnapshot)
+        XCTAssertEqual(shim.number("finite.finishes"), 3, "Never drawn page finishes finite animations: pre-snapshot")
+        shim.send(.ask(within: 1000))
+
+        XCTAssertEqual(shim.number("endless.finishes"), 0, "Never drawn page finishes finite animations: endless")
+        XCTAssertLessThan(
+            try XCTUnwrap(shim.number("finite.finishedAt[1]")), Double(afterTick),
+            "Never drawn page finishes finite animations: the tick's report came first")
+        XCTAssertEqual(
+            try shim.reports(), [Self.report(animation: true), Self.report(asked: true, animation: true)],
+            "Never drawn page finishes finite animations: reports")
+    }
+
+    /// 2612.0002 "Animation started in rounds is finished".
+    func testAnimationStartedInRoundsIsFinished() throws {
+        let shim = try loadShim()
+        shim.capture(true, drawn: false)
+        shim.run("var started = null; window.setTimeout(() => { started = h.animate(500); }, 20);")
+
+        shim.tick(at: 16)
+        shim.tick(at: 32)
+        shim.tick(at: 48)
+        XCTAssertEqual(shim.number("started.finishes"), 0, "Animation started in rounds is finished: in the rounds")
+        XCTAssertEqual(
+            try shim.reports(), [Self.report(), Self.report(), Self.report()],
+            "Animation started in rounds is finished: reports")
+
+        shim.send(.preSnapshot)
+        XCTAssertEqual(shim.number("started.finishes"), 1, "Animation started in rounds is finished: pre-snapshot")
+    }
+
+    /// 2612.0002 "Drawn page animations are left", drawn at the open and
+    /// drawn during the capture.
+    func testDrawnPageAnimationsAreLeft() throws {
+        for drawnAtOpen in [true, false] {
+            let scenario = "Drawn page animations are left (drawn at open: \(drawnAtOpen))"
+            let shim = try loadShim()
+            shim.capture(true, drawn: drawnAtOpen)
+            shim.run("var running = h.animate(800);")
+            shim.capture(true, drawn: true)
+
+            shim.tick(at: 16)
+            shim.send(.preSnapshot)
+            shim.send(.ask(within: 1000))
+
+            XCTAssertEqual(shim.number("running.finishes"), 0, "\(scenario): finished")
+            XCTAssertEqual(try shim.reports().last, Self.report(asked: true, animation: true), "\(scenario): report")
+        }
+    }
+
+    /// 2612.0002 "Shim report names what is pending".
+    func testShimReportNamesWhatIsPending() throws {
+        let idle = try loadShim()
+        idle.capture(true)
+        idle.tick(at: 0)
+        idle.send(.ask(within: 1000))
+        XCTAssertEqual(
+            try idle.reports(), [Self.report(), Self.report(asked: true)], "Shim report names what is pending: nothing")
+
+        let frame = try loadShim()
+        frame.capture(true)
+        frame.run("window.requestAnimationFrame(() => window.requestAnimationFrame(() => {}));")
+        frame.tick(at: 0)
+        XCTAssertEqual(try frame.reports(), [Self.report(frame: true)], "Shim report names what is pending: a frame")
+
+        let timer = try loadShim()
+        timer.capture(true)
+        timer.run("window.setTimeout(() => {}, 500);")
+        timer.tick(at: 0, within: 400)
+        timer.tick(at: 0, within: 600)
+        timer.send(.ask(within: 1000))
+        XCTAssertEqual(
+            try timer.reports(), [Self.report(), Self.report(timer: true), Self.report(asked: true, timer: true)],
+            "Shim report names what is pending: a timer")
+
+        let endless = try loadShim()
+        endless.capture(true)
+        endless.run("h.animate(Infinity)")
+        endless.tick(at: 0)
+        XCTAssertEqual(
+            try endless.reports(), [Self.report(animation: true)], "Shim report names what is pending: an animation")
+
+        let neverDrawn = try loadShim()
+        neverDrawn.capture(true, drawn: false)
+        neverDrawn.tick(at: 0)
+        neverDrawn.run("var fade = h.animate(2000);")
+        neverDrawn.tick(at: 16)
+        neverDrawn.send(.ask(within: 1000))
+        XCTAssertEqual(
+            try neverDrawn.reports(), [Self.report(), Self.report(), Self.report(asked: true, animation: true)],
+            "Shim report names what is pending: a finite animation on a never-drawn page")
+        XCTAssertEqual(neverDrawn.number("fade.finishes"), 0, "Shim report names what is pending: finished")
+    }
+
+    /// 2612.0002 "Throwing callback in a tick is relayed".
+    func testThrowingCallbackInATickIsRelayed() throws {
+        let shim = try loadShim()
+        shim.capture(true)
+        shim.run(
+            """
+            var ran = [];
+            window.requestAnimationFrame(() => { throw new Error("boom-a"); });
+            window.requestAnimationFrame(() => ran.push("b"));
+            window.requestAnimationFrame(() => ran.push("c"));
+            window.setTimeout(() => { throw new Error("boom-d"); }, 0);
+            window.setTimeout(() => ran.push("e"), 0);
+            """)
+
+        shim.tick(at: 10)
+
+        XCTAssertEqual(try shim.strings("ran"), ["b", "c", "e"], "Throwing callback in a tick is relayed: ran")
+        let errors = try shim.posted().filter { $0["tarmac"] as? String == "console" }
+        XCTAssertEqual(
+            errors,
+            [
+                ["tarmac": "console", "level": "error", "args": ["boom-a"]],
+                ["tarmac": "console", "level": "error", "args": ["boom-d"]],
+            ], "Throwing callback in a tick is relayed: relays")
+    }
+
+    /// 2612.0002 "Timer run before a capture stays done".
+    func testTimerRunBeforeACaptureStaysDone() throws {
+        let shim = try loadShim()
+        shim.run(
+            """
+            var ran = [];
+            var t = window.setTimeout(() => ran.push("timeout"), 10);
+            var i = window.setInterval(() => ran.push("interval"), 10);
+            h.clock = 10;
+            h.fireTimeout(t);
+            window.clearInterval(i);
+            """)
+
+        shim.capture(true)
+        shim.tick(at: 100)
+
+        XCTAssertEqual(try shim.strings("ran"), ["timeout"], "Timer run before a capture stays done")
     }
 
     // MARK: - the shim outside a capture (guards, spec 2612.0002)
