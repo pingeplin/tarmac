@@ -13,7 +13,7 @@ final class MarkdownReadsTests: XCTestCase {
     private func shown() -> MarkdownReads {
         var reads = MarkdownReads()
         reads.pageLoading()
-        XCTAssertNil(reads.pageLoaded())
+        reads.pageLoaded()
         let read = reads.read(capture: false)
         XCTAssertEqual(reads.ended(read, bytes("# A"), path: path), .render("# A"))
         reads.rendered(read: read, page: 1)
@@ -47,7 +47,7 @@ final class MarkdownReadsTests: XCTestCase {
     func testAnEqualReadWaitsForTheRenderStillRunning() {
         var reads = MarkdownReads()
         reads.pageLoading()
-        _ = reads.pageLoaded()
+        reads.pageLoaded()
         let first = reads.read(capture: false)
         _ = reads.ended(first, bytes("# A"), path: path)
         let capture = reads.read(capture: true)
@@ -91,7 +91,7 @@ final class MarkdownReadsTests: XCTestCase {
         reads.pageLoading()
         XCTAssertFalse(reads.settle.pageUp)
         XCTAssertEqual(reads.settle.page, 2)
-        XCTAssertEqual(reads.pageLoaded(), "# A", "the new page renders what was read")
+        reads.pageLoaded()
         reads.rendered(read: 1, page: 1)
         XCTAssertFalse(reads.settle.rendered, "the old page's render")
         reads.rendered(read: 1, page: 2)

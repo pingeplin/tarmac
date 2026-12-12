@@ -14,4 +14,12 @@ public enum FileMtimeMs {
         let (ms, past) = whole.addingReportingOverflow(UInt64(nanoseconds / 1_000_000))
         return over || past ? 0 : ms
     }
+
+    /// The file's mtime by the rule, or nil when `stat` fails: no file, or
+    /// none it may see. Blocks; call it off the main thread.
+    public static func ofFile(atPath path: String) -> UInt64? {
+        var info = stat()
+        guard stat(path, &info) == 0 else { return nil }
+        return of(info.st_mtimespec)
+    }
 }

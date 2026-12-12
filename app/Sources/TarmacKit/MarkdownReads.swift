@@ -69,10 +69,9 @@ public struct MarkdownReads: Equatable, Sendable {
         settle.rendered = false
     }
 
-    /// The page has loaded: the text to render on it, if one was read.
-    public mutating func pageLoaded() -> String? {
+    /// The page has loaded; the text last read is rendered on it.
+    public mutating func pageLoaded() {
         settle.pageUp = true
-        return text
     }
 
     /// The render of `read` on page `page` has ended, its images in or failed.

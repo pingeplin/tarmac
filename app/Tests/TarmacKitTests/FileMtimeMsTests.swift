@@ -15,4 +15,20 @@ final class FileMtimeMsTests: XCTestCase {
             FileMtimeMs.of(timespec(tv_sec: Int(UInt64.max / 1000), tv_nsec: 615_999_999)), UInt64.max,
             "the last ms that fits")
     }
+
+    /// 2612.0002 "Gone doc refuses": a capture's stat of the doc gives its
+    /// mtime by the rule, and nothing for a file that is not there.
+    func testTheStatOfAFileGivesItsMtimeAndNoneForNoFile() throws {
+        let directory = NSTemporaryDirectory() + "tarmac-mtime-\(UUID().uuidString)"
+        try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: directory) }
+        let file = directory + "/doc.html"
+        XCTAssertTrue(FileManager.default.createFile(atPath: file, contents: Data()))
+        var times = [
+            timespec(tv_sec: 1_700_000_000, tv_nsec: 0), timespec(tv_sec: 1_700_000_000, tv_nsec: 123_999_000),
+        ]
+        XCTAssertEqual(utimensat(AT_FDCWD, file, &times, 0), 0)
+        XCTAssertEqual(FileMtimeMs.ofFile(atPath: file), 1_700_000_000_123)
+        XCTAssertNil(FileMtimeMs.ofFile(atPath: directory + "/gone.html"))
+    }
 }
