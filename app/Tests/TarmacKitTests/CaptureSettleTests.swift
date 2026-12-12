@@ -89,7 +89,7 @@ final class CaptureSettleTests: XCTestCase {
         XCTAssertFalse(actions.contains { if case .post = $0 { true } else { false } }, "a message: \(actions)")
     }
 
-    /// 2612.0002 "Page without the shim runs no rounds and no ask".
+    /// 2612.0002 "Shimless page skips rounds and ask".
     func testPageWithoutTheShimRunsNoRoundsAndNoAsk() {
         var bare = current
         bare.bare = true
@@ -711,6 +711,7 @@ final class CaptureSettleTests: XCTestCase {
         XCTAssertEqual(capture.readsChanged(reads, at: 30), [.snapshot(width: 598, at: 30)])
     }
 
+    /// 2612.0002 "Gone doc refuses".
     /// A change's read after the capture's own finds the file gone: the
     /// capture's read found the text, but the file is gone now, and the
     /// card's note is no picture of it. Before the settle, and after it with
@@ -733,6 +734,7 @@ final class CaptureSettleTests: XCTestCase {
         XCTAssertEqual(settled.readsChanged(gone, at: 30), [.refuse("/w/doc.md is gone")])
     }
 
+    /// 2612.0002 "Gone doc refuses".
     /// A read that found the file gone while a newer read is out: the newer
     /// one may find it, so the settle waits for it.
     func testAGoneReadWaitsForANewerRead() {
@@ -748,6 +750,23 @@ final class CaptureSettleTests: XCTestCase {
             XCTAssertEqual(
                 capture.readsChanged(reads, at: 30),
                 found ? [.snapshot(width: 598, at: 30)] : [.refuse("/w/doc.md is gone")], "found: \(found)")
+        }
+    }
+
+    /// 2612.0002 "Slow read refuses at the budget end": a markdown read that
+    /// is not back names the file, whether the capture's read was made stale
+    /// by it or found the file gone before it.
+    func testAMarkdownReadNotBackNamesTheFileAtTheBudgetEnd() {
+        for capturesEnded in [true, false] {
+            var capture = settle(.markdown)
+            _ = capture.begin()
+            _ = capture.docAsked(2, at: 10)
+            let reads = MarkdownReads.Settle(
+                page: 1, pageUp: true, asked: 3, ended: capturesEnded ? 2 : 1, shown: 1, rendered: true,
+                gone: capturesEnded ? 2 : 0)
+            XCTAssertEqual(capture.readsChanged(reads, at: 20), [])
+            XCTAssertEqual(
+                capture.budgetEnded(), [.refuse("cannot read /w/doc.md now; retry")], "ended: \(capturesEnded)")
         }
     }
 

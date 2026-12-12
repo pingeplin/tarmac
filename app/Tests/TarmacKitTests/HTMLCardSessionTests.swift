@@ -939,7 +939,7 @@ final class HTMLCardSessionTests: XCTestCase {
         XCTAssertTrue(session.settle.loaded, "an old load's end that comes late takes nothing away")
     }
 
-    /// 2612.0002 "Page without the shim runs no rounds and no ask": the
+    /// 2612.0002 "Shimless page skips rounds and ask": the
     /// session's half.
     func testABareReadyMarksOnlyItsOwnLoad() {
         var session = HTMLCardSession()

@@ -296,7 +296,7 @@ public struct CaptureSettle<Image: Equatable & Sendable>: Equatable, Sendable {
             if let file = card.dataFile, dataLoad == card.load, card.dataEnded < (dataAsk ?? .max) {
                 return Self.cannotRead(file)
             }
-        } else if reads.ended < (docRead ?? .max) {
+        } else if reads.ended < (docRead.map { max($0, reads.asked) } ?? .max) {
             return Self.cannotRead(path)
         }
         return Self.notLoaded
