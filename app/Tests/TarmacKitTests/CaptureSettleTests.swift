@@ -1,0 +1,234 @@
+import CoreGraphics
+import XCTest
+
+@testable import TarmacKit
+
+final class CaptureSettleTests: XCTestCase {
+    private typealias Settle = CaptureSettle<String>
+    private typealias Action = Settle.Action
+
+    /// A 600 x 400 card: 1196 x 736 px, at a backing scale of 2.
+    private let size = CaptureSize(tile: CGSize(width: 600, height: 400))
+    private let notLoaded = Action.refuse("the card did not finish loading; retry")
+
+    private func settle(_ kind: Settle.Kind = .html, budgetMs: UInt64 = 8000) -> Settle {
+        Settle(kind: kind, size: size, scale: 2, budgetMs: budgetMs, start: 0)
+    }
+
+    /// An HTML capture taken to its first snapshot at 100 ms, its rounds
+    /// ended as `rounds` says; and every action it gave on the way.
+    private func atSnapshots(_ rounds: CaptureRounds.Step4 = .ended(limit: false, animation: false))
+        -> (Settle, [Action])
+    {
+        var capture = settle()
+        var actions = capture.begin()
+        actions += capture.settled(at: 50)
+        actions += capture.roundsEnded(rounds, at: 100)
+        return (capture, actions)
+    }
+
+    /// Takes each image in turn at the time the last snapshot action asked
+    /// for, and gives every action after the first snapshot's.
+    private func take(_ images: [String], _ capture: inout Settle, size: (Int, Int) = (1196, 736)) -> [Action] {
+        var actions: [Action] = []
+        var at: Double = 100
+        for image in images {
+            let next = capture.snapshot(image, width: size.0, height: size.1, at: at)
+            actions += next
+            for case .snapshot(_, let when) in next { at = when }
+        }
+        return actions
+    }
+
+    private func verdict(rounds: CaptureRounds.Step4, images: [String], report: CaptureReport) -> Action? {
+        var (capture, _) = atSnapshots(rounds)
+        _ = take(images, &capture)
+        return capture.reported(report, at: 300).first
+    }
+
+    /// 2612.0002 "Markdown capture runs no rounds".
+    func testMarkdownCaptureRunsNoRounds() {
+        var capture = settle(.markdown)
+        var actions = capture.begin()
+        XCTAssertEqual(actions, [.settle])
+        let settled = capture.settled(at: 50)
+        XCTAssertEqual(settled, [.snapshot(width: 598, at: 50)], "from the settle to the snapshots")
+        actions += settled
+        actions += capture.snapshot("A", width: 1196, height: 736, at: 50)
+        actions += capture.snapshot("A", width: 1196, height: 736, at: 70)
+        actions += capture.encoded()
+        XCTAssertEqual(actions.last, .encode("A", animating: false))
+        XCTAssertFalse(
+            actions.contains { [.openCapture, .startRounds, .closeCapture].contains($0) }, "a capture state: \(actions)"
+        )
+        XCTAssertFalse(actions.contains { if case .post = $0 { true } else { false } }, "a message: \(actions)")
+    }
+
+    /// 2612.0002 "Pre-snapshot message precedes each snapshot".
+    func testPreSnapshotMessagePrecedesEachSnapshot() {
+        var (capture, opening) = atSnapshots()
+        XCTAssertEqual(
+            opening,
+            [.openCapture, .settle, .startRounds, .post(.preSnapshot), .snapshot(width: 598, at: 100)])
+
+        XCTAssertEqual(
+            take(["A", "B", "B"], &capture),
+            [
+                .post(.preSnapshot), .snapshot(width: 598, at: 120), .post(.preSnapshot),
+                .snapshot(width: 598, at: 140), .post(.ask(within: 1000)),
+            ])
+    }
+
+    /// 2612.0002 "Snapshots repeat until two match".
+    func testSnapshotsRepeatUntilTwoMatch() {
+        var (capture, _) = atSnapshots()
+        let times = take(["A", "B", "B"], &capture).compactMap { action -> Double? in
+            if case .snapshot(_, let at) = action { at } else { nil }
+        }
+        XCTAssertEqual(times, [120, 140], "20 ms apart")
+        XCTAssertEqual(capture.reported(CaptureReport(), at: 150), [.encode("B", animating: false)])
+
+        var (unequal, _) = atSnapshots()
+        XCTAssertEqual(take(["A", "B", "C", "D", "E"], &unequal).last, .post(.ask(within: 1000)), "at the fifth")
+        XCTAssertEqual(unequal.reported(CaptureReport(), at: 300).first, .encode("E", animating: true))
+    }
+
+    /// 2612.0002 "Static page reports animating false".
+    func testStaticPageReportsAnimatingFalse() {
+        XCTAssertEqual(
+            verdict(rounds: .ended(limit: false, animation: false), images: ["A", "A"], report: CaptureReport()),
+            .encode("A", animating: false))
+    }
+
+    /// 2612.0002 "Report after last snapshot flags animating".
+    func testReportAfterLastSnapshotFlagsAnimating() {
+        for report in [CaptureReport(frame: true), CaptureReport(timer: true), CaptureReport(animation: true)] {
+            XCTAssertEqual(
+                verdict(rounds: .ended(limit: false, animation: false), images: ["A", "A"], report: report),
+                .encode("A", animating: true), "\(report)")
+        }
+    }
+
+    /// 2612.0002 "Running CSS animation flags animating".
+    func testRunningCSSAnimationFlagsAnimating() {
+        XCTAssertEqual(
+            verdict(rounds: .ended(limit: false, animation: true), images: ["A", "A"], report: CaptureReport()),
+            .encode("A", animating: true))
+    }
+
+    /// 2612.0002 "Unequal snapshots flag animating".
+    func testUnequalSnapshotsFlagAnimating() {
+        XCTAssertEqual(
+            verdict(
+                rounds: .ended(limit: false, animation: false), images: ["A", "B", "C", "D", "E"],
+                report: CaptureReport()),
+            .encode("E", animating: true))
+    }
+
+    /// 2612.0002 "One second limit flags animating alone".
+    func testOneSecondLimitFlagsAnimatingAlone() {
+        XCTAssertEqual(
+            verdict(rounds: .ended(limit: true, animation: false), images: ["A", "A"], report: CaptureReport()),
+            .encode("A", animating: true))
+    }
+
+    /// 2612.0002 "Wrong image size retakes the snapshot".
+    func testWrongImageSizeRetakesTheSnapshot() {
+        let fractional = CaptureSize(tile: CGSize(width: 600.4, height: 400.6))
+        var capture = Settle(kind: .html, size: fractional, scale: 1, budgetMs: 8000, start: 0)
+        _ = capture.begin()
+        _ = capture.settled(at: 50)
+        XCTAssertEqual(
+            capture.roundsEnded(.ended(limit: false, animation: false), at: 100).last, .snapshot(width: 1197, at: 100))
+        _ = capture.snapshot("A", width: 1197, height: 737, at: 100)
+
+        let retake = capture.snapshot("wrong", width: 1195, height: 737, at: 120)
+
+        let width = fractional.snapshotWidth(scale: CaptureSize.scale(imageWidth: 1195, snapshotWidth: 1197))
+        XCTAssertEqual(retake, [.post(.preSnapshot), .snapshot(width: width, at: 120)], "back to the start of step 5")
+        XCTAssertEqual(
+            capture.snapshot("A", width: 1197, height: 737, at: 120).last, .snapshot(width: width, at: 140),
+            "the run starts over")
+        _ = capture.snapshot("B", width: 1197, height: 737, at: 140)
+        _ = capture.snapshot("B", width: 1197, height: 737, at: 160)
+        XCTAssertEqual(capture.reported(CaptureReport(), at: 170), [.encode("B", animating: false)])
+    }
+
+    /// The actions of each way out of an HTML capture.
+    private func waysOut() -> [String: [Action]] {
+        var ways: [String: [Action]] = [:]
+        var (ok, _) = atSnapshots()
+        _ = take(["A", "A"], &ok)
+        _ = ok.reported(CaptureReport(), at: 200)
+        ways["capture_ok"] = ok.encoded()
+        var (snapshotError, _) = atSnapshots()
+        ways["snapshot error"] = snapshotError.failed("e")
+        var (encodeError, _) = atSnapshots()
+        _ = take(["A", "A"], &encodeError)
+        _ = encodeError.reported(CaptureReport(), at: 200)
+        ways["encode error"] = encodeError.failed("e")
+        var (tooLarge, _) = atSnapshots()
+        _ = take(["A", "A"], &tooLarge)
+        _ = tooLarge.reported(CaptureReport(), at: 200)
+        ways["too large"] = tooLarge.refuse("the picture is too large (1196x736 px)")
+        var (pageEnded, _) = atSnapshots()
+        ways["page ended"] = pageEnded.pageEnded()
+        var budget = settle()
+        _ = budget.begin()
+        ways["budget"] = budget.expired(at: 8000)
+        return ways
+    }
+
+    /// 2612.0002 "Close runs on every way out", the capture's half: one close
+    /// on each way, and nothing after it.
+    func testCloseRunsOnEveryWayOut() {
+        for (way, actions) in waysOut() {
+            XCTAssertEqual(actions.first, .closeCapture, way)
+            XCTAssertEqual(actions.filter { $0 == .closeCapture }.count, 1, way)
+        }
+        var (capture, _) = atSnapshots()
+        _ = capture.failed("e")
+        XCTAssertEqual(capture.expired(at: 9000), [], "a second way out")
+        XCTAssertEqual(capture.snapshot("A", width: 1196, height: 736, at: 200), [], "a late snapshot")
+    }
+
+    /// 2612.0002 "Snapshot failure refuses with its reason".
+    func testSnapshotFailureRefusesWithItsReason() {
+        let ways = waysOut()
+        XCTAssertEqual(ways["snapshot error"], [.closeCapture, .refuse("the picture could not be taken: e")])
+        XCTAssertEqual(ways["encode error"], [.closeCapture, .refuse("the picture could not be taken: e")])
+        XCTAssertEqual(ways["too large"], [.closeCapture, .refuse("the picture is too large (1196x736 px)")])
+        XCTAssertEqual(ways["capture_ok"], [.closeCapture])
+    }
+
+    /// 2612.0002 "Web content end refuses as not loaded".
+    func testWebContentEndRefusesAsNotLoaded() {
+        var capture = settle()
+        _ = capture.begin()
+        XCTAssertEqual(capture.pageEnded(), [.closeCapture, notLoaded])
+    }
+
+    /// 2612.0002 "App uses the budget from the frame".
+    func testAppUsesTheBudgetFromTheFrame() {
+        var capture = settle(budgetMs: 3000)
+        _ = capture.begin()
+        XCTAssertEqual(capture.expired(at: 2999), [], "before 3 s")
+        XCTAssertEqual(capture.expired(at: 3000), [.closeCapture, notLoaded], "at 3 s")
+    }
+
+    /// 2612.0002 "Slow page refuses as not loaded".
+    func testSlowPageRefusesAsNotLoaded() {
+        var capture = settle(budgetMs: 8000)
+        _ = capture.begin()
+        XCTAssertEqual(capture.expired(at: 7999), [])
+        XCTAssertEqual(capture.settled(at: 8000), [.closeCapture, notLoaded], "a settle that ends too late")
+    }
+
+    /// 2612.0002 "Retakes past the budget refuse as not loaded".
+    func testRetakesPastTheBudgetRefuseAsNotLoaded() {
+        var (capture, _) = atSnapshots()
+        XCTAssertEqual(
+            capture.snapshot("wrong", width: 2392, height: 1472, at: 7990).last, .snapshot(width: 299, at: 7990))
+        XCTAssertEqual(capture.snapshot("wrong", width: 2392, height: 1472, at: 8000), [.closeCapture, notLoaded])
+    }
+}

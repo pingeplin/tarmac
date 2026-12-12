@@ -1,0 +1,129 @@
+/// One capture of a card, from its open to its close (spec 2612.0002, steps
+/// 2–6 of the design's *How the app takes it*): the settle, the hand-run
+/// rounds, the snapshots until two in a row are equal, the `animating`
+/// verdict, and the close on every way out, inside the budget. `Image` is a
+/// snapshot as the app compares it. Times are ms on the app's clock.
+public struct CaptureSettle<Image: Equatable & Sendable>: Equatable, Sendable {
+    public enum Kind: Equatable, Sendable { case html, markdown }
+
+    public enum Action: Equatable, Sendable {
+        /// Open the card's capture state and join its rounds (HTML).
+        case openCapture
+        /// Wait for the settle, then `settled(at:)`.
+        case settle
+        /// Start this capture's step 4 in the rounds, then `roundsEnded(_:at:)`.
+        case startRounds
+        /// Tell the card's document.
+        case post(CardHostMessage)
+        /// Take a snapshot at `width` points, no sooner than `at`.
+        case snapshot(width: Double, at: Double)
+        /// Encode the image and reply; then `encoded()`, `failed(_:)` or `refuse(_:)`.
+        case encode(Image, animating: Bool)
+        /// The capture ends: close the card's capture state and leave its rounds (HTML).
+        case closeCapture
+        case refuse(String)
+    }
+
+    public static var snapshotGap: Double { 20 }
+    public static var maxSnapshots: Int { 5 }
+    /// The ask after the last snapshot counts a timer due within 1 s.
+    public static var askWithin: Double { 1000 }
+    public static var notLoaded: String { "the card did not finish loading; retry" }
+
+    private let kind: Kind
+    private let size: CaptureSize
+    private let deadline: Double
+    private var width: Double
+    private var rounds: CaptureRounds.Step4 = .waiting
+    private var last: Image?
+    private var taken = 0
+    private var stable = false
+    private var done = false
+
+    public init(kind: Kind, size: CaptureSize, scale: Double, budgetMs: UInt64, start: Double) {
+        self.kind = kind
+        self.size = size
+        deadline = start + Double(budgetMs)
+        width = size.snapshotWidth(scale: scale)
+    }
+
+    private var html: Bool { kind == .html }
+
+    public mutating func begin() -> [Action] {
+        (html ? [.openCapture] : []) + [.settle]
+    }
+
+    public mutating func settled(at now: Double) -> [Action] {
+        if let out = outOfBudget(now) { return out }
+        return html ? [.startRounds] : snapshotNext(at: now)
+    }
+
+    public mutating func roundsEnded(_ end: CaptureRounds.Step4, at now: Double) -> [Action] {
+        if let out = outOfBudget(now) { return out }
+        rounds = end
+        return snapshotNext(at: now)
+    }
+
+    /// A snapshot came back. One not within 1 px of the target starts step 5
+    /// again at the width its scale gives; otherwise the run ends at two equal
+    /// in a row, or at the fifth.
+    public mutating func snapshot(_ image: Image, width: Int, height: Int, at now: Double) -> [Action] {
+        if let out = outOfBudget(now) { return out }
+        guard size.accepts(width: width, height: height) else {
+            self.width = size.snapshotWidth(scale: CaptureSize.scale(imageWidth: width, snapshotWidth: self.width))
+            (last, taken) = (nil, 0)
+            return snapshotNext(at: now)
+        }
+        taken += 1
+        stable = image == last
+        last = image
+        guard stable || taken == Self.maxSnapshots else { return snapshotNext(at: now + Self.snapshotGap) }
+        return html ? [.post(.ask(within: Self.askWithin))] : [.encode(image, animating: !stable)]
+    }
+
+    /// The shim's report after the last snapshot (HTML).
+    public mutating func reported(_ report: CaptureReport, at now: Double) -> [Action] {
+        if let out = outOfBudget(now) { return out }
+        guard let last else { return [] }
+        return [.encode(last, animating: animating(report))]
+    }
+
+    /// The reply was sent.
+    public mutating func encoded() -> [Action] { finish([]) }
+
+    /// A snapshot or the encode failed.
+    public mutating func failed(_ reason: String) -> [Action] {
+        refuse("the picture could not be taken: \(reason)")
+    }
+
+    public mutating func refuse(_ message: String) -> [Action] { finish([.refuse(message)]) }
+
+    /// The web content process ended.
+    public mutating func pageEnded() -> [Action] { refuse(Self.notLoaded) }
+
+    public mutating func expired(at now: Double) -> [Action] { outOfBudget(now) ?? [] }
+
+    private func animating(_ report: CaptureReport) -> Bool {
+        let roundsLeft: Bool
+        switch rounds {
+        case .ended(let limit, let animation): roundsLeft = limit || animation
+        case .waiting, .running: roundsLeft = false
+        }
+        return roundsLeft || report.frame || report.timer || report.animation || !stable
+    }
+
+    private func snapshotNext(at time: Double) -> [Action] {
+        (html ? [.post(.preSnapshot)] : []) + [.snapshot(width: width, at: time)]
+    }
+
+    private mutating func outOfBudget(_ now: Double) -> [Action]? {
+        guard !done else { return [] }
+        return now >= deadline ? refuse(Self.notLoaded) : nil
+    }
+
+    private mutating func finish(_ actions: [Action]) -> [Action] {
+        guard !done else { return [] }
+        done = true
+        return (html ? [.closeCapture] : []) + actions
+    }
+}
