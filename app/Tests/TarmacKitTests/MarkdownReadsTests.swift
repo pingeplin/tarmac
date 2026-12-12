@@ -85,6 +85,27 @@ final class MarkdownReadsTests: XCTestCase {
         XCTAssertTrue(note.contains("could not read \(path)"))
     }
 
+    /// A capture's read asked while a change's read is out makes that one
+    /// stale, so it answers for both: it finds the file gone for the capture
+    /// and shows why on the card, as the change's read would.
+    func testACapturesReadAnswersForTheChangesReadItReplaced() {
+        var reads = shown()
+        let none: Result<Data, any Error> = .failure(FileBytes.ReadError(code: ENOENT))
+        let change = reads.read(capture: false)
+        let capture = reads.read(capture: true)
+        guard case .render(let note) = reads.ended(capture, .init(none, path: path)) else {
+            return XCTFail("the card shows no note")
+        }
+        XCTAssertTrue(note.contains("could not read \(path)"))
+        XCTAssertEqual(reads.settle.gone, capture)
+        XCTAssertEqual(reads.ended(change, .init(none, path: path)), .stale)
+
+        let text = reads.read(capture: false)
+        let equal = reads.read(capture: true)
+        XCTAssertEqual(reads.ended(equal, .init(bytes("# A"), path: path)), .render("# A"), "a change renders as today")
+        XCTAssertEqual(reads.ended(text, .init(bytes("# A"), path: path)), .stale)
+    }
+
     /// A render is of a page: one that ends after the page was loaded again
     /// is not the new page's, which renders the text it is given.
     func testARenderIsOfItsPage() {
