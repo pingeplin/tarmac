@@ -35,8 +35,8 @@ public struct MarkdownReads: Equatable, Sendable {
 
     public private(set) var settle = Settle()
     private var reads = LoadCount()
-    /// A capture asked for the latest read; and only captures asked for it
-    /// and the reads it made stale.
+    /// A capture asked for the latest read or for one it made stale; and only
+    /// captures asked for it and the reads it made stale.
     private var captured = false
     private var captureOnly = false
     private var text: String?
@@ -46,7 +46,7 @@ public struct MarkdownReads: Equatable, Sendable {
     public mutating func read(capture: Bool) -> Int {
         // A read still out goes stale: this one answers for it too.
         captureOnly = capture && (captureOnly || settle.ended == settle.asked)
-        captured = capture
+        captured = capture || (captured && settle.ended != settle.asked)
         settle.asked = reads.next()
         return settle.asked
     }

@@ -106,6 +106,26 @@ final class MarkdownReadsTests: XCTestCase {
         XCTAssertEqual(reads.ended(text, .init(bytes("# A"), path: path)), .stale)
     }
 
+    /// A change's read asked while the capture's read is out answers for the
+    /// capture too: it finds the file gone for it, so the capture refuses
+    /// and does not take a picture of the note.
+    func testAChangesReadThatReplacedTheCapturesFindsTheFileGone() {
+        var reads = shown()
+        let none: Result<Data, any Error> = .failure(FileBytes.ReadError(code: ENOENT))
+        let capture = reads.read(capture: true)
+        let change = reads.read(capture: false)
+        guard case .render(let note) = reads.ended(change, .init(none, path: path)) else {
+            return XCTFail("the card shows no note")
+        }
+        XCTAssertTrue(note.contains("could not read \(path)"))
+        XCTAssertEqual(reads.settle.gone, change)
+        XCTAssertEqual(reads.ended(capture, .init(none, path: path)), .stale)
+
+        let later = reads.read(capture: false)
+        _ = reads.ended(later, .init(none, path: path))
+        XCTAssertEqual(reads.settle.gone, change, "a change's read with no capture out finds nothing gone")
+    }
+
     /// A capture's read that replaced another capture's read is still the
     /// capture's alone: it renders no equal text and shows no gone file.
     func testACapturesReadThatReplacedACapturesReadIsTheCapturesAlone() {
