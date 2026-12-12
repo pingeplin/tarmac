@@ -63,40 +63,38 @@ fn targets(raw_path: &str, out: Option<&str>) -> Result<(String, PathBuf), Strin
 /// JSON line, or the line the cli prints.
 fn capture(path: String, file: &Path) -> Result<String, String> {
     let until = Instant::now() + CAPTURE_CLI_WAIT;
-    let no_answer = format!("no answer from the daemon in {} s (an older daemon)", CAPTURE_CLI_WAIT.as_secs());
+    let no_answer = crate::daemon::no_answer_older_in(CAPTURE_CLI_WAIT);
     let mut stream = crate::daemon::connect_until(until).map_err(|e| e.worded(&no_answer))?;
     let msg = Msg::Capture { req_id: None, board_ids: None, path, budget_ms: None };
     time_out_at(&stream, until).map_err(|e| late_or_lost(e, &no_answer))?;
     crate::daemon::send(&mut stream, &msg, &no_answer)?;
-    let picture = answer(&mut stream, until, &no_answer)?;
+    let picture = answer(&mut stream, until, &no_answer, file)?;
     write(file, &picture.png)?;
-    let line = Line {
-        file: &file.to_string_lossy(),
-        board: &picture.board_id,
-        width: picture.width,
-        height: picture.height,
-        scale: picture.scale,
-        animating: picture.animating,
-    };
-    Ok(serde_json::to_string(&line).unwrap_or_default())
+    Ok(serde_json::to_string(&picture).unwrap_or_default())
 }
 
+/// The picture, and as JSON the one line on stdout, which names `file`.
+#[derive(Serialize)]
 struct Picture {
-    board_id: String,
+    #[serde(skip)]
     png: Vec<u8>,
+    file: String,
+    board: String,
     width: u32,
     height: u32,
     scale: u32,
     animating: bool,
 }
 
-/// The daemon's `capture_ok`, or its `err` as the line the cli prints.
-fn answer(stream: &mut UnixStream, until: Instant, no_answer: &str) -> Result<Picture, String> {
+/// The daemon's `capture_ok`, to be written to `file`, or its `err` as the
+/// line the cli prints.
+fn answer(stream: &mut UnixStream, until: Instant, no_answer: &str, file: &Path) -> Result<Picture, String> {
     loop {
         time_out_at(stream, until).map_err(|e| late_or_lost(e, no_answer))?;
         match crate::daemon::recv_or(stream, |e| late_or_lost(e, no_answer))? {
             Msg::CaptureOk { board_id, png, width, height, scale, animating, .. } => {
-                return Ok(Picture { board_id, png, width, height, scale, animating });
+                let file = file.to_string_lossy().into_owned();
+                return Ok(Picture { png, file, board: board_id, width, height, scale, animating });
             }
             Msg::Err { msg } => return Err(msg),
             _ => {}
@@ -109,20 +107,6 @@ fn answer(stream: &mut UnixStream, until: Instant, no_answer: &str) -> Result<Pi
 fn write(file: &Path, png: &[u8]) -> Result<(), String> {
     let mut tmp = file.as_os_str().to_owned();
     tmp.push(format!(".tmp-{}", std::process::id()));
-    let tmp = PathBuf::from(tmp);
-    std::fs::write(&tmp, png).and_then(|()| std::fs::rename(&tmp, file)).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        format!("cannot write {}: {e}", file.display())
-    })
-}
-
-/// The one line on stdout.
-#[derive(Serialize)]
-struct Line<'a> {
-    file: &'a str,
-    board: &'a str,
-    width: u32,
-    height: u32,
-    scale: u32,
-    animating: bool,
+    crate::settings_file::replace(Path::new(&tmp), file, png, None)
+        .map_err(|e| format!("cannot write {}: {e}", file.display()))
 }
