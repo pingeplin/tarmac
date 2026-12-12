@@ -71,8 +71,8 @@ public struct CaptureRounds: Equatable, Sendable {
     }
 
     /// The `tick` to send at `now`, if one is due. It gives the shim the time
-    /// left in the earliest window that runs, so a timer it reports as due
-    /// is due in that window.
+    /// left in the latest window that runs: a capture that starts during the
+    /// rounds moves the end. An earlier window then ends at its limit.
     public mutating func tick(at now: Double) -> CardHostMessage? {
         guard let start, now >= next else { return nil }
         for (capture, step) in captures {
@@ -84,7 +84,7 @@ public struct CaptureRounds: Equatable, Sendable {
         let ends = captures.values.compactMap { step -> Double? in
             if case .running(let end, _) = step { end } else { nil }
         }
-        return .tick(within: ends.min().map { $0 - now } ?? 0)
+        return .tick(within: ends.max().map { $0 - now } ?? 0)
     }
 
     /// The shim's report after a round: a step 4 with no frame and no timer

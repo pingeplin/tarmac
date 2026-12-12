@@ -115,6 +115,20 @@ final class CaptureRoundsTests: XCTestCase {
         XCTAssertEqual(rounds.step4(second), .ended(limit: false, animation: false), "the second")
     }
 
+    /// 2612.0002 "Two captures share one round loop": a capture that starts
+    /// during the rounds moves the end the shim counts timers to, so a timer
+    /// due in its window keeps its step 4.
+    func testASecondCaptureMovesTheEndOfTheWindow() {
+        var rounds = CaptureRounds()
+        let first = rounds.open(at: 0)
+        rounds.startWindow(first, at: 0)
+        _ = ticks(&rounds, 0...299) { _ in CaptureReport(frame: true) }
+        let second = rounds.open(at: 300)
+        rounds.startWindow(second, at: 300)
+
+        XCTAssertEqual(rounds.tick(at: 304), .tick(within: 996))
+    }
+
     /// 2612.0002 "Last close stops the rounds".
     func testLastCloseStopsTheRounds() {
         var rounds = CaptureRounds()
