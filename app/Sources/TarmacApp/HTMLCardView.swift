@@ -41,6 +41,8 @@ final class HTMLCardView: NSView, DocCardBody, ThemeFollowing, FontFollowing, WK
     private let console = CardConsoleView()
 
     private var session: HTMLCardSession
+    /// The hand-run rounds of this card's captures (spec 2612.0002).
+    private(set) lazy var captureLoop = CaptureLoop { [weak self] message in self?.post(message) }
     private var consoleUpdate = CoalescedUpdate()
     private var pageLoaded = false
     /// The theme whose backdrop the host page holds: the one it was loaded
@@ -174,6 +176,20 @@ final class HTMLCardView: NSView, DocCardBody, ThemeFollowing, FontFollowing, WK
 
     func setCulled(_ culled: Bool) {
         session.setCulled(culled).forEach(apply)
+    }
+
+    // MARK: - Capture
+
+    var captureView: WKWebView { webView }
+
+    func openCapture(_ listener: CaptureLoop.Listener) -> CaptureRounds.Capture {
+        session.openCapture().forEach(apply)
+        return captureLoop.open(listener)
+    }
+
+    func closeCapture(_ capture: CaptureRounds.Capture) {
+        captureLoop.close(capture)
+        session.closeCapture().forEach(apply)
     }
 
     // MARK: - Data file
@@ -331,7 +347,7 @@ final class HTMLCardView: NSView, DocCardBody, ThemeFollowing, FontFollowing, WK
         // the flush is queued behind the frames already on the main queue.
         case .flushEvents: DispatchQueue.main.async { [weak self] in self?.flushEvents() }
         case .pendingOverLimit(let count): onPendingOverLimit?(count)
-        case .reported: break
+        case .reported(let report, let asked): captureLoop.reported(report, asked: asked)
         }
     }
 
@@ -351,6 +367,7 @@ final class HTMLCardView: NSView, DocCardBody, ThemeFollowing, FontFollowing, WK
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        captureLoop.pageEnded()
         onScrollChanged?(nil)
         loadPage()
     }

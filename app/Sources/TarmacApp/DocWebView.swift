@@ -23,6 +23,7 @@ final class DocWebView: NSView, DocCardBody, FontFollowing, ThemeFollowing, DocS
     var onScrollChanged: ((ScrollMetrics?) -> Void)?
     let scrollCover: CGFloat = 0
     var webProcessID: Int32? { webView.webProcessID }
+    var captureView: WKWebView { webView }
     var onScrollCoverChanged: (() -> Void)?
 
     /// The card's sidebar choice, which the card holds (spec 2611.0022 D21).

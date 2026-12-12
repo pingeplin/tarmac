@@ -103,6 +103,8 @@ extension AppController {
             handleTermResume(termID: termID, cmd: cmd)
         case .termNew(let reqID?, let cmd, let cwd, let termID, let boardID?):
             handleTermNew(TermNewPlan.Request(reqID: reqID, cmd: cmd, cwd: cwd, ownerTermID: termID, boardID: boardID))
+        case .capture(let reqID?, let boardIDs?, let path, let budgetMs?):
+            handleCapture(reqID: reqID, boardIDs: boardIDs, path: path, budgetMs: budgetMs)
         default:
             break
         }
