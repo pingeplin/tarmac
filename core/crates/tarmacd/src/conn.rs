@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use tarmac_protocol::{self as proto, Msg, PROTOCOL_VERSION, frame};
+use tarmac_protocol::{self as proto, CAPTURE_DAEMON_WAIT, MAX_FRAME_LEN, Msg, PROTOCOL_VERSION, frame};
 use tokio::io::AsyncWrite;
 use tokio::net::UnixStream;
 use tokio::sync::mpsc;
@@ -10,7 +10,7 @@ use tracing::{debug, info, warn};
 
 use crate::boards::{BoardId, Boards};
 use crate::proc::Pid;
-use crate::state::{Daemon, TERM_NEW_APP_WAIT};
+use crate::state::{Daemon, TERM_NEW_APP_WAIT, capture_reply};
 use crate::{app_writer, docs, events, term};
 
 /// `peer_pid` is the client's pid, read at accept; only a cli session uses it.
@@ -105,6 +105,10 @@ async fn cli_session(daemon: Arc<Daemon>, mut stream: UnixStream, peer_pid: Opti
                     Err(msg) => Msg::Err { msg },
                 };
                 write_msg(&mut stream, &answer).await?;
+            }
+            Ok(Msg::Capture { path, .. }) => {
+                let answer = daemon.capture(&mut resolved, &path, CAPTURE_DAEMON_WAIT).await;
+                write_msg(&mut stream, &capture_reply(answer, MAX_FRAME_LEN as usize)).await?;
             }
             Ok(Msg::Unknown) => debug!("ignoring unknown message type from cli"),
             Ok(other) => debug!("ignoring unexpected cli message: {other:?}"),
@@ -386,6 +390,11 @@ async fn dispatch_app_msg(daemon: &Arc<Daemon>, conn: &mut AppConn, msg: Msg) {
         }
         Msg::TermNewOk { req_id: Some(req_id), term_id } => daemon.term_new_answered(req_id, Ok(term_id)).await,
         Msg::TermNewErr { req_id, msg } => daemon.term_new_answered(req_id, Err(msg)).await,
+        Msg::CaptureOk { req_id: Some(req_id), board_id, png, width, height, scale, animating } => {
+            let picture = Msg::CaptureOk { req_id: None, board_id, png, width, height, scale, animating };
+            daemon.capture_answered(req_id, Ok(picture));
+        }
+        Msg::CaptureErr { req_id, msg } => daemon.capture_answered(req_id, Err(msg)),
         Msg::ScrollbackRequest { term_id } => {
             // `conn.replayed` is deliberately neither read nor written here: the
             // per-board one-time replay is a separate guarantee.

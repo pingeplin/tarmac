@@ -41,6 +41,11 @@ impl<T> Requests<T> {
         self.waiting.lock().expect("requests lock").remove(&req_id).map(|w| w.answer)
     }
 
+    #[cfg(test)]
+    pub(super) fn waiting(&self) -> usize {
+        self.waiting.lock().expect("requests lock").len()
+    }
+
     /// Ends each request pushed to the connection `generation`.
     pub(crate) fn app_gone(&self, generation: u64) {
         let gone: Vec<Waiting<T>> = self

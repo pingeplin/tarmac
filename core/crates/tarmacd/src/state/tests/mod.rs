@@ -3,6 +3,7 @@ use crate::fixtures::*;
 use std::sync::atomic::AtomicU32;
 use std::time::{Duration, SystemTime};
 
+mod captures;
 mod counts;
 mod data_dirs;
 mod events;
