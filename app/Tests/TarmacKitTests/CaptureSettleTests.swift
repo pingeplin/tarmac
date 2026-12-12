@@ -9,7 +9,7 @@ final class CaptureSettleTests: XCTestCase {
 
     /// A 600 x 400 card: 1196 x 736 px, at a backing scale of 2.
     private let size = CaptureSize(tile: CGSize(width: 600, height: 400))
-    /// Its web view at board zoom 1: the body, 598 x 368.
+    /// Its web view's rect at board zoom 1: the body, 598 x 368.
     private let view = CGSize(width: 598, height: 368)
     private let notLoaded = Action.refuse("the card did not finish loading; retry")
 
@@ -35,7 +35,7 @@ final class CaptureSettleTests: XCTestCase {
         var actions: [Action] = []
         var at: Double = 100
         for image in images {
-            let next = capture.snapshot(image, width: size.0, height: size.1, view: view, at: at)
+            let next = capture.snapshot(image, width: size.0, height: size.1, rect: view, at: at)
             actions += next
             for case .snapshot(_, let when) in next { at = when }
         }
@@ -56,8 +56,8 @@ final class CaptureSettleTests: XCTestCase {
         let settled = capture.settled(at: 50)
         XCTAssertEqual(settled, [.snapshot(width: 598, at: 50)], "from the settle to the snapshots")
         actions += settled
-        actions += capture.snapshot("A", width: 1196, height: 736, view: view, at: 50)
-        actions += capture.snapshot("A", width: 1196, height: 736, view: view, at: 70)
+        actions += capture.snapshot("A", width: 1196, height: 736, rect: view, at: 50)
+        actions += capture.snapshot("A", width: 1196, height: 736, rect: view, at: 70)
         actions += capture.encoded()
         XCTAssertEqual(actions.last, .encode("A", width: 1196, height: 736, animating: false))
         XCTAssertFalse(
@@ -139,24 +139,24 @@ final class CaptureSettleTests: XCTestCase {
     /// 2612.0002 "Wrong image size retakes the snapshot".
     func testWrongImageSizeRetakesTheSnapshot() {
         let fractional = CaptureSize(tile: CGSize(width: 600.4, height: 400.6))
-        let fractionalView = CGSize(width: 598.4, height: 368.6)
+        let fractionalView = CGSize(width: 598, height: 368)
         var capture = Settle(kind: .html, size: fractional, scale: 1, budgetMs: 8000, start: 0)
         _ = capture.begin()
         _ = capture.settled(at: 50)
         XCTAssertEqual(
             capture.roundsEnded(.ended(limit: false, animation: false), at: 100).last, .snapshot(width: 1197, at: 100))
-        _ = capture.snapshot("A", width: 1197, height: 737, view: fractionalView, at: 100)
+        _ = capture.snapshot("A", width: 1197, height: 737, rect: fractionalView, at: 100)
 
-        let retake = capture.snapshot("wrong", width: 1195, height: 737, view: fractionalView, at: 120)
+        let retake = capture.snapshot("wrong", width: 1195, height: 737, rect: fractionalView, at: 120)
 
         let width = fractional.snapshotWidth(scale: CaptureSize.scale(imageWidth: 1195, snapshotWidth: 1197))
         XCTAssertEqual(retake, [.post(.preSnapshot), .snapshot(width: width, at: 120)], "back to the start of step 5")
         XCTAssertEqual(
-            capture.snapshot("A", width: 1197, height: 737, view: fractionalView, at: 120).last,
+            capture.snapshot("A", width: 1197, height: 737, rect: fractionalView, at: 120).last,
             .snapshot(width: width, at: 140),
             "the run starts over")
-        _ = capture.snapshot("B", width: 1197, height: 737, view: fractionalView, at: 140)
-        _ = capture.snapshot("B", width: 1197, height: 737, view: fractionalView, at: 160)
+        _ = capture.snapshot("B", width: 1197, height: 737, rect: fractionalView, at: 140)
+        _ = capture.snapshot("B", width: 1197, height: 737, rect: fractionalView, at: 160)
         XCTAssertEqual(
             capture.reported(CaptureReport(), at: 170), [.encode("B", width: 1197, height: 737, animating: false)])
     }
@@ -165,8 +165,8 @@ final class CaptureSettleTests: XCTestCase {
     /// off the target.
     func testTheEncodeNamesTheSizeOfItsImage() {
         var (capture, _) = atSnapshots()
-        _ = capture.snapshot("A", width: 1197, height: 736, view: view, at: 100)
-        _ = capture.snapshot("A", width: 1195, height: 737, view: view, at: 120)
+        _ = capture.snapshot("A", width: 1197, height: 736, rect: view, at: 100)
+        _ = capture.snapshot("A", width: 1195, height: 737, rect: view, at: 120)
         XCTAssertEqual(
             capture.reported(CaptureReport(), at: 130), [.encode("A", width: 1195, height: 737, animating: false)])
     }
@@ -213,7 +213,7 @@ final class CaptureSettleTests: XCTestCase {
         var (capture, _) = atSnapshots()
         _ = capture.failed("e")
         XCTAssertEqual(capture.budgetEnded(), [], "a second way out")
-        XCTAssertEqual(capture.snapshot("A", width: 1196, height: 736, view: view, at: 200), [], "a late snapshot")
+        XCTAssertEqual(capture.snapshot("A", width: 1196, height: 736, rect: view, at: 200), [], "a late snapshot")
     }
 
     /// 2612.0002 "Removed card ends its captures without reply", the
@@ -225,7 +225,7 @@ final class CaptureSettleTests: XCTestCase {
         XCTAssertEqual(capture.abandon(), [.closeCapture])
         XCTAssertTrue(capture.isDone)
         XCTAssertEqual(capture.reported(CaptureReport(), at: 200), [], "a late answer")
-        XCTAssertEqual(capture.snapshot("A", width: 1196, height: 736, view: view, at: 200), [], "a late snapshot")
+        XCTAssertEqual(capture.snapshot("A", width: 1196, height: 736, rect: view, at: 200), [], "a late snapshot")
         XCTAssertEqual(capture.budgetEnded(), [], "the budget's end")
         XCTAssertEqual(capture.abandon(), [], "a second end")
 
@@ -284,10 +284,10 @@ final class CaptureSettleTests: XCTestCase {
     func testRetakesPastTheBudgetRefuseAsNotLoaded() {
         var (capture, _) = atSnapshots()
         XCTAssertEqual(
-            capture.snapshot("wrong", width: 2392, height: 1472, view: view, at: 7990).last,
+            capture.snapshot("wrong", width: 2392, height: 1472, rect: view, at: 7990).last,
             .snapshot(width: 299, at: 7990))
         XCTAssertEqual(
-            capture.snapshot("wrong", width: 2392, height: 1472, view: view, at: 8000), [.closeCapture, notLoaded])
+            capture.snapshot("wrong", width: 2392, height: 1472, rect: view, at: 8000), [.closeCapture, notLoaded])
     }
 
     /// 2612.0002 "Height follows the view's aspect", the settle's half: a
@@ -300,9 +300,9 @@ final class CaptureSettleTests: XCTestCase {
         _ = capture.begin()
         XCTAssertEqual(capture.settled(at: 50), [.snapshot(width: 780, at: 50)])
         XCTAssertEqual(
-            capture.snapshot("A", width: 780, height: 549, view: zoomed, at: 50), [.snapshot(width: 780, at: 70)])
+            capture.snapshot("A", width: 780, height: 549, rect: zoomed, at: 50), [.snapshot(width: 780, at: 70)])
         XCTAssertEqual(
-            capture.snapshot("A", width: 780, height: 549, view: zoomed, at: 70),
+            capture.snapshot("A", width: 780, height: 549, rect: zoomed, at: 70),
             [.encode("A", width: 780, height: 549, animating: false)])
     }
 
@@ -316,7 +316,7 @@ final class CaptureSettleTests: XCTestCase {
         _ = capture.settled(at: 50)
         _ = capture.roundsEnded(.ended(limit: false, animation: false), at: 100)
         XCTAssertEqual(
-            capture.snapshot("wrong", width: 780, height: 556, view: CGSize(width: 98, height: 69), at: 100),
+            capture.snapshot("wrong", width: 780, height: 556, rect: CGSize(width: 98, height: 69), at: 100),
             [.closeCapture, .refuse("the picture could not be taken: the snapshot is 780x556 px, not 780x549")])
 
         let fractional = CaptureSize(tile: CGSize(width: 600.4, height: 400.6))
@@ -324,8 +324,8 @@ final class CaptureSettleTests: XCTestCase {
         _ = halfPoint.begin()
         XCTAssertEqual(halfPoint.settled(at: 50), [.snapshot(width: 598.5, at: 50)])
         XCTAssertEqual(
-            halfPoint.snapshot("wrong", width: 1197, height: 745, view: CGSize(width: 598.4, height: 368.6), at: 50),
-            [.refuse("the picture could not be taken: the snapshot is 1197x745 px, not 1197x737")])
+            halfPoint.snapshot("wrong", width: 1197, height: 745, rect: CGSize(width: 598, height: 368), at: 50),
+            [.refuse("the picture could not be taken: the snapshot is 1197x745 px, not 1197x736")])
     }
 
     /// 2612.0002 "Retake that cannot help refuses", a cycle: measured on 1x
@@ -339,9 +339,9 @@ final class CaptureSettleTests: XCTestCase {
         _ = capture.begin()
         XCTAssertEqual(capture.settled(at: 50), [.snapshot(width: 780, at: 50)])
         XCTAssertEqual(
-            capture.snapshot("2x", width: 1560, height: 1099, view: zoomed, at: 50), [.snapshot(width: 390, at: 50)])
+            capture.snapshot("2x", width: 1560, height: 1099, rect: zoomed, at: 50), [.snapshot(width: 390, at: 50)])
         XCTAssertEqual(
-            capture.snapshot("1x", width: 390, height: 274, view: zoomed, at: 60),
-            [.refuse("the picture could not be taken: the snapshot is 390x274 px, not 780x549")])
+            capture.snapshot("1x", width: 390, height: 274, rect: zoomed, at: 60),
+            [.refuse("the picture could not be taken: the snapshot is 390x274 px, not 780x548")])
     }
 }

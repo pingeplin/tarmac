@@ -101,7 +101,7 @@ final class CardCapture {
             guard let image = image?.cgImage(forProposedRect: &rect, context: nil, hints: nil),
                 let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
             else { return run(settle.failed(error?.localizedDescription ?? "no image")) }
-            run(settle.snapshot(png, width: image.width, height: image.height, view: bounds, at: CaptureClock.now))
+            run(settle.snapshot(png, width: image.width, height: image.height, rect: bounds, at: CaptureClock.now))
         }
     }
 
