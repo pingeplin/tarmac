@@ -20,6 +20,8 @@ final class CardCapture {
     private let reply: (Message) -> Void
     private var settle: CaptureSettle<Data>
     private var capture: CaptureRounds.Capture?
+    /// The budget's and the snapshots' timers, cancelled at the end.
+    private var timers: [DispatchWorkItem] = []
     /// The capture ended, whichever way.
     var onEnd: (() -> Void)?
 
@@ -73,6 +75,8 @@ final class CardCapture {
         guard settle.isDone, let onEnd else { return }
         self.onEnd = nil
         if let watch { markdown?.captureWatch.remove(watch) }
+        for timer in timers { timer.cancel() }
+        timers = []
         onEnd()
     }
 
@@ -157,10 +161,12 @@ final class CardCapture {
     }
 
     private func after(_ ms: Double, _ work: @escaping @MainActor (CardCapture) -> Void) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, ms) / 1000) { [weak self] in
+        let timer = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
                 if let self { work(self) }
             }
         }
+        timers.append(timer)
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, ms) / 1000, execute: timer)
     }
 }
