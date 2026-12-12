@@ -1,5 +1,5 @@
 /// The card over the board after a first-visit restore with cold spawns
-/// (backlog §1.2, issue #358; its lines are 2611.0011 D13's, its choices
+/// (issue #358; its lines are 2611.0011 D13's, its choices
 /// 2611.0015 D7–D8): what the restore brought back. With an agent session to
 /// resume it offers three choices; without, any key but ⌘Q or a click closes
 /// it. Its keys are decided by `KeyLadder`. A folder is counted as asked for,

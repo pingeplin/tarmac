@@ -105,14 +105,11 @@ Built and shipped on `main`:
   from the daemon's scrollback ring, no respawn — when the app reconnects to a
   still-running daemon.
 
-Not built yet — see [`docs/backlog.md`](docs/backlog.md) for the full audit:
-the `tarmac focus` verb + idle-switch banner, the session-restore overlay,
-in-terminal doc-path linkification, the status-bar process chip, the doc-rewrite
-"place kept" pill, and edge-split drop. **Editable docs (v4c)** is a captured
-*proposal*, not scheduled work — nothing of it exists in the code. Real
-tmux/bare-attach, auto board-naming, and daemon-restart PTY re-parenting are
+Not built yet: unbuilt work is tracked as GitHub issues. **Editable docs (v4c)**
+is a captured *proposal*, not scheduled work — nothing of it exists in the code.
+Real tmux/bare-attach, auto board-naming, and daemon-restart PTY re-parenting are
 deferred by decision; the shelf, the terminal dock pane, and peek (`⌘P`) were
-deliberately dropped.
+deliberately dropped ([`docs/architecture.md`](docs/architecture.md) §7).
 
 ## Architecture at a glance
 
@@ -234,8 +231,7 @@ closed milestones and a page's path does not tell you whether it is current:
 - **ACTIVE** — describes `main` today; safe to cite as behaviour.
   [`docs/architecture.md`](docs/architecture.md) (engineering overview),
   [`docs/protocol.md`](docs/protocol.md) (wire contract + frozen conformance
-  vectors), [`docs/backlog.md`](docs/backlog.md) (the audited unbuilt list),
-  [`docs/workflow.md`](docs/workflow.md) (issue → PR conventions). Coding style
+  vectors), [`docs/workflow.md`](docs/workflow.md) (issue → PR conventions). Coding style
   and the mandatory TDD workflow are the [`coding-style` skill](.agents/skills/coding-style/SKILL.md).
 - **PROPOSED** — designed, zero lines implemented.
   [`docs/proposed/`](docs/proposed) — currently just the editable-docs (v4c)
@@ -250,8 +246,7 @@ There is no `M4`. Work since M3 is tracked per GitHub issue.
 
 The original v3 design handoff (README + mocks + design-chat transcripts) is
 preserved in git history; the surfaces it described (dock/index rails, grid desk,
-tabs/splits) were intentionally replaced by the v4 whiteboard and are recorded as
-such in [`docs/backlog.md`](docs/backlog.md).
+tabs/splits) were intentionally replaced by the v4 whiteboard.
 
 ## License
 

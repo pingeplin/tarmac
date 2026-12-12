@@ -1,8 +1,8 @@
 # Tarmac — Architecture
 
 > **Doc status: ACTIVE** — normative. Describes Tarmac as it is on `main`; keep
-> it in sync with the code. Anything designed-but-unbuilt belongs in
-> [`backlog.md`](backlog.md) or [`proposed/`](proposed/), never here. See the
+> it in sync with the code. Anything designed-but-unbuilt belongs in a
+> GitHub issue or [`proposed/`](proposed/), never here. See the
 > [docs index](README.md) for how the doc set is classified.
 
 This is the engineering overview of how Tarmac is built. For what Tarmac *is*
@@ -960,7 +960,7 @@ checkout does not, and CI only until its cache entry is evicted (seven days
 unused) or the script changes.
 
 **What would replace the download** — none of it done
-([`backlog.md`](backlog.md) §5): mirroring the same zip, which keeps the hash;
+([*Known shortfalls*](#known-shortfalls)): mirroring the same zip, which keeps the hash;
 building it, since Ghostty publishes `libghostty-vt-source.tar.gz` at the same
 per-commit address and its workflow runs
 `zig build -Demit-lib-vt -Doptimize=ReleaseFast` in its Nix dev shell (Zig
@@ -2306,16 +2306,192 @@ a record in [`designs/`](designs) or `.blueprint/specs/`.
 Three surfaces were **removed** after M3 and no longer exist despite older docs
 describing them: the **shelf** (parked/unplaced doc chips — `⌘W` now just removes
 the doc card), the terminal **dock pane** (#74), and **peek (`⌘P`)**. All three
-were deliberate; see [`backlog.md`](backlog.md) §4. Peek leaves residue: `DocRead`
+were deliberate; see [*Removed on purpose*](#removed-on-purpose). Peek leaves residue: `DocRead`
 is still routed by the daemon but has **no caller in the app**, so the persisted
 per-doc `read` flag is never set.
 
 ### Not built
 
-Audited in [`backlog.md`](backlog.md). **Editable docs (v4c)** remains the
-largest proposed-but-unstarted piece — captured in
-[`proposed/v4c-editable-docs.md`](proposed/v4c-editable-docs.md), still needing a
-design round and the write-honesty model. It is a proposal, not scheduled work.
+**Editable docs (v4c)** remains the largest proposed-but-unstarted piece —
+captured in [`proposed/v4c-editable-docs.md`](proposed/v4c-editable-docs.md),
+still needing a design round and the write-honesty model. It is a proposal, not
+scheduled work. Other unbuilt work is tracked as GitHub issues.
+
+### Deferred by decision
+
+Settled: do not propose these again or file them as missing.
+
+- **Real tmux / bare-terminal attach** (`tmux -CC`, `tarmac attach <strip>`,
+  detached `$ tarmac attach` empty state) — M3 decision 1 ("no tmux"); daemon-native
+  sessions only. Reconsidered only in isolation if real bare-attach is ever wanted.
+  (Code: zero `tmux` references.)
+- **Auto board-naming** (born `board-N`, auto-rename to the cwd repo) — M3 decision
+  3; manual naming (⌘E) ships first. Unresolved cross-repo collision questions.
+- **Daemon-restart PTY re-parenting** (true restart survival) — M3 decision 2;
+  cold layout-only restore ships, reconnect-survival covers the common case.
+- **The full libghostty surface** (GhosttyKit: Ghostty's Metal renderer and its
+  input handling) — terminal cards take libghostty-vt for emulation only and
+  draw with CoreText, because the board has to scale, clip and composite a
+  terminal card like any other view and decide key routing itself
+  ([`designs/2610.0001_native_swift_ui.md`](designs/2610.0001_native_swift_ui.md)).
+- **Localised UI copy** (2026-11-14) — every string on screen (chips, tooltips,
+  panels, toasts, pills, restore cards) is English. Localisation will be a
+  separate plan. Until then, do not ship UI copy in another language, even
+  when the discussion is in that language (the `coding-style` skill §2).
+- **Network hardening of HTML cards** (2026-11-11) — WebRTC, preconnect, DNS
+  and similar exits that a CSP does not govern stay open. A fix was merged and
+  reverted before any release (#307, #310): a browser has the same exits, and
+  Tarmac does not carry code and upkeep for a wall that a browser does not have. An HTML card is not a network boundary
+  (*HTML cards*). If a new feature makes this exposure
+  worse (a card that reads more files), say so once and let the owner decide.
+- **A setting that lifts the hidden-name rule of card data** (2026-11-13) — a
+  data path with a component that starts with `.` below the card's directory
+  is never read (spec 2611.0005). Because a card is not a network boundary, a
+  card that could read a dot-file in the home directory could send it away.
+- **Doc identity by inode or by normalised name** (#314, 2026-11-25) — the
+  daemon decides a doc's identity (its canonical path), and the app compares
+  doc paths as bytes (`DocPath`), never with Swift `String ==`. There is no
+  `(dev, inode)` join and no Unicode normalisation on any volume: only the
+  file system knows its own name rule, an atomic save changes the inode,
+  SMB and FUSE inode numbers can collide, and a join would merge hard links.
+  The accepted cost: a file that is deleted, then made again under its other
+  NFC/NFD form, then opened, shows as two cards. Reconsider only if that case
+  is seen in use.
+- **Semantic-zoom "locards"** — a zoomed-out card shows its real content,
+  scaled; zoom is a pure view transform and never re-flows content
+  (*Pan, zoom, fly*). Terminal cols×rows and the terminal
+  font stay fixed under zoom, and clipping at a far zoom-out is accepted.
+  Do not bring back zoom-driven reflow or per-zoom summaries.
+- **A docked right rail** (the v3 STRIPS / PROCESSES / FILE EVENTS rail) — card-header
+  signals and wayfinding (minimap, zoom control, offscreen pills) took its place.
+  The inbox panel (owner decision 2026-11-14, design 2611.0006 §2, spec 2611.0013)
+  lists reports, bells and exits over the board's right edge while open; it is
+  not a docked rail and never resizes the board.
+
+### Removed on purpose
+
+These shipped once, are described in older docs, and were deliberately deleted.
+An agent finding them referenced in `docs/archive/` is reading history:
+
+- **The shelf** — parked/unplaced doc chips. `⌘W` on a doc card now removes the
+  card outright rather than parking it. Residue: `Tile.shelf` survives on the
+  wire as a **legacy field only** — `LayoutTiles`
+  (`app/Sources/TarmacKit/LayoutTiles.swift`) drops incoming `shelf:true` tiles
+  and never emits the key.
+- **The terminal dock pane** (dock/undock reparenting) — removed in #74.
+- **`TitleBarChip`** — dropped (#52); the window title carries the board name.
+- **Peek (`⌘P`)** — the transient read-without-focus overlay. Doc cards on an
+  infinite board already give you the content without moving focus, so the
+  overlay was a second surface for the same job. Residue: `Msg::DocRead` and its
+  daemon route survive on the wire with **no caller** in the app
+  (`DaemonClient.docRead` is never called), so the daemon's per-doc `read` flag
+  is never set. Either wire `docRead` into the existing open/`ESC` path or
+  retire the flag — but do not re-file peek itself as a missing feature.
+- **The design-sync UI-kit export** (`make kit`, and the `.design-sync/` previews
+  it fed) — it bundled the web frontend's components and went with them.
+- **The `⌥Tab` terminal cycle and its HUD** — removed 2026-10-03: unused, and
+  what it did with a terminal that was off screen depended on whether that
+  card had been shown since launch. `⌥Tab` now reaches the terminal like any
+  other key. Prime still moves by a press on a terminal card.
+
+### Known shortfalls
+
+Known shortfalls of the native app, each with the file a fix would start in.
+Verified against the code on 2026-10-02.
+
+- **OSC 52 clipboard writes are ignored.** `TerminalView.onClipboardWrite` is
+  left unset on purpose — a program may not overwrite the user's clipboard — so
+  there is no opt-in either. `app/Sources/TarmacApp/AppController+Terminals.swift`.
+- **Grapheme clustering (mode 2027) is not enabled by the app.** A program gets
+  it only by setting the mode itself. `app/Sources/TarmacTerm/TerminalEngine.swift`.
+- **Scrollback is fixed at 5000 lines**, the `scrollbackLines` default; there is
+  no setting. `app/Sources/TarmacTerm/TerminalView.swift`.
+- **`tarmac dev key` loses ⌃C, ⌃F and ⌃R once the app has shown a second
+  window.** The system's tiling items in the Window menu then claim those
+  chords from the driver's constructed events; a real keyboard is not
+  affected. Found with the Settings window (spec 2610.0005); the same
+  happens on a build without it once the Window menu is read through
+  Accessibility. `app/Sources/TarmacApp/Dev/DevInput.swift`.
+- **A font role takes a family's regular face**, so one weight of a family
+  cannot be chosen over another. The Interface size scales the chrome's fonts
+  only: its paddings and fixed bar heights stay as they are.
+  `app/Sources/TarmacApp/SettingsWindowController.swift`.
+- **The size field of the Settings window reads `.` as the decimal mark** in
+  every locale, and Escape does not cancel a typed text: it is applied, or
+  dropped, when the field's editing ends.
+  `app/Sources/TarmacKit/FontSizeRule.swift`.
+- **Prompt and Powerline icons need a Nerd Font chosen in Settings.** The app
+  ships no font, and no system font has those glyphs.
+- **The Settings window's font list is read when the window opens**, about
+  190 ms on the main thread, and no test covers that it is read again: a font
+  installed while the window is open shows the next time it opens.
+  `app/Sources/TarmacApp/InstalledFonts.swift`.
+- **Synthesised italic slants more than a real italic would.** Where no italic
+  of the terminal face is installed, the slant also shears fallback characters
+  (CJK, emoji), Braille and geometric shapes, and Latin ink overhangs its cell
+  by up to 2.5 pt. Only box drawing, blocks and the Powerline separators are
+  kept upright. `variant` and `joinsItsNeighbours` in
+  `app/Sources/TarmacTerm/TerminalFonts.swift`.
+- **A focused terminal that gets culled loses the keys.** AppKit hands the
+  keyboard to the window, the board swallows the keys, and typing is dropped
+  until a click. `app/Sources/TarmacApp/AppController+Keys.swift`.
+- **Reconnect loses terminal modes older than the ring.** A surviving terminal's
+  history is replaced — reset, then replay — from the daemon's 256 KiB
+  scrollback ring, so a mode a program set before the ring's first byte is gone.
+  `showOutput` in `app/Sources/TarmacApp/AppController+Terminals.swift`.
+- **A terminal that dies inside the scrollback wait keeps a blank dead card.**
+  The output held for it is dropped when the daemon answers with an empty ring.
+  `app/Sources/TarmacKit/ScrollbackGate.swift`.
+- **A zoom step costs more with every visible card.** Chrome is laid out at
+  zoomed metrics, so each step re-lays out the header of every card on screen.
+  `project` in `app/Sources/TarmacApp/CardView.swift`.
+- **A press on a terminal card's header gives that terminal the keyboard.**
+  Prime and focus move together; a header press cannot make a terminal prime
+  without focusing it. `select` in `app/Sources/TarmacApp/AppController+Focus.swift`.
+- **A markdown doc can tell a server about a local image it names.** With no
+  frame and no script, its own markup — a lazy remote image below a local one,
+  or container queries around it — reveals whether the image exists and how
+  wide it is; never its content.
+  `app/Sources/TarmacApp/Resources/DocTemplate.html`.
+- **The img host resolves a path, then opens it.** A local process that swaps
+  the path in between is served the swapped file under an image type; a hard
+  link named like an image is served too, and so is an image named with a
+  trailing slash. `resolved` and `openRegular` in
+  `app/Sources/TarmacKit/FileBytes.swift`.
+- **The 64 MiB cap is per file.** A doc that names one large image by many
+  addresses has each read and held whole at once — about 0.5 GB for eight, for
+  the seconds WebKit keeps a served answer. Reading them one at a time does not
+  help: the answers are WebKit's by then. `reads` in
+  `app/Sources/TarmacApp/CardSchemeHandler.swift`.
+- **A console entry of many small args is costly.** The host page bounds an
+  entry's characters, not its arg count. `cutArgs` in
+  `app/Sources/TarmacApp/Resources/Web/card-host.js`.
+- **Closing the console while its text holds the keys drops typing until a
+  click.** Same path as the culled terminal above. `toggleConsole` in
+  `app/Sources/TarmacApp/HTMLCardView.swift`.
+- **The link-hover report goes stale when a card moves under a resting
+  pointer**, until the pointer next moves.
+  `app/Sources/TarmacApp/Resources/Web/doc-render.js`.
+- **No in-repo test drives `CardSchemeHandler` or compiles `DocFrameRule` with
+  WebKit**; the address-reuse rule and the content rule were checked only with
+  an off-screen harness.
+- **Nothing checks `NOTICE` against what the bundle ships.** Its lists — what
+  Ghostty builds into libghostty-vt, the Rust crates linked into the two
+  binaries (`cargo tree -e normal,no-proc-macro`) — were written by hand on
+  2026-10-02, so a new dependency or a Ghostty bump needs them updated by
+  hand. Two things it does not cover: the
+  copy of `tarmac` at the root of the `.dmg` has its notices only inside
+  `Tarmac.app`, and an x86_64 build would link simdutf's CPU detection, which
+  carries a BSD notice of its own. `NOTICE`, `THIRD-PARTY-LICENSES`.
+- **libghostty-vt is a download that only Ghostty keeps.** The build fetches one
+  pinned commit's prebuilt archive, its retention is undocumented, and the build
+  checks its hash but not Ghostty's signature, which the repo keeps for a check
+  by hand. Kept as is by decision on 2026-10-02; the ways out — mirror the zip,
+  build it from source, or pin a tag once a Ghostty release publishes the
+  library — are in
+  [*The libghostty-vt dependency*](#the-libghostty-vt-dependency).
+  `scripts/fetch-ghostty-vt.sh`.
+
 
 ## 8 · Further reading
 
@@ -2326,8 +2502,6 @@ works" and "this is how someone once planned it".
 - [`README.md`](README.md) — the docs index + classification rules. **ACTIVE**
 - [`protocol.md`](protocol.md) — authoritative wire contract + conformance
   vectors. **ACTIVE**
-- [`backlog.md`](backlog.md) — designed-but-unbuilt features and by-decision
-  deferrals, re-verified against the native app. **ACTIVE (describes unbuilt work)**
 - [`proposed/v4c-editable-docs.md`](proposed/v4c-editable-docs.md) — the editable-docs
   proposal. **PROPOSED — none of it is implemented.**
 - [`archive/m3/plan.md`](archive/m3/plan.md),
@@ -2337,4 +2511,4 @@ works" and "this is how someone once planned it".
 
 The original v3/v4 design handoff (README + mocks + chat transcripts) is
 preserved in git history; its still-relevant details were absorbed into the
-cribs and `backlog.md`.
+cribs and this document.

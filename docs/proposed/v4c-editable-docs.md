@@ -6,8 +6,7 @@
 > as a description of Tarmac's behaviour, and do not treat its class names or
 > copy as things you can find in the repo — they come from mocks that were never
 > built. For what actually ships, see
-> [`../architecture.md`](../architecture.md); for the audited unbuilt list, see
-> [`../backlog.md`](../backlog.md).
+> [`../architecture.md`](../architecture.md).
 
 Exact values + mock structure for the **v4c editable-docs** proposal (doc cards
 become editors; focus is borrowed; write conflicts are reported, never
@@ -23,8 +22,8 @@ Provenance: transcribed from the original v4c design handoff —
 the design rationale in `chats/chat2.md` — before that bundle was removed from
 the working tree (originals remain in git history). The mocks were authored in
 zh-TW; UI copy is transcribed verbatim with an English gloss. The shipped app's
-strings are English (cf. the M2 exit toast / idle banner in
-[`backlog.md`](../backlog.md)).
+strings are English ([`architecture.md`](../architecture.md) §7
+*Deferred by decision*).
 
 > ⚠️ The v4c mocks are **2 screens + a rules board** and `chat2.md` ends with
 > open questions the mocks don't answer (see §5). The migration plan calls for a

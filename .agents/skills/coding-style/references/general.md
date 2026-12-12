@@ -9,7 +9,7 @@ Part of the `coding-style` skill (`../SKILL.md`).
 - **UI copy is English.** Every string on screen (chips, tooltips, panels,
   toasts, pills, restore cards) is English, also in a spec written in another
   language; a mockup for discussion may use any language. Localisation is a
-  later, separate plan (`docs/backlog.md` §2).
+  later, separate plan (`docs/architecture.md` §7 *Deferred by decision*).
 - **Layout belongs to the formatters.** `make fmt` formats every tracked Rust
   file with rustfmt (`core/rustfmt.toml`) and every tracked Swift file with
   swift-format (`.swift-format`); the edit hook does it as an agent writes a
