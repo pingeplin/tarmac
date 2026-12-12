@@ -9,8 +9,9 @@ import WebKit
 /// lets go of its card's web view.
 @MainActor
 final class CardCapture {
-    /// One stat at a time: a file can be on a slow volume.
-    private static let stats = DispatchQueue(label: "tarmac.capture-stat", qos: .userInitiated)
+    /// Off the main thread: a file can be on a slow volume.
+    private static let stats = DispatchQueue(
+        label: "tarmac.capture-stat", qos: .userInitiated, attributes: .concurrent)
 
     private let reqID: UInt64
     private let boardID: String
@@ -88,9 +89,11 @@ final class CardCapture {
         case .bringUp(let mtimeMs):
             bringUp(mtimeMs)
         case .readData:
-            if let html { run(settle.dataAsked(html.askCaptureRead(), at: CaptureClock.now)) }
+            guard let ask = html?.askCaptureRead() else { return }
+            run(settle.dataAsked(ask, at: CaptureClock.now))
         case .readDoc:
-            if let markdown { run(settle.docAsked(markdown.captureRead(), at: CaptureClock.now)) }
+            guard let read = markdown?.captureRead() else { return }
+            run(settle.docAsked(read, at: CaptureClock.now))
         case .startRounds:
             if let capture { html?.captureLoop.startWindow(capture) }
         case .ask(let within):

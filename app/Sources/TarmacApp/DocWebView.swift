@@ -176,11 +176,11 @@ final class DocWebView: NSView, DocCardBody, FontFollowing, ThemeFollowing, DocS
         let read = reads.read(capture: capture)
         let path = self.path
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let contents = FileBytes.read(path: path)
+            let outcome = MarkdownReads.Outcome(FileBytes.read(path: path), path: path)
+            let split = DocFrontMatter.split(outcome.text)
             DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                guard case .render(let text) = reads.ended(read, contents, path: path) else { return }
-                doc = DocFrontMatter.split(text)
+                guard let self, case .render = reads.ended(read, outcome) else { return }
+                doc = split
                 render()
             }
         }

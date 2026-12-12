@@ -55,8 +55,9 @@ final class HTMLCardView: NSView, DocCardBody, ThemeFollowing, FontFollowing, WK
 
     private static let dataReads = DispatchQueue(
         label: "tarmac.card-data", qos: .userInitiated, attributes: .concurrent)
-    /// A load's stat ends before the load starts.
-    private static let stats = DispatchQueue(label: "tarmac.card-stat", qos: .userInitiated)
+    /// The session has one stat of a card out at a time.
+    private static let stats = DispatchQueue(
+        label: "tarmac.card-stat", qos: .userInitiated, attributes: .concurrent)
 
     // Read once: every HTML card loads the same host page and script.
     private static let scripts = [BundledResource.web("card-host.js").text]
