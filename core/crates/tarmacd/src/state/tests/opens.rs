@@ -8,6 +8,14 @@ fn docs_opened(app: &mut mpsc::Receiver<Msg>) -> Vec<PathBuf> {
     pushed(app).into_iter().filter_map(opened).collect()
 }
 
+/// Pauses time, and opens `doc`. The look that the open wakes comes
+/// `BURST` later on paused time: not before the test holds a call.
+async fn opened_paused(daemon: &Arc<Daemon>, doc: &Path, release: std::sync::mpsc::Sender<()>) -> Paused {
+    let paused = Paused::start(release);
+    assert_eq!(paused.at_once(open_step(daemon, doc)).await, Ok(()));
+    paused
+}
+
 /// The step of one look at `doc`, and its reading.
 fn look_step(
     daemon: &Arc<Daemon>,
@@ -128,10 +136,9 @@ async fn a_look_does_not_read_a_path_whose_open_is_out() {
     let doc = write_doc(tmp.join("gone/a.md"));
     let (fs, release) = stuck_fs();
     let daemon = gated(&tmp, fs.clone()).await;
-    assert_eq!(try_open(&daemon, &doc).await, Ok(()));
+    let paused = opened_paused(&daemon, &doc, release).await;
     fs.hold(Call::Resolve, &tmp.join("gone"));
     fs.hold(Call::Stamp, &tmp.join("gone"));
-    let paused = Paused::start(release);
 
     let open = paused.ends_at(LIMIT, || fs.held(Call::Resolve) == 1, open_step(&daemon, &doc)).await;
     assert_eq!(open, did_not_answer(&daemon, &doc));
@@ -148,10 +155,9 @@ async fn an_open_does_not_resolve_a_path_whose_look_is_out() {
     let doc = write_doc(tmp.join("gone/a.md"));
     let (fs, release) = stuck_fs();
     let daemon = gated(&tmp, fs.clone()).await;
-    assert_eq!(try_open(&daemon, &doc).await, Ok(()));
+    let paused = opened_paused(&daemon, &doc, release).await;
     fs.hold(Call::Resolve, &tmp.join("gone"));
     fs.hold(Call::Stamp, &tmp.join("gone"));
-    let paused = Paused::start(release);
     // The look leaves its read at the tick after its batch's timer (reader.rs's look test).
     let look = paused.ends_at(LIMIT + MS, || fs.held(Call::Stamp) == 1, look_step(&daemon, &doc)).await;
     assert_eq!(look, HashMap::new());
@@ -290,10 +296,9 @@ async fn an_open_during_a_look_at_its_path_makes_no_call_of_its_own() {
     let doc = write_doc(tmp.join("gone/a.md"));
     let (fs, release) = stuck_fs();
     let daemon = gated(&tmp, fs.clone()).await;
-    assert_eq!(try_open(&daemon, &doc).await, Ok(()));
+    let paused = opened_paused(&daemon, &doc, release).await;
     fs.hold(Call::Resolve, &tmp.join("gone"));
     fs.hold(Call::Stamp, &tmp.join("gone"));
-    let paused = Paused::start(release);
 
     let look = tokio::spawn(look_step(&daemon, &doc));
     paused.until("the held read", || fs.held(Call::Stamp) == 1).await;
