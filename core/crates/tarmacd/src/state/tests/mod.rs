@@ -183,9 +183,14 @@ async fn repo_of(daemon: &Daemon, doc: &Path) -> (Option<String>, Option<String>
     (entry.repo, entry.repo_root, entry.repo_color)
 }
 
-fn spawn_open(daemon: &Arc<Daemon>, doc: &Path) -> tokio::task::JoinHandle<Result<(), String>> {
+/// The step of a cli open of `doc`.
+fn open_step(daemon: &Arc<Daemon>, doc: &Path) -> impl Future<Output = Result<(), String>> + Send + 'static + use<> {
     let (daemon, doc) = (daemon.clone(), doc.to_str().unwrap().to_owned());
-    tokio::spawn(async move { crate::docs::handle_open(&daemon, &doc, "cli", None, None).await })
+    async move { crate::docs::handle_open(&daemon, &doc, "cli", None, None).await }
+}
+
+fn spawn_open(daemon: &Arc<Daemon>, doc: &Path) -> tokio::task::JoinHandle<Result<(), String>> {
+    tokio::spawn(open_step(daemon, doc))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

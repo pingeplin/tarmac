@@ -255,7 +255,8 @@ const YIELDS_PER_MS: usize = 16;
 
 pub(crate) const MS: Duration = Duration::from_millis(1);
 
-/// Owns the release of a `stuck_fs`. A held call made on the one thread of
+/// Owns the releases of the held calls: the sender of a `stuck_fs` or of a
+/// held source, or a tuple of them. A held call made on the one thread of
 /// a `current_thread` runtime blocks the test's own task, which then never
 /// fails: when no step has started for `WATCHDOG_LIMIT` of real time, the
 /// watchdog releases the held calls, and the test fails on its next check.
@@ -266,7 +267,7 @@ struct Watchdog {
 }
 
 impl Watchdog {
-    fn arm(release: std::sync::mpsc::Sender<()>) -> Self {
+    fn arm(release: impl Send + 'static) -> Self {
         let (kick, kicks) = std::sync::mpsc::channel::<()>();
         let fired = Arc::new(AtomicBool::new(false));
         let flag = fired.clone();
@@ -301,9 +302,9 @@ impl Watchdog {
 pub(crate) struct Paused(Watchdog);
 
 impl Paused {
-    /// Pauses time, and hands `release`, the sender of a `stuck_fs`, to a
+    /// Pauses time, and hands `release`, what releases the held calls, to a
     /// watchdog.
-    pub(crate) fn start(release: std::sync::mpsc::Sender<()>) -> Self {
+    pub(crate) fn start(release: impl Send + 'static) -> Self {
         tokio::time::pause();
         Paused(Watchdog::arm(release))
     }
@@ -361,6 +362,16 @@ impl Paused {
         self.stays(&format!("not done before {limit:?}"), || !task.is_finished()).await;
         self.pass(2 * MS).await;
         self.until("the end", || task.is_finished()).await;
+    }
+
+    /// Runs `op` to its end while paused time stays where it is: a wait on a
+    /// deadline never ends, and fails as one.
+    pub(crate) async fn at_once<T: Send + 'static>(&self, op: impl Future<Output = T> + Send + 'static) -> T {
+        let started = tokio::time::Instant::now();
+        let task = tokio::spawn(op);
+        self.until("the end at once", || task.is_finished()).await;
+        assert_eq!(started.elapsed(), Duration::ZERO);
+        task.await.unwrap()
     }
 
     /// Runs `op`, and `ends_after` its `limit` from when `in_flight` holds.
