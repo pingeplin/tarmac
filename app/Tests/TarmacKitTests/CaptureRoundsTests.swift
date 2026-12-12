@@ -245,4 +245,15 @@ final class CaptureRoundsTests: XCTestCase {
         _ = ticks(&rounds, 1011...1300) { _ in CaptureReport() }
         XCTAssertEqual(rounds.takeEnded(), [capture: .ended(limit: false, animation: false)], "given again")
     }
+
+    /// A capture that goes back to the settle inside its window starts a new
+    /// one: the new load does not take the old deadline or animation.
+    func testASettleInsideTheWindowStartsANewOne() {
+        var rounds = CaptureRounds()
+        let capture = rounds.open(at: 0)
+        rounds.startWindow(capture, at: 0)
+        _ = ticks(&rounds, 0...400) { _ in CaptureReport(frame: true) }
+        rounds.startWindow(capture, at: 500)
+        XCTAssertEqual(rounds.step4(capture), .running(end: 1500, animation: false))
+    }
 }
