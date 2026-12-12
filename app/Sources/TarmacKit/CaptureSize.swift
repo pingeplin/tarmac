@@ -53,23 +53,27 @@ public struct CaptureSize: Equatable, Sendable {
     }
 
     public enum Reply: Equatable, Sendable {
-        /// The app-leg `capture_ok` payload, which fits in one frame.
-        case send(Data)
+        /// The app-leg `capture_ok`, which fits in one frame.
+        case send(Message)
         case refuse(String)
     }
 
     /// The app-leg reply, refused when its payload is over the frame limit:
     /// it carries `req_id` as well as `board_id`, so it is the larger leg.
+    /// The size is counted with no PNG in it, the PNG's own bytes and the
+    /// head a `bin 32` gives them over an empty `bin 8`: exact for a PNG
+    /// near the limit, 3 bytes over for one of under 64 KiB.
     public static func reply(
         reqID: UInt64, boardID: String, png: Data, width: Int, height: Int, animating: Bool
     ) -> Reply {
-        let payload = Message.captureOK(
-            reqID: reqID, boardID: boardID, png: png, width: width, height: height, scale: pixelsPerPoint,
-            animating: animating
-        ).encodedPayload()
-        guard payload.count <= Framing.maxFrameLength else {
+        func message(_ png: Data) -> Message {
+            .captureOK(
+                reqID: reqID, boardID: boardID, png: png, width: width, height: height, scale: pixelsPerPoint,
+                animating: animating)
+        }
+        guard message(Data()).encodedPayload().count + 3 + png.count <= Framing.maxFrameLength else {
             return .refuse("the picture is too large (\(width)x\(height) px)")
         }
-        return .send(payload)
+        return .send(message(png))
     }
 }

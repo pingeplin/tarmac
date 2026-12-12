@@ -165,17 +165,17 @@ final class CaptureSizeTests: XCTestCase {
     }
 
     /// 2612.0002 "App refuses an oversized picture".
-    func testAppRefusesAnOversizedPicture() throws {
+    func testAppRefusesAnOversizedPicture() {
         let probe = 100_000
         guard case .send(let probed) = reply(png: Data(count: probe)) else { return XCTFail("a small picture") }
-        let fits = Framing.maxFrameLength - (probed.count - probe)
+        let fits = Framing.maxFrameLength - (probed.encodedPayload().count - probe)
 
-        guard case .send(let payload) = reply(png: Data(count: fits)) else {
+        guard case .send(let message) = reply(png: Data(count: fits)) else {
             return XCTFail("a reply of exactly the limit is refused")
         }
-        XCTAssertEqual(payload.count, Framing.maxFrameLength)
+        XCTAssertEqual(message.encodedPayload().count, Framing.maxFrameLength)
         XCTAssertEqual(
-            try Message.decode(payload: payload),
+            message,
             .captureOK(
                 reqID: 7, boardID: "board-12", png: Data(count: fits), width: 1196, height: 736, scale: 2,
                 animating: true))

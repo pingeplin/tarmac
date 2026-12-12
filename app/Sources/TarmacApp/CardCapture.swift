@@ -158,11 +158,8 @@ final class CardCapture {
         switch CaptureSize.reply(
             reqID: reqID, boardID: boardID, png: png, width: width, height: height, animating: animating)
         {
-        case .send:
-            reply(
-                .captureOK(
-                    reqID: reqID, boardID: boardID, png: png, width: width, height: height,
-                    scale: CaptureSize.pixelsPerPoint, animating: animating))
+        case .send(let message):
+            reply(message)
             run(settle.encoded())
         case .refuse(let message):
             run(settle.refuse(message))
