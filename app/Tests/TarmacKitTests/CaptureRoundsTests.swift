@@ -68,6 +68,19 @@ final class CaptureRoundsTests: XCTestCase {
         XCTAssertEqual(ticks(&rounds, 1201...1240), [1216, 1232], "the ticks go on")
     }
 
+    /// 2612.0002 "Step four ends at one second", for the report of a tick
+    /// before the end that comes back after it.
+    func testStepFourEndsAtOneSecondForALateReport() {
+        var rounds = CaptureRounds()
+        let capture = rounds.open(at: 0)
+        rounds.startWindow(capture, at: 0)
+
+        XCTAssertEqual(rounds.tick(at: 992), .tick(within: 8))
+        rounds.reported(CaptureReport(frame: true), at: 1001)
+
+        XCTAssertEqual(rounds.step4(capture), .ended(limit: true, animation: false))
+    }
+
     /// 2612.0002 "Step four ends at one second", for a page that never
     /// reports (one served without the shim).
     func testStepFourEndsAtOneSecondWithNoReport() {
