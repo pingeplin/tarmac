@@ -40,6 +40,8 @@ public struct CaptureRounds: Equatable, Sendable {
     private var next: Double = 0
     private var captures: [Capture: Step4] = [:]
     private var lastCapture = 0
+    /// The captures whose ask is not answered yet, oldest first.
+    private var asks: [Capture] = []
 
     public init() {}
 
@@ -56,10 +58,26 @@ public struct CaptureRounds: Equatable, Sendable {
         return lastCapture
     }
 
+    /// A capture asked the document to report (`CardHostMessage.ask`).
+    public mutating func asked(_ capture: Capture) {
+        asks.append(capture)
+    }
+
+    /// The capture whose ask a report answers: the document answers in the
+    /// order the asks were posted. A capture that closed meanwhile is nil.
+    public mutating func answered() -> Capture? {
+        guard !asks.isEmpty else { return nil }
+        let capture = asks.removeFirst()
+        return captures[capture] == nil ? nil : capture
+    }
+
     /// A capture closed: the last one stops the loop.
     public mutating func close(_ capture: Capture) {
         captures[capture] = nil
-        if captures.isEmpty { start = nil }
+        if captures.isEmpty {
+            start = nil
+            asks = []
+        }
     }
 
     public func step4(_ capture: Capture) -> Step4? { captures[capture] }

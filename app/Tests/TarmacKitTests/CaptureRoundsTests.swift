@@ -164,4 +164,23 @@ final class CaptureRoundsTests: XCTestCase {
         rounds.close(second)
         XCTAssertEqual(ticks(&rounds, 41...100), [])
     }
+
+    /// 2612.0002: the document answers its asks in the order they were
+    /// posted, so each answer is the oldest ask's; the answer to a capture
+    /// that closed meanwhile is no one's.
+    func testEachAnswerGoesToTheOldestAsk() {
+        var rounds = CaptureRounds()
+        let first = rounds.open(at: 0)
+        let second = rounds.open(at: 0)
+        let third = rounds.open(at: 0)
+        rounds.asked(second)
+        rounds.asked(first)
+        rounds.asked(third)
+        rounds.close(first)
+
+        XCTAssertEqual(rounds.answered(), second)
+        XCTAssertNil(rounds.answered(), "the closed capture's answer")
+        XCTAssertEqual(rounds.answered(), third)
+        XCTAssertNil(rounds.answered(), "an answer no capture asked for")
+    }
 }
