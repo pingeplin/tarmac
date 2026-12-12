@@ -57,16 +57,20 @@ impl Daemon {
     }
 }
 
-/// The cli's frame for `answer`. A picture whose frame is over `limit` would
-/// end the cli's read, so it is refused.
-pub(crate) fn capture_reply(answer: Answer<Msg>, limit: usize) -> Msg {
-    let picture = match answer {
-        Ok(picture) => picture,
-        Err(msg) => return Msg::Err { msg },
+/// The cli's frame for `answer`, encoded. A picture whose frame is over
+/// `limit` would end the cli's read, so it is refused.
+pub(crate) fn capture_reply(answer: Answer<Msg>, limit: usize) -> std::io::Result<Vec<u8>> {
+    let reply = match answer {
+        Ok(picture) => match tarmac_protocol::encode_within(&picture, limit) {
+            Some(payload) => return Ok(payload),
+            None => too_large(picture),
+        },
+        Err(msg) => Msg::Err { msg },
     };
-    if tarmac_protocol::encode_within(&picture, limit).is_some() {
-        return picture;
-    }
+    tarmac_protocol::encode(&reply).map_err(std::io::Error::other)
+}
+
+fn too_large(picture: Msg) -> Msg {
     let Msg::CaptureOk { width, height, .. } = picture else { return picture };
     Msg::Err { msg: format!("the picture is too large ({width}x{height} px)") }
 }

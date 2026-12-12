@@ -88,19 +88,24 @@ fn picture_of_payload(len: usize) -> Msg {
     msg
 }
 
+/// `capture_reply`'s payload, decoded.
+fn reply(answer: Result<Msg, String>, limit: usize) -> Msg {
+    tarmac_protocol::decode(&capture_reply(answer, limit).unwrap()).unwrap()
+}
+
 // "Daemon refuses an oversized reply"
 #[test]
 fn a_picture_over_the_frame_limit_is_refused_and_one_at_the_limit_is_sent() {
     let limit = MAX_FRAME_LEN as usize;
 
     let at = picture_of_payload(limit);
-    assert!(capture_reply(Ok(at.clone()), limit) == at, "the picture at the limit is sent");
+    assert!(reply(Ok(at.clone()), limit) == at, "the picture at the limit is sent");
 
     let over = picture_of_payload(limit + 1);
-    assert_eq!(capture_reply(Ok(over), limit), Msg::Err { msg: "the picture is too large (1196x736 px)".into() });
+    assert_eq!(reply(Ok(over), limit), Msg::Err { msg: "the picture is too large (1196x736 px)".into() });
 }
 
 #[test]
 fn a_refusal_is_the_clis_err() {
-    assert_eq!(capture_reply(Err("m".into()), 64), Msg::Err { msg: "m".into() });
+    assert_eq!(reply(Err("m".into()), 64), Msg::Err { msg: "m".into() });
 }

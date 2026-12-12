@@ -108,7 +108,7 @@ async fn cli_session(daemon: Arc<Daemon>, mut stream: UnixStream, peer_pid: Opti
             }
             Ok(Msg::Capture { path, .. }) => {
                 let answer = daemon.capture(&mut resolved, &path, CAPTURE_DAEMON_WAIT).await;
-                write_msg(&mut stream, &capture_reply(answer, MAX_FRAME_LEN as usize)).await?;
+                frame::write_async(&mut stream, &capture_reply(answer, MAX_FRAME_LEN as usize)?).await?;
             }
             Ok(Msg::Unknown) => debug!("ignoring unknown message type from cli"),
             Ok(other) => debug!("ignoring unexpected cli message: {other:?}"),
