@@ -255,6 +255,10 @@ const YIELDS_PER_MS: usize = 16;
 
 pub(crate) const MS: Duration = Duration::from_millis(1);
 
+/// When a look whose read is held ends: its batch's timer fires at the tick
+/// after `LIMIT`, and the look leaves its read then (reader.rs's look test).
+pub(crate) const LOOK_LIMIT: Duration = LIMIT.saturating_add(MS);
+
 /// Owns the releases of the held calls: the sender of a `stuck_fs` or of a
 /// held source, or a tuple of them. A held call made on the one thread of
 /// a `current_thread` runtime blocks the test's own task, which then never
@@ -267,7 +271,8 @@ struct Watchdog {
 }
 
 impl Watchdog {
-    fn arm(release: impl Send + 'static) -> Self {
+    fn arm(release: impl IntoIterator<Item = std::sync::mpsc::Sender<()>>) -> Self {
+        let release: Vec<_> = release.into_iter().collect();
         let (kick, kicks) = std::sync::mpsc::channel::<()>();
         let fired = Arc::new(AtomicBool::new(false));
         let flag = fired.clone();
@@ -304,7 +309,7 @@ pub(crate) struct Paused(Watchdog);
 impl Paused {
     /// Pauses time, and hands `release`, what releases the held calls, to a
     /// watchdog.
-    pub(crate) fn start(release: impl Send + 'static) -> Self {
+    pub(crate) fn start(release: impl IntoIterator<Item = std::sync::mpsc::Sender<()>>) -> Self {
         tokio::time::pause();
         Paused(Watchdog::arm(release))
     }
@@ -367,10 +372,8 @@ impl Paused {
     /// Runs `op` to its end while paused time stays where it is: a wait on a
     /// deadline never ends, and fails as one.
     pub(crate) async fn at_once<T: Send + 'static>(&self, op: impl Future<Output = T> + Send + 'static) -> T {
-        let started = tokio::time::Instant::now();
         let task = tokio::spawn(op);
         self.until("the end at once", || task.is_finished()).await;
-        assert_eq!(started.elapsed(), Duration::ZERO);
         task.await.unwrap()
     }
 

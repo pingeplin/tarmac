@@ -65,15 +65,14 @@ async fn a_doc_whose_read_is_out_is_read_again_only_when_it_returned() {
     let (tmp, daemon, mut app, stuck, release) = stuck_daemon("stuck-again").await;
     let doc = write_doc(tmp.join("d/b.md"));
     // The looks that the opens wake come on paused time: not before the hold.
-    let paused = Paused::start(release);
+    let paused = Paused::start([release]);
     let opening = {
         let (daemon, doc) = (daemon.clone(), doc.clone());
         async move { open_doc(&daemon, None, &doc).await }
     };
     paused.at_once(opening).await;
     stuck.hold(Call::Stamp, &tmp.join("gone"));
-    // The look leaves its read at the tick after its batch's timer (reader.rs's look test).
-    paused.ends_at(LIMIT + MS, || stuck.held(Call::Stamp) == 1, report_step(&daemon)).await;
+    paused.ends_at(LOOK_LIMIT, || stuck.held(Call::Stamp) == 1, report_step(&daemon)).await;
 
     let changed = change(&doc);
     paused.at_once(report_step(&daemon)).await;

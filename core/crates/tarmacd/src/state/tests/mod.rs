@@ -315,7 +315,7 @@ impl Rig {
     fn pause(&mut self) {
         match self.paused {
             Some(_) => tokio::time::pause(),
-            None => self.paused = Some(Paused::start(self.release.take().expect("held calls not released"))),
+            None => self.paused = Some(Paused::start([self.release.take().expect("held calls not released")])),
         }
     }
 

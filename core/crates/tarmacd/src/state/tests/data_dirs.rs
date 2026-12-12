@@ -467,7 +467,7 @@ async fn a_data_directory_whose_resolve_does_not_answer_is_watched_when_it_retur
     let sub = card.dir.join("sub");
     let stats = write_doc(sub.join("stats.json"));
     card.fs.hold(Call::ResolveDir, &sub);
-    let paused = Paused::start(std::mem::replace(&mut card.release, std::sync::mpsc::channel().0));
+    let paused = Paused::start([std::mem::replace(&mut card.release, std::sync::mpsc::channel().0)]);
 
     let (daemon, dash, data) = (card.daemon.clone(), card.dash.clone(), stats.clone());
     let naming = async move { name(&daemon, &dash, Some(&data)).await };

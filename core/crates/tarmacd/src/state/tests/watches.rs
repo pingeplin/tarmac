@@ -31,7 +31,7 @@ async fn a_new_dir_whose_repo_does_not_answer_fails_the_open() {
     fs.hold(Call::RepoOf, &gone);
     let (source, calls, _unheld) = held_source(&[]);
     let daemon = held(&tmp, source, fs.clone()).await;
-    let paused = Paused::start(release);
+    let paused = Paused::start([release]);
 
     let answer = paused.ends_at(LIMIT, || fs.held(Call::RepoOf) == 1, open_step(&daemon, &doc)).await;
     assert_eq!(answer, cannot_watch(&gone));
@@ -56,7 +56,7 @@ async fn a_close_whose_unwatch_does_not_return_answers_at_once() {
     let daemon = held(&tmp, source, fs).await;
     assert_eq!(try_open(&daemon, &stuck).await, Ok(()));
     assert_eq!(try_open(&daemon, &open).await, Ok(()));
-    let paused = Paused::start((unheld, release));
+    let paused = Paused::start([unheld, release]);
 
     assert!(paused.at_once(close_step(&daemon, &stuck)).await);
     paused.until("the held unwatch", || calls.of(Change::Unwatch, &gone) == 1).await;
@@ -77,7 +77,7 @@ async fn a_watch_that_does_not_return_fails_only_the_opens_that_need_it() {
     let daemon = held(&tmp, source, fs).await;
     assert_eq!(try_open(&daemon, &kept).await, Ok(()));
     assert_eq!(try_open(&daemon, &other).await, Ok(()));
-    let paused = Paused::start((unheld, release));
+    let paused = Paused::start([unheld, release]);
 
     let started = tokio::time::Instant::now();
     let opening = spawn_open(&daemon, &doc);
@@ -142,7 +142,7 @@ async fn a_new_doc_in_a_dir_that_is_out_fails_at_once() {
     fs.hold(Call::Resolve, &stuck);
     let (source, calls, _unheld) = held_source(&[]);
     let daemon = held(&tmp, source, fs.clone()).await;
-    let paused = Paused::start(release);
+    let paused = Paused::start([release]);
     let first = paused.ends_at(LIMIT, || fs.held(Call::Resolve) == 1, open_step(&daemon, &stuck)).await;
     assert_eq!(first, did_not_answer(&daemon, &stuck));
 
@@ -255,7 +255,7 @@ async fn a_restart_does_not_wait_for_its_watches() {
     std::fs::write(tmp.join("state.json"), state_with_docs(&[&doc])).unwrap();
     let (fs, unheld) = stuck_fs();
     let (source, calls, release) = held_source(&[(Change::Watch, &d)]);
-    let paused = Paused::start((unheld, release));
+    let paused = Paused::start([unheld, release]);
 
     let building = {
         let tmp = tmp.clone();

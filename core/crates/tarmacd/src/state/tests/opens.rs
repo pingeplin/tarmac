@@ -11,7 +11,7 @@ fn docs_opened(app: &mut mpsc::Receiver<Msg>) -> Vec<PathBuf> {
 /// Pauses time, and opens `doc`. The look that the open wakes comes
 /// `BURST` later on paused time: not before the test holds a call.
 async fn opened_paused(daemon: &Arc<Daemon>, doc: &Path, release: std::sync::mpsc::Sender<()>) -> Paused {
-    let paused = Paused::start(release);
+    let paused = Paused::start([release]);
     assert_eq!(paused.at_once(open_step(daemon, doc)).await, Ok(()));
     paused
 }
@@ -33,7 +33,7 @@ async fn an_open_whose_path_does_not_answer_fails_in_its_limit() {
     let (fs, release) = stuck_fs();
     fs.hold(Call::Resolve, &tmp.join("gone"));
     let daemon = gated(&tmp, fs.clone()).await;
-    let paused = Paused::start(release);
+    let paused = Paused::start([release]);
 
     let answer = paused.ends_at(LIMIT, || fs.held(Call::Resolve) == 1, open_step(&daemon, &doc)).await;
     assert_eq!(answer, did_not_answer(&daemon, &doc));
@@ -50,7 +50,7 @@ async fn a_second_open_of_a_path_that_is_out_fails_at_once_with_no_call() {
     let (fs, release) = stuck_fs();
     fs.hold(Call::Resolve, &tmp.join("gone"));
     let daemon = gated(&tmp, fs.clone()).await;
-    let paused = Paused::start(release);
+    let paused = Paused::start([release]);
     let first = paused.ends_at(LIMIT, || fs.held(Call::Resolve) == 1, open_step(&daemon, &doc)).await;
     assert_eq!(first, did_not_answer(&daemon, &doc));
 
@@ -158,8 +158,7 @@ async fn an_open_does_not_resolve_a_path_whose_look_is_out() {
     let paused = opened_paused(&daemon, &doc, release).await;
     fs.hold(Call::Resolve, &tmp.join("gone"));
     fs.hold(Call::Stamp, &tmp.join("gone"));
-    // The look leaves its read at the tick after its batch's timer (reader.rs's look test).
-    let look = paused.ends_at(LIMIT + MS, || fs.held(Call::Stamp) == 1, look_step(&daemon, &doc)).await;
+    let look = paused.ends_at(LOOK_LIMIT, || fs.held(Call::Stamp) == 1, look_step(&daemon, &doc)).await;
     assert_eq!(look, HashMap::new());
     let resolves = fs.calls(Call::Resolve);
 
@@ -187,7 +186,7 @@ async fn a_new_doc_whose_repo_does_not_answer_opens_with_no_repo() {
     let (tmp, _, daemon, fs, release) = in_a_repo("walk-stuck").await;
     let doc = write_doc(tmp.join("d/b.md"));
     fs.hold(Call::RepoOf, &doc);
-    let paused = Paused::start(release);
+    let paused = Paused::start([release]);
 
     let answer = paused.ends_at(LIMIT, || fs.held(Call::RepoOf) == 1, open_step(&daemon, &doc)).await;
     assert_eq!(answer, Ok(()));
@@ -279,7 +278,7 @@ async fn two_opens_of_a_path_that_does_not_answer_make_one_call() {
     let (fs, release) = stuck_fs();
     fs.hold(Call::Resolve, &tmp.join("gone"));
     let daemon = gated(&tmp, fs.clone()).await;
-    let paused = Paused::start(release);
+    let paused = Paused::start([release]);
 
     let (first, second) = (open_step(&daemon, &doc), open_step(&daemon, &doc));
     let both = async move { tokio::join!(first, second) };
@@ -308,8 +307,7 @@ async fn an_open_during_a_look_at_its_path_makes_no_call_of_its_own() {
     paused.ends_after(LIMIT, &open).await;
     assert_eq!(started.elapsed(), LIMIT + MS);
     assert_eq!(open.await.unwrap(), did_not_answer(&daemon, &doc));
-    // The look leaves its read at the tick after its batch's timer (reader.rs's look test).
-    paused.pass(MS).await;
+    paused.pass(LOOK_LIMIT - LIMIT).await;
     paused.until("the end of the look", || look.is_finished()).await;
     assert_eq!(look.await.unwrap(), HashMap::new());
     assert_eq!(fs.held(Call::Resolve) + fs.held(Call::Stamp), 1);

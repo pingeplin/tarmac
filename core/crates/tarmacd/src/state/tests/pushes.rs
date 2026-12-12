@@ -269,7 +269,7 @@ async fn a_path_with_no_file_gets_the_resolve_text() {
 async fn a_push_whose_resolve_does_not_answer_fails_in_its_limit() {
     let mut linked = Linked::open("push-stuck").await;
     linked.fs.hold(Call::Resolve, &linked.tmp.join("link"));
-    let paused = Paused::start(std::mem::replace(&mut linked.release, std::sync::mpsc::channel().0));
+    let paused = Paused::start([std::mem::replace(&mut linked.release, std::sync::mpsc::channel().0)]);
 
     let (daemon, path) = (linked.daemon.clone(), linked.linked.to_str().unwrap().to_owned());
     let push = async move { crate::docs::handle_push(&daemon, &mut Cache::new(), &path, "1".to_owned()).await };

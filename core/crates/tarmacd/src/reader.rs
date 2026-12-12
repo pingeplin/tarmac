@@ -517,7 +517,7 @@ mod tests {
         let docs: Vec<PathBuf> = (0..4).map(|i| write_doc(tmp.0.join(format!("gone/{i}.md")))).collect();
         let (reader, stuck, release) = stuck_reader();
         stuck.hold(Call::Stamp, &tmp.0.join("gone"));
-        let paused = Paused::start(release);
+        let paused = Paused::start([release]);
 
         let started = Instant::now();
         let look = tokio::spawn(async move { reader.stamps(docs).await });

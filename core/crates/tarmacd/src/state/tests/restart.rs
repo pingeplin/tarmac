@@ -70,7 +70,7 @@ async fn a_restart_waits_two_limits_at_most_for_the_docs_that_do_not_answer() {
     let (tmp, gone, stuck, doc) = restored_with_gone("restart-gone");
     let (fs, release) = holding(&gone);
     let (build, _) = restart_step(&tmp, &fs);
-    let paused = Paused::start(release);
+    let paused = Paused::start([release]);
 
     let started = tokio::time::Instant::now();
     let building = tokio::spawn(build);

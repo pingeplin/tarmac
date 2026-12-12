@@ -93,17 +93,21 @@ async fn a_held_input_whose_terminal_ends_gives_no_notice() {
 
 // D10: one deadline for the whole request, the folder's read on the gate
 // included. The gate's own limit is longer than the bound here.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[tokio::test]
 async fn a_folder_read_that_holds_ends_at_the_requests_bound_as_not_a_directory() {
-    let r = rig_with("term-new-folder", None, Duration::from_secs(3)).await;
+    let mut r = rig_with("term-new-folder", None, Duration::from_secs(3)).await;
     r.fs.hold(Call::IsDir, &r.dir);
     let cwd = r.dir.to_string_lossy().into_owned();
-    let started = std::time::Instant::now();
+    let bound = Duration::from_millis(200);
+    r.pause();
 
-    let answer = r.daemon.term_new("echo hi".into(), cwd.clone(), None, Duration::from_millis(200)).await;
+    let term_new = {
+        let (daemon, cwd) = (r.daemon.clone(), cwd.clone());
+        async move { daemon.term_new("echo hi".into(), cwd, None, bound).await }
+    };
+    let answer = r.paused().ends_at(bound, || r.fs.held(Call::IsDir) == 1, term_new).await;
 
     assert_eq!(answer, Err(format!("not a directory: {cwd}")));
-    assert!(started.elapsed() < Duration::from_secs(1), "answered after {:?}", started.elapsed());
     r.end().await;
 }
 
