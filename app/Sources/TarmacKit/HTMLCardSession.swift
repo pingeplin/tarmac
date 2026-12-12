@@ -50,6 +50,9 @@ public struct HTMLCardSession: Equatable, Sendable {
         public var ready = false
         /// The current load's end of load was heard.
         public var loaded = false
+        /// The current load's document has no shim: its `ready` was the host
+        /// page's.
+        public var bare = false
         /// The data file the current load reads, nil for none.
         public var dataFile: String?
         /// The latest capture's ask (`askCaptureRead`) that a read of the
@@ -113,6 +116,8 @@ public struct HTMLCardSession: Equatable, Sendable {
     private var feed = Feed()
     /// The load whose stamped ready was heard.
     private var namedLoad: Int?
+    /// The load whose ready the host page said, for a document with no shim.
+    private var bareLoad: Int?
     /// The data line last written, until any other entry or a delivery.
     private var lastDataLine: String?
     /// The pushed values not yet handed to the document. No bound of its own.
@@ -177,6 +182,7 @@ public struct HTMLCardSession: Equatable, Sendable {
             // stamps one for each load, and this does not rest on it.
             if let load, loads.isCurrent(load), load != namedLoad {
                 namedLoad = load
+                if bare { bareLoad = load }
                 effects += named(data)
             }
             return effects
@@ -276,7 +282,8 @@ public struct HTMLCardSession: Equatable, Sendable {
     public var settle: Settle {
         Settle(
             load: loads.current, starting: start.starting, mtimeMs: loadMtime, ready: isReady,
-            loaded: loadedLoad.map(loads.isCurrent) ?? false, dataFile: isReady ? feed.file : nil,
+            loaded: loadedLoad.map(loads.isCurrent) ?? false, bare: bareLoad.map(loads.isCurrent) ?? false,
+            dataFile: isReady ? feed.file : nil,
             dataEnded: feed.endedAsk, dataIdle: feed.idle, dataRefusal: dataRefusal)
     }
 

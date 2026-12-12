@@ -191,6 +191,11 @@ public struct CaptureSettle<Image: Equatable & Sendable>: Equatable, Sendable {
             }
             guard card.loaded else { return [] }
             settledAt = current
+            // A document with no shim runs nothing and cannot answer.
+            guard !card.bare else {
+                phase = .snapshots
+                return snapshotNext(at: now)
+            }
             phase = .rounds
             return [.startRounds]
         }
@@ -227,7 +232,7 @@ public struct CaptureSettle<Image: Equatable & Sendable>: Equatable, Sendable {
         stable = image == last?.image
         last = Shot(image: image, width: width, height: height)
         guard stable || taken == Self.maxSnapshots else { return snapshotNext(at: now + Self.snapshotGap) }
-        guard html else { return [.encode(image, width: width, height: height, animating: !stable)] }
+        guard html, !card.bare else { return [.encode(image, width: width, height: height, animating: !stable)] }
         phase = .asking
         return [.ask(within: Self.askWithin)]
     }

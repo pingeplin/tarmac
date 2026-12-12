@@ -89,6 +89,27 @@ final class CaptureSettleTests: XCTestCase {
         XCTAssertFalse(actions.contains { if case .post = $0 { true } else { false } }, "a message: \(actions)")
     }
 
+    /// 2612.0002 "Page without the shim runs no rounds and no ask".
+    func testPageWithoutTheShimRunsNoRoundsAndNoAsk() {
+        var bare = current
+        bare.bare = true
+        var capture = settle()
+        XCTAssertEqual(
+            capture.begin() + capture.statted(5, at: 50) + capture.cardChanged(bare, at: 50),
+            [.openCapture, .stat, .post(.preSnapshot), .snapshot(width: 598, at: 50)])
+        XCTAssertEqual(
+            capture.snapshot("A", width: 1196, height: 736, rect: view, at: 50),
+            [.post(.preSnapshot), .snapshot(width: 598, at: 70)])
+        XCTAssertEqual(
+            capture.snapshot("A", width: 1196, height: 736, rect: view, at: 70),
+            [.encode("A", width: 1196, height: 736, animating: false)])
+
+        var unequal = settle()
+        _ = unequal.begin() + unequal.statted(5, at: 50) + unequal.cardChanged(bare, at: 50)
+        let last = ["A", "B", "C", "D", "E"].map { unequal.snapshot($0, width: 1196, height: 736, rect: view, at: 50) }
+        XCTAssertEqual(last.last, [.encode("E", width: 1196, height: 736, animating: true)], "at the fifth")
+    }
+
     /// 2612.0002 "Pre-snapshot message precedes each snapshot".
     func testPreSnapshotMessagePrecedesEachSnapshot() {
         var (capture, opening) = atSnapshots()

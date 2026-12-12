@@ -939,6 +939,22 @@ final class HTMLCardSessionTests: XCTestCase {
         XCTAssertTrue(session.settle.loaded, "an old load's end that comes late takes nothing away")
     }
 
+    /// 2612.0002 "Page without the shim runs no rounds and no ask": the
+    /// session's half.
+    func testABareReadyMarksOnlyItsOwnLoad() {
+        var session = HTMLCardSession()
+        let first = session.reloaded()
+        _ = session.handle(.ready(meta: nil, data: nil, load: first), borrowed: false)
+        XCTAssertFalse(session.settle.bare, "the shim's ready")
+        let second = session.reloaded()
+        _ = session.handle(.ready(meta: nil, data: nil, load: second, bare: true), borrowed: false)
+        XCTAssertTrue(session.settle.bare)
+        session.reloaded()
+        XCTAssertFalse(session.settle.bare, "a new load")
+        _ = session.handle(.ready(meta: nil, data: nil, load: second, bare: true), borrowed: false)
+        XCTAssertFalse(session.settle.bare, "an old load's bare ready")
+    }
+
     /// A card that named `stats.json` in its current load, culled, with a
     /// capture open.
     private func culledInACapture() -> HTMLCardSession {
