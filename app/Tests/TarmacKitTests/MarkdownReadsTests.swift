@@ -106,6 +106,20 @@ final class MarkdownReadsTests: XCTestCase {
         XCTAssertEqual(reads.ended(text, .init(bytes("# A"), path: path)), .stale)
     }
 
+    /// A capture's read that replaced another capture's read is still the
+    /// capture's alone: it renders no equal text and shows no gone file.
+    func testACapturesReadThatReplacedACapturesReadIsTheCapturesAlone() {
+        var reads = shown()
+        _ = reads.read(capture: true)
+        let equal = reads.read(capture: true)
+        XCTAssertEqual(reads.ended(equal, .init(bytes("# A"), path: path)), .same)
+
+        _ = reads.read(capture: true)
+        let gone = reads.read(capture: true)
+        XCTAssertEqual(reads.ended(gone, .init(.failure(FileBytes.ReadError(code: ENOENT)), path: path)), .gone)
+        XCTAssertEqual(reads.settle.shown, 1, "the page keeps what it shows")
+    }
+
     /// A render is of a page: one that ends after the page was loaded again
     /// is not the new page's, which renders the text it is given.
     func testARenderIsOfItsPage() {
