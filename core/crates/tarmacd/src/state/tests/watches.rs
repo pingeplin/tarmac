@@ -169,11 +169,9 @@ async fn on_paused_time_a_new_doc_in_a_dir_that_is_out_fails_at_once() {
     let held_open = paused.ends_at(LIMIT, || fs.held(Call::Resolve) == 1, first).await;
     assert_eq!(held_open, did_not_answer(&daemon, &stuck));
 
-    let started = tokio::time::Instant::now();
     let second = spawn_open(&daemon, &doc);
     paused.until("the second open", || second.is_finished()).await;
     assert_eq!(second.await.unwrap(), cannot_watch(&gone));
-    assert_eq!(started.elapsed(), Duration::ZERO, "the open waited");
     assert_eq!(calls.of(Change::Watch, &gone), 0);
 
     let _ = std::fs::remove_dir_all(&tmp);

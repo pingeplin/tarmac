@@ -775,9 +775,9 @@ that comes before the unwatch of its close was run keeps the watch. A
 directory with an out call of the gate (`PathGate::is_out_dir`: the
 directory itself or a file in it; the thread asks it inside the runtime's
 context, so that it reads the runtime's clock, which is the gate's) is not
-asked of notify; it waits in the
-thread's `retry` set, and the gate's `returned` sends the thread `Retry`,
-which reconciles each such directory again. A directory whose `unwatch`
+asked of notify; it waits in the thread's `retry` set, and the gate's
+`returned` sends the thread `Retry`, which reconciles each such directory
+again. A directory whose `unwatch`
 fails still leaves the set: with the daemon's one watcher and a soft
 `RLIMIT_NOFILE` that it only raises, notify takes the path out of the stream
 before it can fail, so keeping it would mean it is never watched again. A
