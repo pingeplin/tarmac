@@ -302,8 +302,9 @@ impl Watchdog {
     }
 
     /// From now, on paused time: `task` is not done 1 ms before `limit`,
-    /// and is done 1 ms after it. A timer fires at the first whole ms after
-    /// its deadline.
+    /// and is done 1 ms after it. A timer fires at the runtime's first ms
+    /// tick at or after its deadline, and a clock paused mid-run is between
+    /// two ticks: up to 1 ms late.
     pub(crate) async fn ends_after<T>(&self, limit: Duration, task: &tokio::task::JoinHandle<T>) {
         pass_time(limit - MS).await;
         self.stays(&format!("not done before {limit:?}"), || !task.is_finished()).await;

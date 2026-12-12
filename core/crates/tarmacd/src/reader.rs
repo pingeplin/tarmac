@@ -525,8 +525,8 @@ mod tests {
         watchdog.until("the batch's held read", || stuck.held(Call::Stamp) == 1).await;
         pass_time(LIMIT - MS).await;
         watchdog.stays("the batch waits on its held read", || stuck.held(Call::Stamp) == 1).await;
-        // The batch's timer fires at LIMIT + 1 ms, and the one of the read it
-        // then leaves 1 ms later.
+        // The batch's timer fires at the tick after LIMIT, and the one of the
+        // read it then leaves at the tick after that (`ends_after`).
         pass_time(3 * MS).await;
         watchdog.until("the held reads apart", || stuck.held(Call::Stamp) == 4).await;
         watchdog.ends_after(LIMIT, &look).await;
