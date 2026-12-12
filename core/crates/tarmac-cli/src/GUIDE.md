@@ -273,8 +273,10 @@ it, so you can check your own card: many HTML failures are silent. The file is
 {"file":"/w/doc.html.png","board":"board-1","width":1196,"height":736,"scale":2,"animating":false}
 ```
 
-The picture is the card's body at 2 px per board point (`scale`), whatever the
-board's zoom. The card is not shown, moved or focused: a card out of view, on
+The picture is the card's body at 2 px per board point (`scale`) across,
+whatever the board's zoom; its height follows the card's view on screen and
+can be a few pixels off the body's at a small zoom, so read `width` and
+`height` from the line. The card is not shown, moved or focused: a card out of view, on
 a board in the background, or in a covered or minimized window is captured as
 it is. The capture first brings the card up to its files, so a write just
 before it is in the picture.
@@ -295,6 +297,10 @@ Hazards:
 - **Do not gate drawing on `document.hidden`** or on a `visibilitychange`. A
   card out of view is hidden to its page; a capture reads as visible, but a
   page that checked before it, or waits for the event, can be captured blank
+  with `"animating":false`.
+- **Do not show content only from `animationend` or `transitionend`.** A card
+  that has never been on screen does not get these events: a capture ends
+  its animations, and the picture shows the page before the handler ran,
   with `"animating":false`.
 - An older Tarmac does not answer: the verb exits 1 after 10 s.
 
@@ -667,6 +673,7 @@ producer | tarmac push dash.html -                    # one value per line of st
 - [ ] Layout does not depend on resize events (or you set `reveal` deliberately).
 - [ ] Animation reads the frame timestamp rather than counting frames.
 - [ ] Drawing does not wait for `document.hidden` to be false.
+- [ ] No content shows only from an `animationend` or `transitionend` handler.
 - [ ] After `tarmac open`, `tarmac capture` shows the card as you meant it.
 
 ## A minimal card
