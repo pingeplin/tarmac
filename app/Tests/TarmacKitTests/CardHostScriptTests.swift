@@ -482,6 +482,7 @@ final class CardHostScriptTests: XCTestCase {
     func testTheReplacedDocumentsReadyCannotTakeTheStamp() {
         load(sourceA, number: 3)
         hear("{ tarmac: 'started', source: '\(sourceA)' }")
+        frameLoaded()
         load(sourceB, number: 4)
         frameLoaded()
         XCTAssertEqual(
@@ -554,6 +555,7 @@ final class CardHostScriptTests: XCTestCase {
     func testTheReplacedDocumentsReportIsNotCarried() {
         load(sourceA, number: 3)
         hear("{ tarmac: 'started', source: '\(sourceA)' }")
+        frameLoaded()
         load(sourceB, number: 4)
         frameLoaded()
         let report = "tarmac: 'report', ask: 2, frame: false, timer: false, animation: true"
@@ -646,6 +648,58 @@ final class CardHostScriptTests: XCTestCase {
         XCTAssertEqual(
             (context.evaluateScript("posted").toArray() ?? []).compactMap(CardConsole.parse),
             [.ready(meta: nil, data: nil, load: 3, bare: true), .loaded(load: 3)])
+    }
+
+    /// A frame `load` owed to the old document when the new source is given
+    /// can come after it: it is the old document's, and takes nothing from
+    /// the new load, whose own `ready` then names its load and data.
+    func testALateFrameLoadOfTheOldDocumentTakesNothing() {
+        load(sourceA, number: 3)
+        hear("{ tarmac: 'started', source: '\(sourceA)' }")
+        XCTAssertEqual(ready("source: '\(sourceA)'"), [stamped(3)])
+        load(sourceB, number: 4)
+        context.evaluateScript("posted = []")
+        frameLoaded()
+        XCTAssertEqual(
+            (context.evaluateScript("posted").toArray() as? [NSDictionary])?.filter {
+                $0["tarmac"] as? String != "shown"
+            }, [])
+        XCTAssertEqual(carried("{ tarmac: 'loaded', source: '\(sourceA)' }").count, 0)
+        hear("{ tarmac: 'started', source: '\(sourceB)' }")
+        XCTAssertEqual(ready("source: '\(sourceB)'"), [stamped(4)])
+    }
+
+    /// The old document's late frame `load` still shows the card: the load
+    /// may instead be a document with no shim whose old one never loaded.
+    func testALateFrameLoadStillShowsTheCard() {
+        load(sourceA, number: 3)
+        hear("{ tarmac: 'started', source: '\(sourceA)' }")
+        load(sourceB, number: 4)
+        frameLoaded()
+        XCTAssertEqual(shownWords(frames(2)), [Self.shown(4)])
+    }
+
+    /// A frame `load` taken for the old document's after the new one started
+    /// tells of no source again.
+    func testAFrameLoadInDoubtAfterTheNewStartTellsOfNoSourceAgain() {
+        load(sourceA, number: 3)
+        hear("{ tarmac: 'started', source: '\(sourceA)' }")
+        frames(2)
+        load(sourceB, number: 4)
+        hear("{ tarmac: 'started', source: '\(sourceB)' }")
+        frames(2)
+        frameLoaded()
+        XCTAssertEqual(shownWords(frames(3)), [Self.shown(3), Self.shown(4)])
+    }
+
+    /// The same address loaded again: the old document's end of load that
+    /// follows its late frame `load` does not name the new load.
+    func testALateFrameLoadAtTheSameAddressLeavesTheOldDocumentItsLoad() {
+        load(sourceA, number: 3)
+        hear("{ tarmac: 'started', source: '\(sourceA)' }")
+        load(sourceA, number: 4)
+        frameLoaded()
+        XCTAssertNotEqual(loadOf(words(from: sourceA)[2]), 4)
     }
 
     /// A document whose shim spoke ends its own load: the frame's `load`

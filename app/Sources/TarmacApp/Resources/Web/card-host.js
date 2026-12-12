@@ -80,6 +80,12 @@
   // the first `ready` of a load names its data file, and only this page can
   // say which load a `ready` is of.
   let stamp = null;
+  // `owed`: the frame has not loaded since it was last given a source.
+  // `stale`: a source was given while a load was owed, so the next frame
+  // `load` can be the old document's, queued before it was replaced; a frame
+  // `load` names no document.
+  let owed = false;
+  let stale = false;
 
   // Two frames, measured: the first is drawn with the document in it, and a
   // word posted in the second reaches the app after that drawing has. Told
@@ -92,7 +98,10 @@
     if (started === asked) return;
     started = asked;
     stamp = asked;
-    const load = asked;
+    tellShown(asked);
+  }
+
+  function tellShown(load) {
     requestAnimationFrame(function () {
       requestAnimationFrame(function () {
         if (load === asked) webkit.messageHandlers.card.postMessage({ tarmac: "shown", load: load });
@@ -104,8 +113,19 @@
   // nothing, so a frame that has loaded counts as started, and this page
   // says its `ready` and the end of its load (spec 2612.0002). A document
   // whose shim spoke says both itself; it stops its own load or not.
+  //
+  // A frame `load` that can be the old document's takes nothing: no start,
+  // stamp, `ready` or `loaded`. It still shows the card, since it can be
+  // the load of a document with no shim whose old one never loaded.
   card.addEventListener("load", function () {
-    if (asked === 0 || started === asked) return;
+    if (asked === 0) return;
+    owed = false;
+    if (stale) {
+      stale = false;
+      if (started !== asked) tellShown(asked);
+      return;
+    }
+    if (started === asked) return;
     documentStarted();
     const load = stamp;
     stamp = null;
@@ -169,6 +189,8 @@
     load(src, number) {
       asked = number;
       stamp = null;
+      stale = owed;
+      owed = true;
       // The same address again: its start cannot be told from the old one's.
       if (source !== null) replaced.add(source);
       replaced.delete(src);
