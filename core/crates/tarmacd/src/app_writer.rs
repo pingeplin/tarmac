@@ -44,6 +44,7 @@ pub(crate) async fn write_frames(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fixtures::MS;
     use tokio::io::DuplexStream;
 
     const LIMIT: Duration = Duration::from_millis(200);
@@ -68,12 +69,15 @@ mod tests {
         (client, cancel, waiting)
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_peer_that_reads_nothing_ends_the_writer_after_the_limit() {
-        let (_client, cancel, waiting) = writer_with_a_waiting_send(LIMIT).await;
+        let started = tokio::time::Instant::now();
+        let (_client, cancel, mut waiting) = writer_with_a_waiting_send(LIMIT).await;
 
-        let sent = tokio::time::timeout(LIMIT + MARGIN, waiting).await.expect("the send returns after the limit");
+        assert!(tokio::time::timeout(LIMIT - MS, &mut waiting).await.is_err(), "the send returned before the limit");
+        let sent = tokio::time::timeout(2 * MS, waiting).await.expect("the send returns at the limit");
 
+        assert_eq!(started.elapsed(), LIMIT);
         assert!(sent.unwrap().is_err());
         assert!(cancel.is_cancelled());
     }
@@ -116,21 +120,20 @@ mod tests {
     }
 
     /// The limit is for one frame, not for the session: four frames, each read
-    /// well inside the limit, take longer than the limit in total.
-    #[tokio::test]
+    /// 1 ms inside the limit, take nearly four limits in total.
+    #[tokio::test(start_paused = true)]
     async fn a_peer_slower_than_the_limit_in_total_but_not_per_frame_gets_every_frame() {
-        const PER_FRAME_LIMIT: Duration = Duration::from_secs(1);
         let (mut client, server) = tokio::io::duplex(8);
         let (tx, rx) = mpsc::channel(4);
         let cancel = CancellationToken::new();
-        tokio::spawn(write_frames(server, rx, cancel.clone(), PER_FRAME_LIMIT));
+        tokio::spawn(write_frames(server, rx, cancel.clone(), LIMIT));
         for n in 1..=4 {
             tx.send(frame_of(n)).await.unwrap();
         }
 
         let mut got = Vec::new();
         for _ in 1..=4 {
-            tokio::time::sleep(Duration::from_millis(400)).await;
+            tokio::time::sleep(LIMIT - MS).await;
             got.push(proto::decode(&frame::read_async(&mut client).await.unwrap()).unwrap());
         }
 

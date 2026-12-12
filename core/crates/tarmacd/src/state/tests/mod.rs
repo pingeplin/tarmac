@@ -290,15 +290,29 @@ struct Rig {
     app: mpsc::Receiver<Msg>,
     fs: Arc<StuckFs>,
     release: Option<std::sync::mpsc::Sender<()>>,
+    paused: Option<Paused>,
 }
 
 impl Rig {
     /// Lets every held call return, and each later one.
     fn release(&mut self) {
         self.release = None;
+        self.paused = None;
+    }
+
+    /// Pauses time, which from now on only the test moves.
+    fn pause(&mut self) {
+        self.paused = Some(Paused::start(self.release.take().expect("held calls not released")));
+    }
+
+    fn paused(&self) -> &Paused {
+        self.paused.as_ref().expect("paused")
     }
 
     async fn end(mut self) {
+        if let Some(paused) = &self.paused {
+            paused.check();
+        }
         self.release();
         let terms: Vec<_> = self.daemon.terms.lock().await.values().cloned().collect();
         for term in terms {
@@ -327,7 +341,7 @@ async fn rig_with(tag: &str, state: Option<serde_json::Value>, limit: Duration) 
     let (fs, release) = stuck_fs();
     let daemon = held_within(&tmp, Box::new(Silent), fs.clone(), limit).await;
     let app = connect_app(&daemon).await;
-    Rig { tmp, dir, daemon, app, fs, release: Some(release) }
+    Rig { tmp, dir, daemon, app, fs, release: Some(release), paused: None }
 }
 
 /// What a test's `SpawnTerm` names beside its id and argv.
@@ -339,20 +353,28 @@ struct SpawnOpts<'a> {
     succeeds: Option<&'a str>,
 }
 
-/// The step of a `SpawnTerm` of `argv`, on a task of its own, and how long
-/// it took to return.
-async fn spawn(daemon: &Arc<Daemon>, term_id: &str, argv: &[&str], opts: SpawnOpts<'_>) -> Duration {
+/// The step of a `SpawnTerm` of `argv`.
+fn spawn_step(
+    daemon: &Arc<Daemon>,
+    term_id: &str,
+    argv: &[&str],
+    opts: SpawnOpts<'_>,
+) -> impl Future<Output = ()> + Send + 'static + use<> {
     let (daemon, term_id) = (daemon.clone(), term_id.to_owned());
     let cmd = argv.iter().map(ToString::to_string).collect();
     let owned = |s: Option<&str>| s.map(str::to_owned);
     let (board, inherit_cwd_from, succeeds) = (owned(opts.board), owned(opts.inherit_cwd_from), owned(opts.succeeds));
     let cwd = opts.cwd.map(|c| c.to_string_lossy().into_owned());
-    let started = std::time::Instant::now();
-    within(tokio::spawn(async move {
+    async move {
         crate::conn::spawn_requested(&daemon, term_id, (80, 24), cwd, Some(cmd), board, inherit_cwd_from, succeeds)
             .await;
-    }))
-    .await;
+    }
+}
+
+/// `spawn_step` on a task of its own, and how long it took to return.
+async fn spawn(daemon: &Arc<Daemon>, term_id: &str, argv: &[&str], opts: SpawnOpts<'_>) -> Duration {
+    let started = std::time::Instant::now();
+    within(tokio::spawn(spawn_step(daemon, term_id, argv, opts))).await;
     started.elapsed()
 }
 
