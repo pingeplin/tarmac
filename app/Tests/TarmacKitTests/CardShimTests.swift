@@ -2307,6 +2307,21 @@ final class CardShimTests: XCTestCase {
             ], "Throwing callback in a tick is relayed: relays")
     }
 
+    /// The page's clock is captured at load with the schedulers: a page that
+    /// replaces `performance.now` keeps its timers.
+    func testAPageThatReplacesTheClockKeepsItsTimers() throws {
+        let shim = try loadShim()
+        shim.run(
+            """
+            var ran = [];
+            performance.now = () => { throw new Error("the page's clock"); };
+            var t = window.setTimeout(() => ran.push("timeout"), 10);
+            """)
+        XCTAssertEqual(shim.number("t"), shim.number("h.calls.setTimeout[0].id"), "the id")
+        shim.run("h.fireTimeout(t)")
+        XCTAssertEqual(try shim.strings("ran"), ["timeout"])
+    }
+
     /// 2612.0002 "Timer run before a capture stays done".
     func testTimerRunBeforeACaptureStaysDone() throws {
         let shim = try loadShim()

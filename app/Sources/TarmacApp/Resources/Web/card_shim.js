@@ -222,6 +222,7 @@
   var nativeClearTimeout = window.clearTimeout.bind(window);
   var nativeSetInterval = window.setInterval.bind(window);
   var nativeClearInterval = window.clearInterval.bind(window);
+  var nativeNow = performance.now.bind(performance);
 
   // A capture (spec 2612.0002) runs the card's frames and due timers by hand,
   // in the app's rounds (`tick`), culled or not. So the card is paused only
@@ -243,10 +244,6 @@
   // A timer due this close to a round runs in it: the round before its due
   // time would leave it to the next, 16 ms on.
   var dueSlack = 4;
-
-  function now() {
-    return performance.now();
-  }
 
   function idsAscending(held) {
     var out = [];
@@ -375,7 +372,7 @@
       delete timers[id];
       cb.apply(null, extra);
     }, delay);
-    timers[id] = { interval: false, cb: cb, args: extra, due: now() + delayOf(delay), held: false };
+    timers[id] = { interval: false, cb: cb, args: extra, due: nativeNow() + delayOf(delay), held: false };
     return id;
   }
 
@@ -400,10 +397,10 @@
     var id = nativeSetInterval(function () {
       var e = timers[id];
       if (!e || paused || capture.open) return;
-      e.due = now() + e.delay;
+      e.due = nativeNow() + e.delay;
       cb.apply(null, extra);
     }, delay);
-    timers[id] = { interval: true, cb: cb, args: extra, delay: delayOf(delay), due: now() + delayOf(delay), held: false };
+    timers[id] = { interval: true, cb: cb, args: extra, delay: delayOf(delay), due: nativeNow() + delayOf(delay), held: false };
     return id;
   }
 
@@ -467,7 +464,7 @@
   // ms, a running animation. After a round a never-drawn page's finite
   // animations are not counted: they are finished before the next snapshot.
   function report(asked, within) {
-    var end = now() + (typeof within === "number" && isFinite(within) ? within : 0);
+    var end = nativeNow() + (typeof within === "number" && isFinite(within) ? within : 0);
     var timer = false;
     for (var id in timers) if (timers[id].due <= end) timer = true;
     var animation = runningAnimations().some(function (a) {
@@ -499,7 +496,7 @@
       capture.ticked = true;
       finishNeverDrawn();
     }
-    var ts = now();
+    var ts = nativeNow();
     var frames = idsAscending(rafHeld);
     var due = idsAscending(timers)
       .filter(function (id) {
