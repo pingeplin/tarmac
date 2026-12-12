@@ -132,13 +132,14 @@
     return !replaced.has(from);
   }
 
-  // A `ready` with its `source` and any `load` of the card's taken off, and
+  // A `ready` with its `source`, any `load` and any `bare` of the card's
+  // taken off (only this page says a document has no shim), and
   // the load's number when it is the first of the load. The document that
   // was replaced can still speak once the frame has loaded the next one, so
   // its source is refused the stamp as it is refused the start. The size is
   // measured first: a `ready` that is dropped leaves the stamp.
   function stamped(data) {
-    const { source: from, load: _, ...ready } = data;
+    const { source: from, load: _, bare: __, ...ready } = data;
     if (!small(ready)) return undefined;
     if (stamp !== null && ofThisLoad(from)) {
       ready.load = stamp;

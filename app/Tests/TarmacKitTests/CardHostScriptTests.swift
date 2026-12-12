@@ -791,6 +791,14 @@ final class CardHostScriptTests: XCTestCase {
         }
     }
 
+    /// Only the host page says a load's document has no shim: a document's
+    /// own `ready` that says `bare` goes on without it.
+    func testTheCardsDocumentCannotSayItHasNoShim() {
+        load(sourceA, number: 3)
+        hear("{ tarmac: 'started', source: '\(sourceA)' }")
+        XCTAssertEqual(ready("source: '\(sourceA)', bare: true"), [stamped(3)])
+    }
+
     /// The host page's bare `ready` is the first of its load: a later
     /// `ready` of that load names no load.
     func testAReadyAfterTheBareOneOfItsLoadCarriesNone() {
