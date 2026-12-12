@@ -155,18 +155,16 @@ final class HTMLCardSessionTests: XCTestCase {
 
     // MARK: - shown (#213)
 
-    /// The view keeps the web view out of sight from each load until this.
-    /// The session keeps nothing of it: a reload covers the view again.
+    /// The view keeps the web view out of sight from each load until this; a
+    /// reload covers the view again. The session keeps only that the load
+    /// was on screen (spec 2612.0002, "Shown marks the load as drawn").
     func testADocumentOnScreenIsPassedOnWhateverTheCardIsDoing() {
         var session = HTMLCardSession()
         let load = session.reloaded()
-        let before = session
         XCTAssertEqual(session.handle(.shown(load: load), borrowed: false), [.documentShown])
         XCTAssertEqual(session.handle(.shown(load: load), borrowed: true), [.documentShown])
         _ = session.setCulled(true)
         XCTAssertEqual(session.handle(.shown(load: load), borrowed: false), [.documentShown])
-        _ = session.setCulled(false)
-        XCTAssertEqual(session, before)
     }
 
     /// The view is covered from the start, and nothing was loaded yet.
@@ -737,5 +735,86 @@ final class HTMLCardSessionTests: XCTestCase {
         _ = push(limit + 1, to: &session)
         session.reloaded()
         XCTAssertEqual(session.takePendingPeak().largest, limit + 1)
+    }
+    // MARK: - a capture (2612.0002)
+
+    private func captureState(open: Bool, drawn: Bool) -> Effect { .post(.capture(open: open, drawn: drawn)) }
+
+    /// Whether the capture state the session posts says drawn, read by a
+    /// capture that opens and closes.
+    private func drawn(_ session: inout HTMLCardSession) -> Bool? {
+        defer { _ = session.closeCapture() }
+        guard case .post(.capture(true, let drawn))? = session.openCapture().first else { return nil }
+        return drawn
+    }
+
+    /// 2612.0002 "Capture state opens and closes once".
+    func testCaptureStateOpensAndClosesOnce() {
+        var session = HTMLCardSession()
+        session.reloaded()
+        XCTAssertEqual(session.openCapture(), [captureState(open: true, drawn: false)], "first open")
+        XCTAssertEqual(session.openCapture(), [], "second open")
+        XCTAssertEqual(session.closeCapture(), [], "first close")
+        XCTAssertEqual(session.closeCapture(), [captureState(open: false, drawn: false)], "second close")
+    }
+
+    /// 2612.0002 "Ready posts the capture state again".
+    func testReadyPostsTheCaptureStateAgain() {
+        var session = HTMLCardSession()
+        _ = session.setCulled(true)
+        _ = session.openCapture()
+        let load = session.reloaded()
+        let effects = session.handle(.ready(meta: nil, data: nil, load: load), borrowed: false)
+        XCTAssertEqual(Array(effects.prefix(2)), [.post(.cull(true)), captureState(open: true, drawn: false)])
+
+        var closed = HTMLCardSession()
+        _ = closed.setCulled(true)
+        let closedLoad = closed.reloaded()
+        let saysOpen = closed.handle(.ready(meta: nil, data: nil, load: closedLoad), borrowed: false).contains {
+            if case .post(.capture(true, _)) = $0 { true } else { false }
+        }
+        XCTAssertFalse(saysOpen, "no capture open")
+    }
+
+    /// 2612.0002 "Shown marks the load as drawn".
+    func testShownMarksTheLoadAsDrawn() {
+        var session = HTMLCardSession()
+        let first = session.reloaded()
+        XCTAssertEqual(drawn(&session), false, "before shown")
+
+        _ = session.handle(.shown(load: first), borrowed: false)
+        XCTAssertEqual(drawn(&session), true, "after shown")
+
+        session.reloaded()
+        XCTAssertEqual(drawn(&session), false, "after a reload")
+
+        XCTAssertEqual(session.handle(.shown(load: first), borrowed: false), [], "a late shown")
+        XCTAssertEqual(drawn(&session), false, "after a late shown")
+    }
+
+    /// 2612.0002 "Shown in a capture posts state again".
+    func testShownInACapturePostsStateAgain() {
+        var session = HTMLCardSession()
+        let load = session.reloaded()
+        _ = session.openCapture()
+        XCTAssertEqual(
+            session.handle(.shown(load: load), borrowed: false),
+            [.documentShown, captureState(open: true, drawn: true)])
+    }
+
+    /// 2612.0002 "Close runs on every way out": the session's half. The
+    /// state stays open while another capture is.
+    func testCloseRunsOnEveryWayOutForTheSession() {
+        var session = HTMLCardSession()
+        session.reloaded()
+        _ = session.openCapture()
+        _ = session.openCapture()
+        XCTAssertEqual(session.captures, 2)
+        XCTAssertEqual(session.closeCapture(), [], "the first ends with a refusal")
+        XCTAssertEqual(session.captures, 1)
+        XCTAssertEqual(session.closeCapture(), [captureState(open: false, drawn: false)], "the last")
+        XCTAssertEqual(session.captures, 0)
+        XCTAssertEqual(session.closeCapture(), [], "a close with none open")
+        XCTAssertEqual(session.captures, 0)
     }
 }

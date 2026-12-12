@@ -56,6 +56,10 @@ public struct HTMLCardSession: Equatable, Sendable {
     /// The mode adopted for the current load; nil until its first ready.
     public private(set) var mode: ZoomMode?
     private var culled = false
+    /// The captures of this card that are open (spec 2612.0002).
+    public private(set) var captures = 0
+    /// The latest load that was on screen.
+    private var shownLoad: Int?
     private var loads = LoadCount()
     /// The fonts last given. A reload keeps them: the next document is born
     /// with the values of its request, which a change since then missed.
@@ -92,11 +96,15 @@ public struct HTMLCardSession: Equatable, Sendable {
         case .shown(let load):
             // The word for a load that was replaced on its way here: the view
             // is covered again, for a document that is not on screen yet.
-            return loads.isCurrent(load) ? [.documentShown] : []
+            guard loads.isCurrent(load) else { return [] }
+            let wasDrawn = drawn
+            shownLoad = load
+            return [.documentShown] + (captures > 0 && !wasDrawn ? [.post(captureState)] : [])
         case .ready(let meta, let data, let load):
             // A document is born not knowing whether its card is culled, and a
             // message sent before it committed went to the page it replaced.
             var effects: [Effect] = [.post(.cull(culled))]
+            if captures > 0 { effects.append(.post(captureState)) }
             if let fonts { effects.append(.post(.fonts(fonts))) }
             let actions = ZoomMode.ready(inForce: mode, meta: meta)
             if actions.magnify { effects.append(.post(.zoom(Double(CardZoom.magnifyK)))) }
@@ -134,6 +142,26 @@ public struct HTMLCardSession: Equatable, Sendable {
         feed.register(file)
         return effects + [.dataFile(file)]
     }
+
+    /// A capture of this card opened (spec 2612.0002): the document is told
+    /// at the first.
+    public mutating func openCapture() -> [Effect] {
+        captures += 1
+        return captures == 1 ? [.post(captureState)] : []
+    }
+
+    /// A capture of this card ended, whichever way: the document is told at
+    /// the last.
+    public mutating func closeCapture() -> [Effect] {
+        guard captures > 0 else { return [] }
+        captures -= 1
+        return captures == 0 ? [.post(captureState)] : []
+    }
+
+    private var captureState: CardHostMessage { .capture(open: captures > 0, drawn: drawn) }
+
+    /// The current load has been on screen.
+    private var drawn: Bool { shownLoad.map(loads.isCurrent) ?? false }
 
     /// The card was culled, or is back in view: the document is told, and a
     /// read that the cull held back starts.
