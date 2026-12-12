@@ -195,8 +195,9 @@ public struct CaptureSettle<Image: Equatable & Sendable>: Equatable, Sendable {
             return [.startRounds]
         }
         guard let docRead else { return [] }
-        if reads.gone >= docRead && reads.gone == reads.ended { return refuse("\(path) is gone") }
-        guard reads.ended >= docRead, reads.ended == reads.asked, reads.pageUp, reads.rendered else { return [] }
+        guard reads.ended >= docRead, reads.ended == reads.asked else { return [] }
+        if reads.gone == reads.ended { return refuse("\(path) is gone") }
+        guard reads.pageUp, reads.rendered else { return [] }
         settledAt = current
         phase = .snapshots
         return snapshotNext(at: now)

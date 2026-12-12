@@ -690,6 +690,46 @@ final class CaptureSettleTests: XCTestCase {
         XCTAssertEqual(capture.readsChanged(reads, at: 30), [.snapshot(width: 598, at: 30)])
     }
 
+    /// A change's read after the capture's own finds the file gone: the
+    /// capture's read found the text, but the file is gone now, and the
+    /// card's note is no picture of it. Before the settle, and after it with
+    /// a snapshot out.
+    func testAChangesReadThatFindsTheFileGoneRefuses() {
+        let gone = MarkdownReads.Settle(page: 1, pageUp: true, asked: 3, ended: 3, shown: 3, rendered: true, gone: 3)
+
+        var capture = settle(.markdown)
+        _ = capture.begin()
+        _ = capture.docAsked(2, at: 10)
+        var reads = MarkdownReads.Settle(page: 1, pageUp: true, asked: 3, ended: 2, shown: 1, rendered: true)
+        XCTAssertEqual(capture.readsChanged(reads, at: 20), [], "read 3 is out")
+        XCTAssertEqual(capture.readsChanged(gone, at: 30), [.refuse("/w/doc.md is gone")])
+
+        var settled = settle(.markdown)
+        _ = settled.begin()
+        _ = settled.docAsked(2, at: 10)
+        (reads.asked, reads.ended) = (2, 2)
+        XCTAssertEqual(settled.readsChanged(reads, at: 20), [.snapshot(width: 598, at: 20)])
+        XCTAssertEqual(settled.readsChanged(gone, at: 30), [.refuse("/w/doc.md is gone")])
+    }
+
+    /// A read that found the file gone while a newer read is out: the newer
+    /// one may find it, so the settle waits for it.
+    func testAGoneReadWaitsForANewerRead() {
+        for found in [true, false] {
+            var capture = settle(.markdown)
+            _ = capture.begin()
+            _ = capture.docAsked(2, at: 10)
+            var reads = MarkdownReads.Settle(
+                page: 1, pageUp: true, asked: 3, ended: 2, shown: 2, rendered: true, gone: 2)
+            XCTAssertEqual(capture.readsChanged(reads, at: 20), [], "read 3 is out")
+            (reads.ended, reads.shown) = (3, 3)
+            if !found { reads.gone = 3 }
+            XCTAssertEqual(
+                capture.readsChanged(reads, at: 30),
+                found ? [.snapshot(width: 598, at: 30)] : [.refuse("/w/doc.md is gone")], "found: \(found)")
+        }
+    }
+
     /// The shell's order: the card tells of its change before the ask's
     /// number is back, and a markdown card tells of its reads before the
     /// capture begins.
