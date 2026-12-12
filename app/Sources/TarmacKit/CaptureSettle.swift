@@ -91,7 +91,8 @@ public struct CaptureSettle<Image: Equatable & Sendable>: Equatable, Sendable {
         guard size.accepts(width: width, height: height, view: view) else {
             let next = size.snapshotWidth(scale: CaptureSize.scale(imageWidth: width, snapshotWidth: self.width))
             guard widths.insert(next).inserted else {
-                return failed("the snapshot is \(width)x\(height) px, not \(size.width)x\(size.height(view: view))")
+                return failed(
+                    "the snapshot is \(width)x\(height) px, not \(size.width)x\(size.height(view: view) ?? 0)")
             }
             self.width = next
             (last, taken) = (nil, 0)

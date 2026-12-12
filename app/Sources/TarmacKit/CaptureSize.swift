@@ -16,9 +16,11 @@ public struct CaptureSize: Equatable, Sendable {
         width = Int((CardBox.body(of: tile).size.width * CGFloat(Self.pixelsPerPoint)).rounded())
     }
 
-    /// The height of a W-wide picture of a web view of `view`'s aspect.
-    public func height(view: CGSize) -> Int {
-        Int((CGFloat(width) * view.height / view.width).rounded())
+    /// The height of a W-wide picture of a web view of `view`'s aspect; none
+    /// for a view with no area, which no picture matches.
+    public func height(view: CGSize) -> Int? {
+        guard view.width > 0, view.height > 0 else { return nil }
+        return Int((CGFloat(width) * view.height / view.width).rounded())
     }
 
     /// The `snapshotWidth` that gives W pixels at a backing `scale`.
@@ -26,7 +28,8 @@ public struct CaptureSize: Equatable, Sendable {
 
     /// Either side may come out 1 px off the one computed here.
     public func accepts(width: Int, height: Int, view: CGSize) -> Bool {
-        abs(width - self.width) <= 1 && abs(height - self.height(view: view)) <= 1
+        guard let expected = self.height(view: view) else { return false }
+        return abs(width - self.width) <= 1 && abs(height - expected) <= 1
     }
 
     /// The backing scale a capture starts from: the card's window's, else the

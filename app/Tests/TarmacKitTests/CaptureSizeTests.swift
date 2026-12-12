@@ -37,6 +37,31 @@ final class CaptureSizeTests: XCTestCase {
         XCTAssertFalse(size.accepts(width: 780, height: 556, view: view), "the body's height")
         XCTAssertFalse(size.accepts(width: 780, height: 551, view: view), "2 px over")
         XCTAssertFalse(size.accepts(width: 778, height: 549, view: view), "2 px narrow")
+        XCTAssertTrue(size.accepts(width: 780, height: 548, view: view), "1 px under")
+        XCTAssertFalse(size.accepts(width: 780, height: 547, view: view), "2 px under")
+        XCTAssertTrue(size.accepts(width: 781, height: 549, view: view), "1 px wide")
+        XCTAssertFalse(size.accepts(width: 782, height: 549, view: view), "2 px wide")
+    }
+
+    /// 2612.0002 "Size bound is measured per view": the heights WebKit gave
+    /// at board zoom 0.45, 0.6 and 0.75, each 1 px under the rule.
+    func testTheMeasuredHeightsAreAccepted() {
+        let size = CaptureSize(tile: CGSize(width: 392, height: 310))
+        let measured: [(CGSize, Int)] = [
+            (CGSize(width: 176, height: 125), 553), (CGSize(width: 234, height: 167), 556),
+            (CGSize(width: 293, height: 208), 553),
+        ]
+        for (view, height) in measured {
+            XCTAssertTrue(size.accepts(width: 780, height: height, view: view), "\(view)")
+        }
+    }
+
+    /// 2612.0002 "Size bound is measured per view": a view with no width
+    /// gives no height to accept, and no trap.
+    func testAViewWithNoWidthAcceptsNoPicture() {
+        let size = CaptureSize(tile: CGSize(width: 392, height: 310))
+        XCTAssertFalse(size.accepts(width: 780, height: 0, view: .zero))
+        XCTAssertFalse(size.accepts(width: 780, height: 556, view: CGSize(width: 0, height: 278)))
     }
 
     /// 2612.0002 "Capture size rounds a fractional card".

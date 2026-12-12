@@ -94,7 +94,11 @@ final class CardCapture {
         configuration.snapshotWidth = NSNumber(value: width)
         view.takeSnapshot(with: configuration) { [weak self] image, error in
             guard let self else { return }
-            guard let image = image?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+            // With a nil rect AppKit sometimes renders the snapshot again at
+            // 2× when its point height is fractional; the image's own rect
+            // gives the snapshot's own bitmap (measured on 1634 view and width pairs).
+            var rect = CGRect(origin: .zero, size: image?.size ?? .zero)
+            guard let image = image?.cgImage(forProposedRect: &rect, context: nil, hints: nil),
                 let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
             else { return run(settle.failed(error?.localizedDescription ?? "no image")) }
             run(settle.snapshot(png, width: image.width, height: image.height, view: bounds, at: CaptureClock.now))
