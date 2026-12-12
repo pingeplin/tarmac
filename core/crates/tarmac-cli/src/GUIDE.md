@@ -303,8 +303,10 @@ Hazards:
   its animations, and the picture shows the page before the handler ran,
   with `"animating":false`.
 - **An HTML file that cannot be read is captured as its card shows it**:
-  exit 0, a picture of the error text the card shows. A file that is gone
-  refuses: `<path> is gone`. Read the picture when the file may be unreadable.
+  exit 0, a picture of the error text the card shows; so is one removed
+  while the capture runs. A file that is gone, or a folder that cannot be
+  searched, when the capture starts refuses: `<path> is gone`. Read the
+  picture when the file may be unreadable.
 - An older Tarmac does not answer: the verb exits 1 after 10 s.
 
 ## What renders how
