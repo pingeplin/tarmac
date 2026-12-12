@@ -49,6 +49,19 @@ final class CardShimTests: XCTestCase {
           const frames = new Map();
           const timeouts = new Map();
           const intervals = new Map();
+          // What a cancel or a clear took away, for a native that fires late.
+          const cancelledFrames = new Map();
+          const clearedTimeouts = new Map();
+          const clearedIntervals = new Map();
+          const animations = [];
+          const docDispatched = [];
+          // The real hidden state, on the document's prototype as in an engine:
+          // an own property shadows it and `delete` shows it again.
+          let realHidden = false;
+          const documentProto = {
+            get hidden() { return realHidden; },
+            get visibilityState() { return realHidden ? "hidden" : "visible"; },
+          };
 
           let rafSeq = \(rafIdBase);
           let timeoutSeq = \(timeoutIdBase);
@@ -93,28 +106,32 @@ final class CardShimTests: XCTestCase {
             },
             cancelAnimationFrame(id) {
               calls.cancelAnimationFrame.push(id);
+              if (frames.has(id)) cancelledFrames.set(id, frames.get(id));
               frames.delete(id);
             },
             setTimeout(cb, delay, ...args) {
               const id = timeoutSeq++;
               timeouts.set(id, { cb, args });
-              calls.setTimeout.push({ id, delay, args });
+              calls.setTimeout.push({ id, delay, args, cb });
               return id;
             },
             clearTimeout(id) {
               calls.clearTimeout.push(id);
+              if (timeouts.has(id)) clearedTimeouts.set(id, timeouts.get(id));
               timeouts.delete(id);
             },
-            setInterval(cb, delay) {
+            setInterval(cb, delay, ...args) {
               const id = intervalSeq++;
-              intervals.set(id, cb);
-              calls.setInterval.push({ id, delay });
+              intervals.set(id, () => cb(...args));
+              calls.setInterval.push({ id, delay, args, cb });
               return id;
             },
             clearInterval(id) {
               calls.clearInterval.push(id);
+              if (intervals.has(id)) clearedIntervals.set(id, intervals.get(id));
               intervals.delete(id);
             },
+            performance: { now: () => h.clock },
 
             console: { log() {}, info() {}, warn() {}, error() {} },
 
@@ -127,7 +144,13 @@ final class CardShimTests: XCTestCase {
               observe(target) { this.observed.push(target); }
             },
 
-            document: {
+            document: Object.assign(Object.create(documentProto), {
+              dispatchEvent(event) {
+                docDispatched.push(event.type);
+                emit(docListeners, event.type, event);
+                return true;
+              },
+              getAnimations: () => [...animations],
               documentElement: { style, setAttribute(...args) { rootWrites.push(["setAttribute", ...args]); } },
               addEventListener: (type, fn) => add(docListeners, type, fn),
               querySelector(sel) {
@@ -135,7 +158,7 @@ final class CardShimTests: XCTestCase {
                 if (sel === 'meta[name="tarmac-data"]' && dataMeta !== null) return { content: dataMeta };
                 return null;
               },
-            },
+            }),
           });
           // A constructed stylesheet with the text and the rules it was given,
           // and the shim as far as it had come when the sheet was made. Left out,
@@ -285,6 +308,34 @@ final class CardShimTests: XCTestCase {
             },
             pendingFrameIds: () => [...frames.keys()],
             pendingTimeoutIds: () => [...timeouts.keys()],
+            // The page's clock (`performance.now()`), set by a test.
+            clock: 0,
+            // A native that fires after it was cancelled or cleared: an engine
+            // can have queued it already.
+            lateFrame(id, ts) { cancelledFrames.get(id)(ts); },
+            lateTimeout(id) {
+              const entry = clearedTimeouts.get(id);
+              entry.cb(...entry.args);
+            },
+            lateInterval(id) { clearedIntervals.get(id)(); },
+            // A stand-in animation with the end time given, running until a
+            // `finish()`.
+            animate(endTime) {
+              const animation = {
+                playState: "running",
+                finishes: 0,
+                effect: { getComputedTiming: () => ({ endTime }) },
+                finish() {
+                  this.finishes++;
+                  this.playState = "finished";
+                },
+              };
+              animations.push(animation);
+              return animation;
+            },
+            setHidden(hidden) { realHidden = hidden; },
+            docDispatched,
+            fireDocument: (type, event) => emit(docListeners, type, event),
           };
         })
         """
@@ -1756,6 +1807,118 @@ final class CardShimTests: XCTestCase {
         paused.pause()
         paused.run("h.send({ tarmac: 'cull', culled: 0 })")
         XCTAssertFalse(try paused.stillRunning(), "Malformed cull messages change nothing: paused, culled 0")
+    }
+
+    // MARK: - the shim outside a capture (guards, spec 2612.0002)
+
+    // Green on the shim before the capture state and the timer table, and
+    // kept green: they hold what a card does when no capture is open.
+
+    /// 2612.0002 "Timeouts outside a capture keep order".
+    func testTimeoutsOutsideACaptureKeepOrder() throws {
+        let shim = try loadShim()
+        shim.run(
+            """
+            var ran = [];
+            var t30 = window.setTimeout((...args) => ran.push(["t30", ...args]), 30, "a");
+            var t10 = window.setTimeout((...args) => ran.push(["t10", ...args]), 10, "b", 2);
+            var t20 = window.setTimeout((...args) => ran.push(["t20", ...args]), 20);
+            """)
+
+        shim.run(
+            "h.clock = 10; h.fireTimeout(t10); h.clock = 20; h.fireTimeout(t20); h.clock = 30; h.fireTimeout(t30);")
+        shim.run("h.clock = 40; h.drainTimeouts();")
+
+        XCTAssertEqual(
+            shim.run("ran").toArray() as NSArray?, [["t10", "b", 2], ["t20"], ["t30", "a"]],
+            "Timeouts outside a capture keep order")
+    }
+
+    /// 2612.0002 "Clears outside a capture work as before".
+    func testClearsOutsideACaptureWorkAsBefore() throws {
+        let shim = try loadShim()
+        shim.run(
+            """
+            var ran = [];
+            var timeout = window.setTimeout(() => ran.push("timeout"), 16);
+            var interval = window.setInterval(() => ran.push("interval"), 16);
+            var frame = window.requestAnimationFrame(() => ran.push("frame"));
+            """)
+        let nativeTimeout = try shim.id("h.calls.setTimeout[0].id")
+        let nativeInterval = try shim.id("h.calls.setInterval[0].id")
+        let nativeFrame = try shim.id("h.calls.requestAnimationFrame[0]")
+
+        shim.run("window.clearTimeout(timeout); window.clearInterval(interval); window.cancelAnimationFrame(frame);")
+        shim.run("h.clock = 100; h.drainTimeouts(); h.driveFrame(100);")
+
+        XCTAssertEqual(try shim.strings("ran"), [], "Clears outside a capture work as before: ran")
+        XCTAssertEqual(
+            try shim.ids("h.calls.clearTimeout"), [nativeTimeout], "Clears outside a capture work as before: timeout")
+        XCTAssertEqual(
+            try shim.ids("h.calls.clearInterval"), [nativeInterval],
+            "Clears outside a capture work as before: interval")
+        XCTAssertEqual(
+            try shim.ids("h.calls.cancelAnimationFrame"), [nativeFrame],
+            "Clears outside a capture work as before: frame")
+    }
+
+    /// 2612.0002 "Interval cadence outside a capture holds".
+    func testIntervalCadenceOutsideACaptureHolds() throws {
+        for ticks in [[100, 200, 300], [100, 230, 300]] {
+            let shim = try loadShim()
+            shim.run("var runs = 0; window.setInterval(() => { runs++; }, 100);")
+            let nativeId = try shim.id("h.calls.setInterval[0].id")
+
+            for at in ticks { shim.run("h.clock = \(at); h.tickInterval(\(nativeId));") }
+
+            XCTAssertEqual(shim.number("runs"), 3, "Interval cadence outside a capture holds: ticks at \(ticks)")
+        }
+    }
+
+    /// 2612.0002 "Cull pause and resume are unchanged".
+    func testCullPauseAndResumeAreUnchanged() throws {
+        let shim = try loadShim()
+        shim.run(
+            """
+            var ran = [];
+            var t = window.setTimeout(() => ran.push("timeout"), 16);
+            var i = window.setInterval(() => ran.push("interval"), 16);
+            window.requestAnimationFrame(() => ran.push("frame"));
+            """)
+        let nativeInterval = try shim.id("h.calls.setInterval[0].id")
+
+        shim.pause()
+        shim.run("h.clock = 16; h.fireTimeout(t); h.tickInterval(\(nativeInterval)); h.driveFrame(16);")
+        XCTAssertEqual(try shim.strings("ran"), [], "Cull pause and resume are unchanged: ran while culled")
+
+        let frames = try shim.count("h.calls.requestAnimationFrame")
+        let timeouts = try shim.count("h.calls.setTimeout")
+        shim.resume()
+        XCTAssertEqual(
+            try shim.count("h.calls.requestAnimationFrame"), frames + 1,
+            "Cull pause and resume are unchanged: one native frame")
+        XCTAssertEqual(
+            try shim.count("h.calls.setTimeout"), timeouts + 1, "Cull pause and resume are unchanged: one hop")
+        XCTAssertEqual(
+            shim.number("h.calls.setTimeout[\(timeouts)].delay"), 0, "Cull pause and resume are unchanged: the hop")
+
+        shim.run("h.drainTimeouts(); h.driveFrame(32); h.drainTimeouts(); h.driveFrame(48);")
+        XCTAssertEqual(try shim.strings("ran"), ["timeout", "frame"], "Cull pause and resume are unchanged: resumed")
+    }
+
+    /// 2612.0002 "Non-function timer goes to the native".
+    func testNonFunctionTimerGoesToTheNative() throws {
+        let shim = try loadShim()
+        shim.run("var t = window.setTimeout('code()', 50); var i = window.setInterval('code()', 70);")
+
+        XCTAssertEqual(shim.run("h.calls.setTimeout[0].cb").toString(), "code()", "Non-function timer: timeout")
+        XCTAssertEqual(shim.number("h.calls.setTimeout[0].delay"), 50, "Non-function timer: timeout delay")
+        XCTAssertEqual(
+            shim.number("t"), shim.number("h.calls.setTimeout[0].id"), "Non-function timer: the timeout's id")
+        XCTAssertEqual(shim.run("h.calls.setInterval[0].cb").toString(), "code()", "Non-function timer: interval")
+        XCTAssertEqual(shim.number("h.calls.setInterval[0].delay"), 70, "Non-function timer: interval delay")
+        XCTAssertEqual(
+            shim.number("i"), shim.number("h.calls.setInterval[0].id"), "Non-function timer: the interval's id")
     }
 
     // MARK: - the data file (2611.0002)
