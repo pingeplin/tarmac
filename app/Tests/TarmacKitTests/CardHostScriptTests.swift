@@ -769,6 +769,37 @@ final class CardHostScriptTests: XCTestCase {
         }
     }
 
+    /// Only this page's own post is the word of a frame `load`: a document
+    /// that posts the load's number takes nothing, with the shim or without.
+    func testTheCardsDocumentCannotSayThatItsFrameLoaded() throws {
+        for shim in [false, true] {
+            try setUpContext()
+            load(sourceA, number: 3)
+            hear("{ tarmac: 'started', source: '\(sourceA)' }")
+            load(sourceB, number: 4)
+            context.evaluateScript("posted = []")
+            hear("4")
+            XCTAssertEqual(postedWords(), [], "shim: \(shim)")
+            XCTAssertEqual(shownWords(frames(2)), [], "shim: \(shim)")
+            if shim {
+                hear("{ tarmac: 'started', source: '\(sourceB)' }")
+                XCTAssertEqual(ready("source: '\(sourceB)'"), [stamped(4)])
+            } else {
+                frameLoaded()
+                XCTAssertEqual(postedWords(), bare(4))
+            }
+        }
+    }
+
+    /// The host page's bare `ready` is the first of its load: a later
+    /// `ready` of that load names no load.
+    func testAReadyAfterTheBareOneOfItsLoadCarriesNone() {
+        load(sourceA, number: 3)
+        frameLoaded()
+        XCTAssertEqual(postedWords(), bare(3))
+        XCTAssertEqual(ready("source: '\(sourceA)'"), [unstamped])
+    }
+
     /// A frame `load` whose source was replaced before the page heard its
     /// document's words says nothing for either load.
     func testAFrameLoadOfASourceReplacedBeforeItsWordsAreInSaysNothing() {
