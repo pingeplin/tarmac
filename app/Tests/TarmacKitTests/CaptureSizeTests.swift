@@ -26,9 +26,9 @@ final class CaptureSizeTests: XCTestCase {
         }
     }
 
-    /// 2612.0002 "Size bound is measured per view": at zoom 0.25 the
-    /// picture is 7 px off the body's 556, and is taken; 1 px off the
-    /// view's height is the bound.
+    /// 2612.0002 "Size bound is measured per view": a 780 x 549 picture of
+    /// the 98 x 69 view (zoom 0.25) is 7 px off the body's 556 and is
+    /// accepted; 1 px off the view's height is the bound.
     func testSizeBoundIsMeasuredPerView() {
         let size = CaptureSize(tile: CGSize(width: 392, height: 310))
         let view = CGSize(width: 98, height: 69)

@@ -41,6 +41,8 @@ public struct CaptureSettle<Image: Equatable & Sendable>: Equatable, Sendable {
     private let size: CaptureSize
     private let deadline: Double
     private var width: Double
+    /// Every `snapshotWidth` this capture has used.
+    private var widths: Set<Double>
     private var rounds: CaptureRounds.Step4 = .waiting
     /// A snapshot taken at the target size, and its size in px.
     private struct Shot: Equatable, Sendable {
@@ -59,6 +61,7 @@ public struct CaptureSettle<Image: Equatable & Sendable>: Equatable, Sendable {
         self.size = size
         deadline = start + Double(budgetMs)
         width = size.snapshotWidth(scale: scale)
+        widths = [width]
     }
 
     private var html: Bool { kind == .html }
@@ -80,14 +83,14 @@ public struct CaptureSettle<Image: Equatable & Sendable>: Equatable, Sendable {
 
     /// A snapshot of a web view of `view` points came back. One not within
     /// 1 px of the target starts step 5 again at the width its scale gives,
-    /// and is refused when that width is the same, since the same picture
-    /// would come back; otherwise the run ends at two equal in a row, or at
-    /// the fifth.
+    /// and is refused when that width was used before, since the same
+    /// pictures would come back; otherwise the run ends at two equal in a
+    /// row, or at the fifth.
     public mutating func snapshot(_ image: Image, width: Int, height: Int, view: CGSize, at now: Double) -> [Action] {
         if let out = outOfBudget(now) { return out }
         guard size.accepts(width: width, height: height, view: view) else {
             let next = size.snapshotWidth(scale: CaptureSize.scale(imageWidth: width, snapshotWidth: self.width))
-            guard next != self.width else {
+            guard widths.insert(next).inserted else {
                 return failed("the snapshot is \(width)x\(height) px, not \(size.width)x\(size.height(view: view))")
             }
             self.width = next

@@ -291,8 +291,8 @@ final class CaptureSettleTests: XCTestCase {
     }
 
     /// 2612.0002 "Height follows the view's aspect", the settle's half: a
-    /// 392 x 310 card in a 98 x 69 pt view (zoom 0.25, 1x) is taken at 549 px
-    /// high, with no retake.
+    /// 392 x 310 card in a 98 x 69 pt view accepts a 780 x 549 snapshot,
+    /// with no retake.
     func testAPictureOfTheViewsAspectIsTaken() {
         let small = CaptureSize(tile: CGSize(width: 392, height: 310))
         let zoomed = CGSize(width: 98, height: 69)
@@ -326,5 +326,22 @@ final class CaptureSettleTests: XCTestCase {
         XCTAssertEqual(
             halfPoint.snapshot("wrong", width: 1197, height: 745, view: CGSize(width: 598.4, height: 368.6), at: 50),
             [.refuse("the picture could not be taken: the snapshot is 1197x745 px, not 1197x737")])
+    }
+
+    /// 2612.0002 "Retake that cannot help refuses", a cycle: measured on 1x
+    /// for a 98 x 69 pt view (zoom 0.25), `snapshotWidth` 780 gives a
+    /// 1560 x 1099 image and 390 gives 390 x 274, so the scale taken from
+    /// the image swaps 2 and 1 for ever. A width already used refuses.
+    func testARetakeToAWidthAlreadyUsedRefuses() {
+        let small = CaptureSize(tile: CGSize(width: 392, height: 310))
+        let zoomed = CGSize(width: 98, height: 69)
+        var capture = Settle(kind: .markdown, size: small, scale: 1, budgetMs: 8000, start: 0)
+        _ = capture.begin()
+        XCTAssertEqual(capture.settled(at: 50), [.snapshot(width: 780, at: 50)])
+        XCTAssertEqual(
+            capture.snapshot("2x", width: 1560, height: 1099, view: zoomed, at: 50), [.snapshot(width: 390, at: 50)])
+        XCTAssertEqual(
+            capture.snapshot("1x", width: 390, height: 274, view: zoomed, at: 60),
+            [.refuse("the picture could not be taken: the snapshot is 390x274 px, not 780x549")])
     }
 }
