@@ -44,11 +44,11 @@ pub(crate) async fn write_frames(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fixtures::MS;
     use tokio::io::DuplexStream;
 
     const LIMIT: Duration = Duration::from_millis(200);
     const MARGIN: Duration = Duration::from_millis(500);
-    const MS: Duration = Duration::from_millis(1);
 
     fn frame_of(n: usize) -> Msg {
         Msg::Err { msg: format!("frame {n} {}", "x".repeat(64)) }

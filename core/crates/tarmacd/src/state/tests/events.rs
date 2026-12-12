@@ -147,7 +147,7 @@ async fn the_cwd_reads_of_the_terms_list_run_at_the_same_time() {
 
     let daemon = r.daemon.clone();
     let all_held = || r.fs.held(Call::PidCwd) == 4;
-    let rows = r.watchdog().ends_at(LIMIT, all_held, async move { daemon.terms_list().await }).await;
+    let rows = r.paused().ends_at(LIMIT, all_held, async move { daemon.terms_list().await }).await;
 
     assert_eq!(rows.iter().map(|row| row.term_id.as_str()).collect::<Vec<_>>(), ["t1", "t2", "t3", "t4"]);
     assert!(rows.iter().all(|row| row.cwd.is_none() && row.proc.is_some()), "{rows:?}");

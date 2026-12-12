@@ -36,7 +36,7 @@ async fn spawn_pwd(
 async fn spawn_pwd_paused(r: &mut Rig, call: Call, cwd: Option<&Path>, inherit_cwd_from: Option<&str>) {
     r.pause();
     let step = spawn_step(&r.daemon, "t1", PWD, SpawnOpts { cwd, inherit_cwd_from, ..Default::default() });
-    r.watchdog().ends_at(LIMIT, || r.fs.held(call) == 1, step).await;
+    r.paused().ends_at(LIMIT, || r.fs.held(call) == 1, step).await;
     tokio::time::resume();
 }
 

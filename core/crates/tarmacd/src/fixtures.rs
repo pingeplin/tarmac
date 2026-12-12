@@ -237,7 +237,8 @@ pub(crate) fn stuck_fs() -> (Arc<StuckFs>, std::sync::mpsc::Sender<()>) {
     (fs, release)
 }
 
-/// How long a paused test may run in real time before its watchdog fires.
+/// How long a paused test's thread may go without starting a step before
+/// its watchdog fires.
 const WATCHDOG_LIMIT: Duration = Duration::from_secs(10);
 
 /// The most real time one step of a paused test waits for anything. It is
@@ -247,41 +248,73 @@ const REAL_WAIT: Duration = Duration::from_secs(5);
 /// How long in real time a paused test watches what must stay so.
 const QUIET: Duration = Duration::from_millis(100);
 
+/// The yields after each ms of paused time: a timer's wake reaches the
+/// test through a few tasks in turn (the timer's, a `JoinSet`'s, the op's),
+/// and each yield runs every task that is ready once.
+const YIELDS_PER_MS: usize = 16;
+
 pub(crate) const MS: Duration = Duration::from_millis(1);
 
-/// Owns the release of a `stuck_fs` while the test runs on paused time, on
-/// the one thread of a `current_thread` runtime. A held call made on that
-/// thread blocks the test's own task, which then never fails: the watchdog
-/// releases the held calls after `WATCHDOG_LIMIT` of real time, and the test
-/// fails on its next check. Its drop releases them at once.
-pub(crate) struct Watchdog {
-    _stop: std::sync::mpsc::Sender<()>,
+/// Owns the release of a `stuck_fs`. A held call made on the one thread of
+/// a `current_thread` runtime blocks the test's own task, which then never
+/// fails: when no step has started for `WATCHDOG_LIMIT` of real time, the
+/// watchdog releases the held calls, and the test fails on its next check.
+/// Its drop releases them at once.
+struct Watchdog {
+    kick: std::sync::mpsc::Sender<()>,
     fired: Arc<AtomicBool>,
 }
 
 impl Watchdog {
-    pub(crate) fn arm(release: std::sync::mpsc::Sender<()>) -> Self {
-        let (stop, stopped) = std::sync::mpsc::channel::<()>();
+    fn arm(release: std::sync::mpsc::Sender<()>) -> Self {
+        let (kick, kicks) = std::sync::mpsc::channel::<()>();
         let fired = Arc::new(AtomicBool::new(false));
         let flag = fired.clone();
         std::thread::spawn(move || {
-            if stopped.recv_timeout(WATCHDOG_LIMIT) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
-                flag.store(true, Ordering::SeqCst);
-            }
+            let end = loop {
+                match kicks.recv_timeout(WATCHDOG_LIMIT) {
+                    Ok(()) => {}
+                    Err(end) => break end,
+                }
+            };
+            flag.store(end == std::sync::mpsc::RecvTimeoutError::Timeout, Ordering::SeqCst);
             drop(release);
         });
-        Watchdog { _stop: stop, fired }
+        Watchdog { kick, fired }
     }
 
-    pub(crate) fn check(&self) {
+    /// A step starts: the watchdog's limit starts again.
+    fn kick(&self) {
+        let _ = self.kick.send(());
+    }
+
+    fn check(&self) {
         assert!(
             !self.fired.load(Ordering::SeqCst),
             "the watchdog released the held calls after {WATCHDOG_LIMIT:?}: a held call blocked the runtime's thread"
         );
     }
+}
 
-    /// Yields until `done`, within `REAL_WAIT`: paused time ends no wait.
+/// A test on paused tokio time, which only the test moves, in steps that
+/// wait in real time for what paused time cannot end.
+pub(crate) struct Paused(Watchdog);
+
+impl Paused {
+    /// Pauses time, and hands `release`, the sender of a `stuck_fs`, to a
+    /// watchdog.
+    pub(crate) fn start(release: std::sync::mpsc::Sender<()>) -> Self {
+        tokio::time::pause();
+        Paused(Watchdog::arm(release))
+    }
+
+    pub(crate) fn check(&self) {
+        self.0.check();
+    }
+
+    /// Yields until `done`, within `REAL_WAIT`.
     pub(crate) async fn until(&self, what: &str, done: impl Fn() -> bool) {
+        self.0.kick();
         let deadline = std::time::Instant::now() + REAL_WAIT;
         while !done() {
             self.check();
@@ -294,26 +327,42 @@ impl Watchdog {
     /// Fails when `holds` turns false within `QUIET` of real time: what
     /// would turn it can be on a blocking thread, in real time.
     pub(crate) async fn stays(&self, what: &str, holds: impl Fn() -> bool) {
+        self.0.kick();
         let quiet = std::time::Instant::now() + QUIET;
         while std::time::Instant::now() < quiet {
+            self.check();
             assert!(holds(), "{what}: no longer so");
             tokio::task::yield_now().await;
         }
+        self.check();
     }
 
-    /// From now, on paused time: `task` is not done 1 ms before `limit`,
-    /// and is done 1 ms after it. A timer fires at the runtime's first ms
-    /// tick at or after its deadline, and a clock paused mid-run is between
-    /// two ticks: up to 1 ms late.
+    /// Moves time on by `by` one ms at a time, as a clock does, and lets
+    /// each task its timers woke run: a timer set on the way fires in its
+    /// own ms.
+    pub(crate) async fn pass(&self, by: Duration) {
+        self.0.kick();
+        for _ in 0..by.as_millis() {
+            tokio::time::advance(MS).await;
+            for _ in 0..YIELDS_PER_MS {
+                tokio::task::yield_now().await;
+            }
+        }
+        self.check();
+    }
+
+    /// From now: `task` is not done 1 ms before `limit`, and is done 1 ms
+    /// after it. A timer fires at the runtime's first ms tick at or after
+    /// its deadline, and a clock paused mid-run is between two ticks: up to
+    /// 1 ms late.
     pub(crate) async fn ends_after<T>(&self, limit: Duration, task: &tokio::task::JoinHandle<T>) {
-        pass_time(limit - MS).await;
+        self.pass(limit - MS).await;
         self.stays(&format!("not done before {limit:?}"), || !task.is_finished()).await;
-        pass_time(2 * MS).await;
+        self.pass(2 * MS).await;
         self.until("the end", || task.is_finished()).await;
     }
 
-    /// Runs `op` on paused time, and `ends_after` its `limit` from when
-    /// `in_flight` holds.
+    /// Runs `op`, and `ends_after` its `limit` from when `in_flight` holds.
     pub(crate) async fn ends_at<T: Send + 'static>(
         &self,
         limit: Duration,
@@ -324,19 +373,9 @@ impl Watchdog {
         let task = tokio::spawn(op);
         self.until("the held calls", in_flight).await;
         self.ends_after(limit, &task).await;
+        // Only the test moved time: an auto-advance would show here.
         assert_eq!(started.elapsed(), limit + MS);
         task.await.unwrap()
-    }
-}
-
-/// Moves paused time on by `by` one ms at a time, as a clock does, and lets
-/// each task its timers woke run: a timer set on the way fires in its own ms.
-pub(crate) async fn pass_time(by: Duration) {
-    for _ in 0..by.as_millis() {
-        tokio::time::advance(MS).await;
-        for _ in 0..16 {
-            tokio::task::yield_now().await;
-        }
     }
 }
 

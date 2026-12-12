@@ -71,10 +71,11 @@ async fn a_held_cwd_read_ends_the_shutdown_save_at_its_budget() {
     r.fs.hold_pid(pid_of(&r.daemon, "T3").await);
     r.pause();
 
-    // Two held reads share one deadline: a wait per read ends later.
+    // Two held reads, so that reads made one after another never have both
+    // in flight, and the test fails.
     let daemon = r.daemon.clone();
     let both_held = || r.fs.held(Call::PidCwd) == 2;
-    r.watchdog().ends_at(terms::SHUTDOWN_CWD_BUDGET, both_held, async move { daemon.final_save().await }).await;
+    r.paused().ends_at(terms::SHUTDOWN_CWD_BUDGET, both_held, async move { daemon.final_save().await }).await;
 
     let saved = r.saved();
     let records = &saved["boards"][0]["term_records"];

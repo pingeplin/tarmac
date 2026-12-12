@@ -517,20 +517,20 @@ mod tests {
         let docs: Vec<PathBuf> = (0..4).map(|i| write_doc(tmp.0.join(format!("gone/{i}.md")))).collect();
         let (reader, stuck, release) = stuck_reader();
         stuck.hold(Call::Stamp, &tmp.0.join("gone"));
-        tokio::time::pause();
-        let watchdog = Watchdog::arm(release);
+        let paused = Paused::start(release);
 
         let started = Instant::now();
         let look = tokio::spawn(async move { reader.stamps(docs).await });
-        watchdog.until("the batch's held read", || stuck.held(Call::Stamp) == 1).await;
-        pass_time(LIMIT - MS).await;
-        watchdog.stays("the batch waits on its held read", || stuck.held(Call::Stamp) == 1).await;
+        paused.until("the batch's held read", || stuck.held(Call::Stamp) == 1).await;
+        paused.pass(LIMIT - MS).await;
+        paused.stays("the batch waits on its held read", || stuck.held(Call::Stamp) == 1).await;
         // The batch's timer fires at the tick after LIMIT, and the one of the
         // read it then leaves at the tick after that (`ends_after`).
-        pass_time(3 * MS).await;
-        watchdog.until("the held reads apart", || stuck.held(Call::Stamp) == 4).await;
-        watchdog.ends_after(LIMIT, &look).await;
+        paused.pass(3 * MS).await;
+        paused.until("the held reads apart", || stuck.held(Call::Stamp) == 4).await;
+        paused.ends_after(LIMIT, &look).await;
 
+        // Only the test moved time: an auto-advance would show here.
         assert_eq!(started.elapsed(), 2 * LIMIT + 3 * MS);
         assert_eq!(look.await.unwrap(), HashMap::new());
     }
