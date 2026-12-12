@@ -548,6 +548,7 @@ impl Daemon {
 }
 
 mod reports;
+mod requests;
 mod resumes;
 mod subscriptions;
 mod term_news;

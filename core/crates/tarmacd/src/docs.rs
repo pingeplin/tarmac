@@ -88,18 +88,7 @@ pub(crate) async fn handle_push(
     value: String,
 ) -> Result<(), String> {
     serde_json::from_str::<serde_json::Value>(&value).map_err(|e| format!("not one JSON value: {e}"))?;
-    let given = Path::new(raw_path);
-    if !given.is_absolute() {
-        return Err(format!("path is not absolute: {raw_path}"));
-    }
-    let open = daemon.boards.lock().await.doc_key(given).cloned();
-    let key = if let Some(key) = open {
-        key
-    } else {
-        let path = cached_resolve(daemon.gate(), resolved, raw_path).await?;
-        let open = daemon.boards.lock().await.doc_key(&path).cloned();
-        open.ok_or_else(|| format!("not an open doc: {raw_path}"))?
-    };
+    let key = open_doc_key(daemon, resolved, raw_path).await?;
     let event = Msg::DocEvent { path: key.to_string_lossy().into_owned(), value };
     // A frame over the limit would end the app's connection when it is
     // written (`conn::app_session`), after this push had been acked.
@@ -110,6 +99,25 @@ pub(crate) async fn handle_push(
         return Err("no app is connected".into());
     }
     Ok(())
+}
+
+/// The registry key of the open doc that `raw_path`, absolute, names on any
+/// board: as given, else as resolved.
+pub(crate) async fn open_doc_key(
+    daemon: &Daemon,
+    resolved: &mut HashMap<PathBuf, PathBuf>,
+    raw_path: &str,
+) -> Result<PathBuf, String> {
+    let given = Path::new(raw_path);
+    if !given.is_absolute() {
+        return Err(format!("path is not absolute: {raw_path}"));
+    }
+    if let Some(key) = daemon.boards.lock().await.doc_key(given).cloned() {
+        return Ok(key);
+    }
+    let path = cached_resolve(daemon.gate(), resolved, raw_path).await?;
+    let open = daemon.boards.lock().await.doc_key(&path).cloned();
+    open.ok_or_else(|| format!("not an open doc: {raw_path}"))
 }
 
 /// The resolved path of `raw_path`: the one this connection kept in
