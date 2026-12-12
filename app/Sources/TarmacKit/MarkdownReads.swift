@@ -47,19 +47,30 @@ public struct MarkdownReads: Equatable, Sendable {
         return settle.asked
     }
 
-    public mutating func ended(_ read: Int, _ contents: Result<Data, any Error>, path: String) -> Taken {
+    /// What a read gave, made off the main thread: the text to show, a note
+    /// for a file it could not read, and whether the file was not there.
+    public struct Outcome: Sendable {
+        public let text: String
+        let gone: Bool
+
+        public init(_ contents: Result<Data, any Error>, path: String) {
+            text = DocSource.markdown(path: path, contents: contents)
+            if case .failure(let error) = contents { gone = FileBytes.isGone(error) } else { gone = false }
+        }
+    }
+
+    public mutating func ended(_ read: Int, _ outcome: Outcome) -> Taken {
         guard reads.isCurrent(read) else { return .stale }
         settle.ended = read
-        if captureOnly, case .failure(let error) = contents, FileBytes.isGone(error) {
+        if captureOnly && outcome.gone {
             settle.gone = read
             return .gone
         }
-        let read = DocSource.markdown(path: path, contents: contents)
-        if captureOnly && read == text { return .same }
-        text = read
+        if captureOnly && outcome.text == text { return .same }
+        text = outcome.text
         settle.shown = settle.ended
         settle.rendered = false
-        return .render(read)
+        return .render(outcome.text)
     }
 
     /// The page is asked for again: nothing is rendered on it yet.

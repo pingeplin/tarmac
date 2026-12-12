@@ -15,7 +15,7 @@ final class MarkdownReadsTests: XCTestCase {
         reads.pageLoading()
         reads.pageLoaded()
         let read = reads.read(capture: false)
-        XCTAssertEqual(reads.ended(read, bytes("# A"), path: path), .render("# A"))
+        XCTAssertEqual(reads.ended(read, .init(bytes("# A"), path: path)), .render("# A"))
         reads.rendered(read: read, page: 1)
         return reads
     }
@@ -26,20 +26,21 @@ final class MarkdownReadsTests: XCTestCase {
     func testACapturesReadOfTheShownTextRendersNothing() {
         var reads = shown()
         let capture = reads.read(capture: true)
-        XCTAssertEqual(reads.ended(capture, bytes("# A"), path: path), .same)
+        XCTAssertEqual(reads.ended(capture, .init(bytes("# A"), path: path)), .same)
         XCTAssertEqual(reads.settle.ended, capture)
         XCTAssertEqual(reads.settle.shown, 1)
         XCTAssertTrue(reads.settle.rendered)
 
         let other = reads.read(capture: true)
-        XCTAssertEqual(reads.ended(other, bytes("# B"), path: path), .render("# B"))
+        XCTAssertEqual(reads.ended(other, .init(bytes("# B"), path: path)), .render("# B"))
         XCTAssertEqual(reads.settle.shown, other)
         XCTAssertFalse(reads.settle.rendered, "its render has not ended")
         reads.rendered(read: other, page: 1)
         XCTAssertTrue(reads.settle.rendered)
 
         let change = reads.read(capture: false)
-        XCTAssertEqual(reads.ended(change, bytes("# B"), path: path), .render("# B"), "a change renders as today")
+        XCTAssertEqual(
+            reads.ended(change, .init(bytes("# B"), path: path)), .render("# B"), "a change renders as today")
     }
 
     /// A render that is still running when the capture's equal read ends is
@@ -49,9 +50,9 @@ final class MarkdownReadsTests: XCTestCase {
         reads.pageLoading()
         reads.pageLoaded()
         let first = reads.read(capture: false)
-        _ = reads.ended(first, bytes("# A"), path: path)
+        _ = reads.ended(first, .init(bytes("# A"), path: path))
         let capture = reads.read(capture: true)
-        XCTAssertEqual(reads.ended(capture, bytes("# A"), path: path), .same)
+        XCTAssertEqual(reads.ended(capture, .init(bytes("# A"), path: path)), .same)
         XCTAssertFalse(reads.settle.rendered)
         reads.rendered(read: first, page: 1)
         XCTAssertTrue(reads.settle.rendered)
@@ -64,8 +65,8 @@ final class MarkdownReadsTests: XCTestCase {
         let capture = reads.read(capture: true)
         let change = reads.read(capture: false)
         XCTAssertEqual(reads.settle.asked, change)
-        XCTAssertEqual(reads.ended(change, bytes("# C"), path: path), .render("# C"))
-        XCTAssertEqual(reads.ended(capture, bytes("# B"), path: path), .stale)
+        XCTAssertEqual(reads.ended(change, .init(bytes("# C"), path: path)), .render("# C"))
+        XCTAssertEqual(reads.ended(capture, .init(bytes("# B"), path: path)), .stale)
         XCTAssertEqual(reads.settle.ended, change)
     }
 
@@ -75,12 +76,12 @@ final class MarkdownReadsTests: XCTestCase {
         var reads = shown()
         let none: Result<Data, any Error> = .failure(FileBytes.ReadError(code: ENOENT))
         let capture = reads.read(capture: true)
-        XCTAssertEqual(reads.ended(capture, none, path: path), .gone)
+        XCTAssertEqual(reads.ended(capture, .init(none, path: path)), .gone)
         XCTAssertEqual(reads.settle.gone, capture)
         XCTAssertEqual(reads.settle.shown, 1, "the page keeps what it shows")
 
         let change = reads.read(capture: false)
-        guard case .render(let note) = reads.ended(change, none, path: path) else { return XCTFail("no render") }
+        guard case .render(let note) = reads.ended(change, .init(none, path: path)) else { return XCTFail("no render") }
         XCTAssertTrue(note.contains("could not read \(path)"))
     }
 

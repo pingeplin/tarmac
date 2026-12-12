@@ -209,11 +209,7 @@ final class CaptureSettleTests: XCTestCase {
         _ = ok.reported(CaptureReport(), at: 200)
         ways["capture_ok"] = ok.encoded()
         var (snapshotError, _) = atSnapshots()
-        ways["snapshot error"] = snapshotError.failed("e")
-        var (encodeError, _) = atSnapshots()
-        _ = take(["A", "A"], &encodeError)
-        _ = encodeError.reported(CaptureReport(), at: 200)
-        ways["encode error"] = encodeError.failed("e")
+        ways["snapshot error"] = snapshotError.snapshotFailed("e")
         var (tooLarge, _) = atSnapshots()
         _ = take(["A", "A"], &tooLarge)
         _ = tooLarge.reported(CaptureReport(), at: 200)
@@ -235,7 +231,7 @@ final class CaptureSettleTests: XCTestCase {
             XCTAssertEqual(actions.filter { $0 == .closeCapture }.count, 1, way)
         }
         var (capture, _) = atSnapshots()
-        _ = capture.failed("e")
+        _ = capture.snapshotFailed("e")
         XCTAssertEqual(capture.budgetEnded(), [], "a second way out")
         XCTAssertEqual(capture.snapshot("A", width: 1196, height: 736, rect: view, at: 200), [], "a late snapshot")
     }
@@ -259,11 +255,12 @@ final class CaptureSettleTests: XCTestCase {
         XCTAssertTrue(markdown.isDone)
     }
 
-    /// 2612.0002 "Snapshot failure refuses with its reason".
+    /// 2612.0002 "Snapshot failure refuses with its reason". The app makes
+    /// the PNG of a snapshot before it gives it, so an encode error is a
+    /// snapshot's failure.
     func testSnapshotFailureRefusesWithItsReason() {
         let ways = waysOut()
         XCTAssertEqual(ways["snapshot error"], [.closeCapture, .refuse("the picture could not be taken: e")])
-        XCTAssertEqual(ways["encode error"], [.closeCapture, .refuse("the picture could not be taken: e")])
         XCTAssertEqual(ways["too large"], [.closeCapture, .refuse("the picture is too large (1196x736 px)")])
         XCTAssertEqual(ways["capture_ok"], [.closeCapture])
     }
@@ -273,6 +270,11 @@ final class CaptureSettleTests: XCTestCase {
         var capture = settle()
         _ = capture.begin()
         XCTAssertEqual(capture.pageEnded(), [.closeCapture, notLoaded])
+
+        var markdown = settle(.markdown)
+        _ = markdown.begin()
+        _ = markdown.docAsked(1, at: 10)
+        XCTAssertEqual(markdown.pageEnded(), [notLoaded], "a markdown card has no capture count")
     }
 
     /// 2612.0002 "App uses the budget from the frame".
@@ -407,6 +409,17 @@ final class CaptureSettleTests: XCTestCase {
         XCTAssertEqual(stillLoading.cardChanged(card(load: 0, starting: true), at: 20), [], "no load yet")
         XCTAssertEqual(stillLoading.cardChanged(card(starting: true, mtimeMs: 3), at: 20), [], "a load starts")
         XCTAssertEqual(stillLoading.cardChanged(card(), at: 30), [.startRounds])
+
+        var session = HTMLCardSession(html: htmlPath)
+        _ = session.pageLoaded()
+        let versionZero = CardURL.src(path: htmlPath, mtimeMs: nil)
+        XCTAssertTrue(versionZero.hasSuffix("?v=0"))
+        _ = session.show(versionZero)
+        _ = session.statted(5)
+        _ = session.handle(.ready(meta: nil, data: nil, load: 1), borrowed: false)
+        _ = session.handle(.loaded(load: 1), borrowed: false)
+        var recorded = statted()
+        XCTAssertEqual(recorded.cardChanged(session.settle, at: 20), [.startRounds], "a ?v=0 card is current too")
     }
 
     /// 2612.0002 "HTML card that missed a change reloads once".
@@ -635,5 +648,26 @@ final class CaptureSettleTests: XCTestCase {
         var done = rendering
         done.rendered = true
         XCTAssertEqual(capture.readsChanged(done, at: 30), [.snapshot(width: 598, at: 30)])
+    }
+
+    /// The shell's order: the card tells of its change before the ask's
+    /// number is back, and a markdown card tells of its reads before the
+    /// capture begins.
+    func testTheCardsWordBeforeTheAsksNumberAsksNoMore() {
+        var capture = statted()
+        XCTAssertEqual(capture.cardChanged(card(dataFile: data), at: 20), [.readData])
+        XCTAssertEqual(capture.cardChanged(card(dataFile: data, dataIdle: false), at: 20), [])
+        XCTAssertEqual(capture.dataAsked(1, at: 20), [])
+        XCTAssertEqual(capture.cardChanged(card(dataFile: data, dataEnded: 1), at: 30), [.startRounds])
+
+        var markdown = settle(.markdown)
+        XCTAssertEqual(markdown.readsChanged(rendered, at: 0), [], "before the capture's read")
+        XCTAssertEqual(markdown.begin(), [.readDoc])
+        var asked = rendered
+        asked.asked = 2
+        XCTAssertEqual(markdown.readsChanged(asked, at: 10), [], "the read is out, its number not back")
+        XCTAssertEqual(markdown.docAsked(2, at: 10), [])
+        asked.ended = 2
+        XCTAssertEqual(markdown.readsChanged(asked, at: 20), [.snapshot(width: 598, at: 20)], "an equal read")
     }
 }

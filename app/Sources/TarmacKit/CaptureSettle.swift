@@ -252,15 +252,10 @@ public struct CaptureSettle<Image: Equatable & Sendable>: Equatable, Sendable {
     /// The reply was sent.
     public mutating func encoded() -> [Action] { finish([]) }
 
-    /// A snapshot failed.
+    /// A snapshot failed, or its PNG could not be made.
     public mutating func snapshotFailed(_ reason: String) -> [Action] {
         guard snapshotBack() else { return [] }
         return refuse("the picture could not be taken: \(reason)")
-    }
-
-    /// The encode failed.
-    public mutating func failed(_ reason: String) -> [Action] {
-        refuse("the picture could not be taken: \(reason)")
     }
 
     public mutating func refuse(_ message: String) -> [Action] { finish([.refuse(message)]) }
