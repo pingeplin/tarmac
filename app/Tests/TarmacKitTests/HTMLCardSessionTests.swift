@@ -934,6 +934,9 @@ final class HTMLCardSessionTests: XCTestCase {
         XCTAssertFalse(session.settle.ready)
         _ = session.handle(.ready(meta: nil, data: nil, load: 2), borrowed: false)
         XCTAssertTrue(session.settle.ready)
+        _ = session.handle(.loaded(load: 2), borrowed: false)
+        _ = session.handle(.loaded(load: 1), borrowed: false)
+        XCTAssertTrue(session.settle.loaded, "an old load's end that comes late takes nothing away")
     }
 
     /// A card that named `stats.json` in its current load, culled, with a
