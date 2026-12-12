@@ -9,15 +9,13 @@ use tarmac_protocol::{Msg, refuse_term_new_cmd};
 use crate::boards::BoardId;
 
 use super::Daemon;
-use super::requests::{APP_WENT_AWAY, Answer, Requests};
+use super::requests::{Answer, NO_APP, Requests};
 
 /// How long the daemon waits for the app, inside the cli's own 5 s, so that
 /// only a daemon that predates `term_new` leaves the cli unanswered (D10).
 pub(crate) const TERM_NEW_APP_WAIT: Duration = Duration::from_secs(4);
 const _: () = assert!(TERM_NEW_APP_WAIT.as_millis() < tarmac_protocol::DAEMON_WAIT.as_millis());
 
-pub(super) const NO_APP: &str = "no app connected";
-pub(super) const APP_DID_NOT_ANSWER: &str = "the app did not answer";
 pub(super) const TERM_DID_NOT_START: &str = "the terminal did not start";
 
 /// The `term_new` requests forwarded to the app.
@@ -43,25 +41,15 @@ impl Daemon {
         let folder = tokio::time::timeout_at(deadline, self.term_new_folder(&cwd)).await;
         folder.unwrap_or_else(|_| Err(format!("not a directory: {cwd}")))?;
         let (term_id, board_id) = self.term_new_board(term_id).await;
-        // Under the app lock: the request belongs to the connection it is
-        // pushed to, which `install_app` and `remove_app` end with the lock held.
-        let (req_id, rx, tx) = {
-            let slot = self.app.lock().await;
-            let Some(slot) = slot.as_ref() else { return Err(NO_APP.into()) };
-            let (req_id, rx) = self.term_news.wait(slot.generation);
-            (req_id, rx, slot.tx.clone())
-        };
-        let msg = Msg::TermNew { req_id: Some(req_id), cmd, cwd, term_id, board_id: Some(board_id) };
-        let answer = async {
-            if tx.send(msg).await.is_err() {
-                return Err(NO_APP.to_string());
-            }
-            rx.await.unwrap_or_else(|_| Err(APP_WENT_AWAY.into()))
-        };
-        let answer = tokio::time::timeout_at(deadline, answer).await.unwrap_or_else(|_| Err(APP_DID_NOT_ANSWER.into()));
-        // A no-op after an answer, which took the request.
-        self.term_news.take(req_id);
-        answer
+        self.term_news
+            .forward(&self.app, deadline, |req_id| Msg::TermNew {
+                req_id: Some(req_id),
+                cmd,
+                cwd,
+                term_id,
+                board_id: Some(board_id),
+            })
+            .await
     }
 
     /// The app's answer to request `req_id`. An `Ok` names a terminal the

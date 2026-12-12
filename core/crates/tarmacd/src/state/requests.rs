@@ -4,9 +4,15 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use tokio::sync::oneshot;
+use tarmac_protocol::Msg;
+use tokio::sync::{Mutex, oneshot};
+use tokio::time::Instant;
 
+use super::AppSlot;
+
+pub(super) const NO_APP: &str = "no app connected";
 pub(super) const APP_WENT_AWAY: &str = "the app went away";
+pub(super) const APP_DID_NOT_ANSWER: &str = "the app did not answer";
 
 /// An answer, or the line the cli prints.
 pub(crate) type Answer<T> = Result<T, String>;
@@ -35,6 +41,34 @@ impl<T> Requests<T> {
         let (answer, rx) = oneshot::channel();
         self.waiting.lock().expect("requests lock").insert(req_id, Waiting { generation, answer });
         (req_id, rx)
+    }
+
+    /// The request `request(req_id)` pushed to the app in `app`, and its
+    /// answer by `deadline`, which also bounds the push.
+    pub(super) async fn forward(
+        &self,
+        app: &Mutex<Option<AppSlot>>,
+        deadline: Instant,
+        request: impl FnOnce(u64) -> Msg,
+    ) -> Answer<T> {
+        // Under the app lock: the request belongs to the connection it is
+        // pushed to, which `install_app` and `remove_app` end with the lock held.
+        let (req_id, rx, tx) = {
+            let slot = app.lock().await;
+            let Some(slot) = slot.as_ref() else { return Err(NO_APP.into()) };
+            let (req_id, rx) = self.wait(slot.generation);
+            (req_id, rx, slot.tx.clone())
+        };
+        let answer = async {
+            if tx.send(request(req_id)).await.is_err() {
+                return Err(NO_APP.to_string());
+            }
+            rx.await.unwrap_or_else(|_| Err(APP_WENT_AWAY.into()))
+        };
+        let answer = tokio::time::timeout_at(deadline, answer).await.unwrap_or_else(|_| Err(APP_DID_NOT_ANSWER.into()));
+        // A no-op after an answer, which took the request.
+        self.take(req_id);
+        answer
     }
 
     pub(super) fn take(&self, req_id: u64) -> Option<oneshot::Sender<Answer<T>>> {

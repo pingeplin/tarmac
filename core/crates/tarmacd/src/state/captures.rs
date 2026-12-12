@@ -8,8 +8,7 @@ use std::time::Duration;
 use tarmac_protocol::{CAPTURE_DAEMON_WAIT, Msg};
 
 use super::Daemon;
-use super::requests::{APP_WENT_AWAY, Answer, Requests};
-use super::term_news::{APP_DID_NOT_ANSWER, NO_APP};
+use super::requests::{Answer, Requests};
 
 /// The `capture` requests forwarded to the app; an answer is the cli's
 /// `capture_ok`.
@@ -35,30 +34,16 @@ impl Daemon {
         if board_ids.is_empty() {
             return Err(format!("not an open doc: {path}"));
         }
-        // Under the app lock: the request belongs to the connection it is
-        // pushed to, which `install_app` and `remove_app` end with the lock held.
-        let (req_id, rx, tx) = {
-            let slot = self.app.lock().await;
-            let Some(slot) = slot.as_ref() else { return Err(NO_APP.into()) };
-            let (req_id, rx) = self.captures.wait(slot.generation);
-            (req_id, rx, slot.tx.clone())
-        };
-        let msg = Msg::Capture {
-            req_id: Some(req_id),
-            board_ids: Some(board_ids),
-            path: key.to_string_lossy().into_owned(),
-            budget_ms: Some(APP_BUDGET.as_millis().try_into().expect("a budget of seconds")),
-        };
-        let answer = async {
-            if tx.send(msg).await.is_err() {
-                return Err(NO_APP.to_string());
-            }
-            rx.await.unwrap_or_else(|_| Err(APP_WENT_AWAY.into()))
-        };
-        let answer = tokio::time::timeout_at(deadline, answer).await.unwrap_or_else(|_| Err(APP_DID_NOT_ANSWER.into()));
-        // A no-op after an answer, which took the request.
-        self.captures.take(req_id);
-        answer
+        let budget_ms = Some(APP_BUDGET.as_millis().try_into().expect("a budget of seconds"));
+        let path = key.to_string_lossy().into_owned();
+        self.captures
+            .forward(&self.app, deadline, |req_id| Msg::Capture {
+                req_id: Some(req_id),
+                board_ids: Some(board_ids),
+                path,
+                budget_ms,
+            })
+            .await
     }
 
     /// The app's answer to request `req_id`, the cli's `capture_ok` or the
