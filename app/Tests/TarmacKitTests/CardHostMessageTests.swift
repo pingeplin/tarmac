@@ -31,7 +31,8 @@ final class CardHostMessageTests: XCTestCase {
         XCTAssertEqual(object["tarmac"] as? String, "fonts")
     }
 
-    /// 2612.0002 "Host messages for a capture encode".
+    /// 2612.0002 "Host messages for a capture encode", and the ask's id of
+    /// "Answer goes to the ask with its id".
     func testHostMessagesForACaptureEncode() throws {
         XCTAssertEqual(
             CardHostMessage.capture(open: true, drawn: false).json, #"{"tarmac":"capture","open":true,"drawn":false}"#)

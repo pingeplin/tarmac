@@ -207,8 +207,8 @@ final class CaptureRoundsTests: XCTestCase {
         XCTAssertEqual(rounds.answered(asked), next)
     }
 
-    /// 2612.0002: a step 4 that ended, by a report or at its limit at a
-    /// tick, is given once.
+    /// 2612.0002 "Ended step four is given once": by a report, or at its
+    /// limit at a tick.
     func testAnEndedStepFourIsTakenOnce() {
         var rounds = CaptureRounds()
         let reported = rounds.open(at: 0)

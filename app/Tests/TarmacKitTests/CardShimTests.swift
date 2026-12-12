@@ -2287,7 +2287,7 @@ final class CardShimTests: XCTestCase {
         XCTAssertEqual(neverDrawn.number("fade.finishes"), 0, "Shim report names what is pending: finished")
     }
 
-    /// 2612.0002 "Shim report names what is pending": the report after an
+    /// 2612.0002 "Answer goes to the ask with its id": the report after an
     /// ask carries the ask's id, and an ask with no whole-number id gets none.
     func testTheReportAfterAnAskCarriesItsId() throws {
         let shim = try loadShim()

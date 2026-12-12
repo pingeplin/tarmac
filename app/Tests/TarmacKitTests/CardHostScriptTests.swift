@@ -533,7 +533,7 @@ final class CardHostScriptTests: XCTestCase {
         XCTAssertEqual(
             carried("{ \(report), ask: 7, source: '\(sourceA)' }") as? [NSDictionary],
             [["tarmac": "report", "ask": 7, "frame": true, "timer": false, "animation": false, "load": 3]],
-            "Host relays capture messages to the frame: the ask's id")
+            "Answer goes to the ask with its id: the host page carries it")
     }
 
     /// 2612.0002 "Host relays capture messages to the frame": the document
