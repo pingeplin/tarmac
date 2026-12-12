@@ -55,9 +55,6 @@ final class HTMLCardView: NSView, DocCardBody, ThemeFollowing, FontFollowing, WK
 
     private static let dataReads = DispatchQueue(
         label: "tarmac.card-data", qos: .userInitiated, attributes: .concurrent)
-    /// The session has one stat of a card out at a time.
-    private static let stats = DispatchQueue(
-        label: "tarmac.card-stat", qos: .userInitiated, attributes: .concurrent)
 
     // Read once: every HTML card loads the same host page and script.
     private static let scripts = [BundledResource.web("card-host.js").text]
@@ -313,15 +310,11 @@ final class HTMLCardView: NSView, DocCardBody, ThemeFollowing, FontFollowing, WK
         webView.alphaValue = 0
     }
 
-    /// Off the main thread: a file can be on a slow volume.
+    /// The session has one stat of a card out at a time.
     private func stat() {
-        let path = self.path
-        Self.stats.async { [weak self] in
-            let mtimeMs = FileMtimeMs.ofFile(atPath: path)
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                take(session.statted(mtimeMs))
-            }
+        FileStat.mtimeMs(ofFile: path) { [weak self] mtimeMs in
+            guard let self else { return }
+            take(session.statted(mtimeMs))
         }
     }
 

@@ -9,10 +9,6 @@ import WebKit
 /// lets go of its card's web view.
 @MainActor
 final class CardCapture {
-    /// Off the main thread: a file can be on a slow volume.
-    private static let stats = DispatchQueue(
-        label: "tarmac.capture-stat", qos: .userInitiated, attributes: .concurrent)
-
     private let reqID: UInt64
     private let boardID: String
     private let view: WKWebView
@@ -123,15 +119,9 @@ final class CardCapture {
     }
 
     private func stat() {
-        let path = self.path
-        Self.stats.async { [weak self] in
-            let mtimeMs = FileMtimeMs.ofFile(atPath: path)
-            DispatchQueue.main.async { [weak self] in
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    self.run(self.settle.statted(mtimeMs, at: CaptureClock.now))
-                }
-            }
+        FileStat.mtimeMs(ofFile: path) { [weak self] mtimeMs in
+            guard let self else { return }
+            run(settle.statted(mtimeMs, at: CaptureClock.now))
         }
     }
 
