@@ -26,9 +26,15 @@ public struct CaptureSize: Equatable, Sendable {
     /// The `snapshotWidth` that gives W pixels at a backing `scale`.
     public func snapshotWidth(scale: Double) -> Double { Double(width) / scale }
 
-    /// Either side may come out 1 px off the one computed here.
-    public func accepts(width: Int, height: Int, view: CGSize) -> Bool {
-        guard let expected = self.height(view: view) else { return false }
+    /// Either side may come out 1 px off W and the height WebKit gives for
+    /// `snapshotWidth` (W at 1x when none is named): scale x floor(point
+    /// height), the scale being the image's pixels per whole point of width.
+    /// On 2x that floor is up to 2 px under round(W x aspect) (measured).
+    public func accepts(width: Int, height: Int, view: CGSize, snapshotWidth: Double? = nil) -> Bool {
+        guard self.height(view: view) != nil else { return false }
+        let points = snapshotWidth ?? Double(self.width)
+        let scale = max(1, (Double(width) / points.rounded(.down)).rounded())
+        let expected = Int(scale * (points * view.height / view.width).rounded(.down))
         return abs(width - self.width) <= 1 && abs(height - expected) <= 1
     }
 

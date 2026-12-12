@@ -88,7 +88,7 @@ public struct CaptureSettle<Image: Equatable & Sendable>: Equatable, Sendable {
     /// row, or at the fifth.
     public mutating func snapshot(_ image: Image, width: Int, height: Int, view: CGSize, at now: Double) -> [Action] {
         if let out = outOfBudget(now) { return out }
-        guard size.accepts(width: width, height: height, view: view) else {
+        guard size.accepts(width: width, height: height, view: view, snapshotWidth: self.width) else {
             let next = size.snapshotWidth(scale: CaptureSize.scale(imageWidth: width, snapshotWidth: self.width))
             guard widths.insert(next).inserted else {
                 return failed(

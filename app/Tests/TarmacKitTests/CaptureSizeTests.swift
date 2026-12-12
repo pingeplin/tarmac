@@ -56,6 +56,21 @@ final class CaptureSizeTests: XCTestCase {
         }
     }
 
+    /// 2612.0002 "Size bound is measured per view", on a 2x screen: WebKit
+    /// gives scale x floor(point height), so a fraction of .75 or more is
+    /// 2 px under round(W x aspect). Measured: a 390 x 278 view asked at 784
+    /// gave 1568 x 1116 (558.85 points high); at 390.5 it gave 780 x 548.
+    func testATwoTimesPictureFloorsItsPointHeight() {
+        let wide = CaptureSize(tile: CGSize(width: 786, height: 310))
+        let view = CGSize(width: 390, height: 278)
+        XCTAssertTrue(wide.accepts(width: 1568, height: 1116, view: view, snapshotWidth: 784))
+        XCTAssertFalse(wide.accepts(width: 1568, height: 1113, view: view, snapshotWidth: 784), "3 px under")
+        let size = CaptureSize(tile: CGSize(width: 392, height: 310))
+        let small = CGSize(width: 98, height: 69)
+        XCTAssertTrue(size.accepts(width: 780, height: 548, view: small, snapshotWidth: 390.5))
+        XCTAssertTrue(size.accepts(width: 780, height: 548, view: small, snapshotWidth: 390))
+    }
+
     /// 2612.0002 "Size bound is measured per view": a view with no width
     /// gives no height to accept, and no trap.
     func testAViewWithNoWidthAcceptsNoPicture() {
