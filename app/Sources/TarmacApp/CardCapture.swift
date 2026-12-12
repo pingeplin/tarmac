@@ -35,7 +35,8 @@ final class CardCapture {
             window: view.window.map { Double($0.backingScaleFactor) },
             screen: NSScreen.main.map { Double($0.backingScaleFactor) })
         settle = CaptureSettle(
-            kind: html == nil ? .markdown : .html, size: CaptureSize(tile: tile), scale: scale, budgetMs: budgetMs,
+            kind: html == nil ? .markdown : .html, path: "", size: CaptureSize(tile: tile), scale: scale,
+            budgetMs: budgetMs,
             start: CaptureClock.now)
         after(Double(budgetMs)) { $0.run($0.settle.budgetEnded()) }
     }
@@ -60,8 +61,8 @@ final class CardCapture {
         switch action {
         case .openCapture:
             capture = html?.openCapture(listener)
-        case .settle:
-            after(Self.settleWait) { $0.run($0.settle.settled(at: CaptureClock.now)) }
+        case .stat, .bringUp, .readData, .readDoc:
+            break
         case .startRounds:
             if let capture { html?.captureLoop.startWindow(capture) }
         case .ask(let within):

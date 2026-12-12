@@ -13,8 +13,31 @@ final class CaptureSettleTests: XCTestCase {
     private let view = CGSize(width: 598, height: 368)
     private let notLoaded = Action.refuse("the card did not finish loading; retry")
 
+    private let htmlPath = "/w/doc.html"
+    private let markdownPath = "/w/doc.md"
+
     private func settle(_ kind: Settle.Kind = .html, budgetMs: UInt64 = 8000) -> Settle {
-        Settle(kind: kind, size: size, scale: 2, budgetMs: budgetMs, start: 0)
+        make(kind, size: size, scale: 2, budgetMs: budgetMs)
+    }
+
+    private func make(_ kind: Settle.Kind, size: CaptureSize, scale: Double, budgetMs: UInt64 = 8000) -> Settle {
+        Settle(
+            kind: kind, path: kind == .html ? htmlPath : markdownPath, size: size, scale: scale, budgetMs: budgetMs,
+            start: 0)
+    }
+
+    /// An HTML card at load 1, current with its file at mtime 5, ready and
+    /// loaded, with no data file.
+    private let current = HTMLCardSession.Settle(load: 1, mtimeMs: 5, ready: true, loaded: true)
+    /// A markdown card whose page is up and shows its read 1, rendered.
+    private let rendered = MarkdownReads.Settle(page: 1, pageUp: true, asked: 1, ended: 1, shown: 1, rendered: true)
+
+    /// Gives a capture just begun what settles it at `time`: the mtime and a
+    /// current HTML card, or the read and a rendered markdown card.
+    private func settled(_ capture: inout Settle, _ kind: Settle.Kind = .html, at time: Double) -> [Action] {
+        kind == .html
+            ? capture.statted(5, at: time) + capture.cardChanged(current, at: time)
+            : capture.docAsked(1, at: time) + capture.readsChanged(rendered, at: time)
     }
 
     /// An HTML capture taken to its first snapshot at 100 ms, its rounds
@@ -24,7 +47,7 @@ final class CaptureSettleTests: XCTestCase {
     {
         var capture = settle()
         var actions = capture.begin()
-        actions += capture.settled(at: 50)
+        actions += settled(&capture, at: 50)
         actions += capture.roundsEnded(rounds, at: 100)
         return (capture, actions)
     }
@@ -52,10 +75,10 @@ final class CaptureSettleTests: XCTestCase {
     func testMarkdownCaptureRunsNoRounds() {
         var capture = settle(.markdown)
         var actions = capture.begin()
-        XCTAssertEqual(actions, [.settle])
-        let settled = capture.settled(at: 50)
-        XCTAssertEqual(settled, [.snapshot(width: 598, at: 50)], "from the settle to the snapshots")
-        actions += settled
+        XCTAssertEqual(actions, [.readDoc])
+        let toSnapshots = settled(&capture, .markdown, at: 50)
+        XCTAssertEqual(toSnapshots, [.snapshot(width: 598, at: 50)], "from the settle to the snapshots")
+        actions += toSnapshots
         actions += capture.snapshot("A", width: 1196, height: 736, rect: view, at: 50)
         actions += capture.snapshot("A", width: 1196, height: 736, rect: view, at: 70)
         actions += capture.encoded()
@@ -71,7 +94,7 @@ final class CaptureSettleTests: XCTestCase {
         var (capture, opening) = atSnapshots()
         XCTAssertEqual(
             opening,
-            [.openCapture, .settle, .startRounds, .post(.preSnapshot), .snapshot(width: 598, at: 100)])
+            [.openCapture, .stat, .startRounds, .post(.preSnapshot), .snapshot(width: 598, at: 100)])
 
         XCTAssertEqual(
             take(["A", "B", "B"], &capture),
@@ -140,9 +163,9 @@ final class CaptureSettleTests: XCTestCase {
     func testWrongImageSizeRetakesTheSnapshot() {
         let fractional = CaptureSize(tile: CGSize(width: 600.4, height: 400.6))
         let fractionalView = CGSize(width: 598, height: 368)
-        var capture = Settle(kind: .html, size: fractional, scale: 1, budgetMs: 8000, start: 0)
+        var capture = make(.html, size: fractional, scale: 1)
         _ = capture.begin()
-        _ = capture.settled(at: 50)
+        _ = settled(&capture, at: 50)
         XCTAssertEqual(
             capture.roundsEnded(.ended(limit: false, animation: false), at: 100).last, .snapshot(width: 1197, at: 100))
         _ = capture.snapshot("A", width: 1197, height: 737, rect: fractionalView, at: 100)
@@ -199,6 +222,7 @@ final class CaptureSettleTests: XCTestCase {
         ways["page ended"] = pageEnded.pageEnded()
         var budget = settle()
         _ = budget.begin()
+        _ = budget.statted(5, at: 10)
         ways["budget"] = budget.budgetEnded()
         return ways
     }
@@ -255,7 +279,7 @@ final class CaptureSettleTests: XCTestCase {
     func testAppUsesTheBudgetFromTheFrame() {
         var capture = settle(budgetMs: 3000)
         _ = capture.begin()
-        XCTAssertEqual(capture.settled(at: 2999), [.startRounds], "before 3 s")
+        XCTAssertEqual(settled(&capture, at: 2999), [.startRounds], "before 3 s")
         XCTAssertEqual(
             capture.roundsEnded(.ended(limit: false, animation: false), at: 3000), [.closeCapture, notLoaded])
     }
@@ -265,11 +289,14 @@ final class CaptureSettleTests: XCTestCase {
     func testBudgetEndAlwaysCloses() {
         var capture = settle(budgetMs: 3000)
         _ = capture.begin()
+        _ = capture.statted(5, at: 10)
         XCTAssertEqual(capture.budgetEnded(), [.closeCapture, notLoaded])
         XCTAssertEqual(capture.budgetEnded(), [], "once")
 
         var markdown = settle(.markdown, budgetMs: 3000)
         _ = markdown.begin()
+        _ = markdown.docAsked(1, at: 10)
+        _ = markdown.readsChanged(MarkdownReads.Settle(page: 1, pageUp: true, asked: 1, ended: 1, shown: 1), at: 10)
         XCTAssertEqual(markdown.budgetEnded(), [notLoaded])
     }
 
@@ -277,7 +304,9 @@ final class CaptureSettleTests: XCTestCase {
     func testSlowPageRefusesAsNotLoaded() {
         var capture = settle(budgetMs: 8000)
         _ = capture.begin()
-        XCTAssertEqual(capture.settled(at: 8000), [.closeCapture, notLoaded], "a settle that ends too late")
+        _ = capture.statted(5, at: 10)
+        XCTAssertEqual(
+            capture.cardChanged(current, at: 8000), [.closeCapture, notLoaded], "a settle that ends too late")
     }
 
     /// 2612.0002 "Retakes past the budget refuse as not loaded".
@@ -296,9 +325,9 @@ final class CaptureSettleTests: XCTestCase {
     func testAPictureOfTheViewsAspectIsTaken() {
         let small = CaptureSize(tile: CGSize(width: 392, height: 310))
         let zoomed = CGSize(width: 98, height: 69)
-        var capture = Settle(kind: .markdown, size: small, scale: 1, budgetMs: 8000, start: 0)
+        var capture = make(.markdown, size: small, scale: 1)
         _ = capture.begin()
-        XCTAssertEqual(capture.settled(at: 50), [.snapshot(width: 780, at: 50)])
+        XCTAssertEqual(settled(&capture, .markdown, at: 50), [.snapshot(width: 780, at: 50)])
         XCTAssertEqual(
             capture.snapshot("A", width: 780, height: 549, rect: zoomed, at: 50), [.snapshot(width: 780, at: 70)])
         XCTAssertEqual(
@@ -311,18 +340,18 @@ final class CaptureSettleTests: XCTestCase {
     /// with the sizes, not at the budget as not loaded.
     func testRetakeThatCannotHelpRefuses() {
         let small = CaptureSize(tile: CGSize(width: 392, height: 310))
-        var capture = Settle(kind: .html, size: small, scale: 1, budgetMs: 8000, start: 0)
+        var capture = make(.html, size: small, scale: 1)
         _ = capture.begin()
-        _ = capture.settled(at: 50)
+        _ = settled(&capture, at: 50)
         _ = capture.roundsEnded(.ended(limit: false, animation: false), at: 100)
         XCTAssertEqual(
             capture.snapshot("wrong", width: 780, height: 556, rect: CGSize(width: 98, height: 69), at: 100),
             [.closeCapture, .refuse("the picture could not be taken: the snapshot is 780x556 px, not 780x549")])
 
         let fractional = CaptureSize(tile: CGSize(width: 600.4, height: 400.6))
-        var halfPoint = Settle(kind: .markdown, size: fractional, scale: 2, budgetMs: 8000, start: 0)
+        var halfPoint = make(.markdown, size: fractional, scale: 2)
         _ = halfPoint.begin()
-        XCTAssertEqual(halfPoint.settled(at: 50), [.snapshot(width: 598.5, at: 50)])
+        XCTAssertEqual(settled(&halfPoint, .markdown, at: 50), [.snapshot(width: 598.5, at: 50)])
         XCTAssertEqual(
             halfPoint.snapshot("wrong", width: 1197, height: 745, rect: CGSize(width: 598, height: 368), at: 50),
             [.refuse("the picture could not be taken: the snapshot is 1197x745 px, not 1197x736")])
@@ -335,13 +364,276 @@ final class CaptureSettleTests: XCTestCase {
     func testARetakeToAWidthAlreadyUsedRefuses() {
         let small = CaptureSize(tile: CGSize(width: 392, height: 310))
         let zoomed = CGSize(width: 98, height: 69)
-        var capture = Settle(kind: .markdown, size: small, scale: 1, budgetMs: 8000, start: 0)
+        var capture = make(.markdown, size: small, scale: 1)
         _ = capture.begin()
-        XCTAssertEqual(capture.settled(at: 50), [.snapshot(width: 780, at: 50)])
+        XCTAssertEqual(settled(&capture, .markdown, at: 50), [.snapshot(width: 780, at: 50)])
         XCTAssertEqual(
             capture.snapshot("2x", width: 1560, height: 1099, rect: zoomed, at: 50), [.snapshot(width: 390, at: 50)])
         XCTAssertEqual(
             capture.snapshot("1x", width: 390, height: 274, rect: zoomed, at: 60),
             [.refuse("the picture could not be taken: the snapshot is 390x274 px, not 780x548")])
+    }
+
+    // MARK: - step 3, the settle (slice 3)
+
+    private let data = "/w/stats.json"
+
+    /// The HTML card's state, from `current` with the changes given.
+    private func card(
+        load: Int = 1, starting: Bool = false, mtimeMs: UInt64? = 5, ready: Bool = true, loaded: Bool = true,
+        dataFile: String? = nil, dataEnded: Int = 0, dataIdle: Bool = true, dataRefusal: String? = nil
+    ) -> HTMLCardSession.Settle {
+        HTMLCardSession.Settle(
+            load: load, starting: starting, mtimeMs: mtimeMs, ready: ready, loaded: loaded, dataFile: dataFile,
+            dataEnded: dataEnded, dataIdle: dataIdle, dataRefusal: dataRefusal)
+    }
+
+    /// An HTML capture begun, its stat back with mtime 5.
+    private func statted() -> Settle {
+        var capture = settle()
+        _ = capture.begin()
+        XCTAssertEqual(capture.statted(5, at: 10), [])
+        return capture
+    }
+
+    /// 2612.0002 "Current HTML card is not reloaded".
+    func testCurrentHTMLCardIsNotReloaded() {
+        var capture = statted()
+        let actions = capture.cardChanged(card(), at: 20)
+        XCTAssertEqual(actions, [.startRounds], "the settle takes the current load")
+        XCTAssertFalse(actions.contains(.bringUp(mtimeMs: 5)))
+
+        var stillLoading = statted()
+        XCTAssertEqual(stillLoading.cardChanged(card(load: 0, starting: true), at: 20), [], "no load yet")
+        XCTAssertEqual(stillLoading.cardChanged(card(starting: true, mtimeMs: 3), at: 20), [], "a load starts")
+        XCTAssertEqual(stillLoading.cardChanged(card(), at: 30), [.startRounds])
+    }
+
+    /// 2612.0002 "HTML card that missed a change reloads once".
+    func testHTMLCardThatMissedAChangeReloadsOnce() {
+        var capture = statted()
+        XCTAssertEqual(capture.cardChanged(card(mtimeMs: 3), at: 20), [.bringUp(mtimeMs: 5)])
+        XCTAssertEqual(capture.cardChanged(card(starting: true, mtimeMs: 3), at: 30), [])
+        XCTAssertEqual(capture.cardChanged(card(mtimeMs: 3), at: 30), [], "the old load is not the settle's")
+        XCTAssertEqual(capture.cardChanged(card(load: 2, ready: false, loaded: false), at: 40), [])
+        XCTAssertEqual(capture.cardChanged(card(load: 2, mtimeMs: 6), at: 50), [.startRounds], "once")
+
+        var noFile = statted()
+        XCTAssertEqual(
+            noFile.cardChanged(card(mtimeMs: nil), at: 20), [.bringUp(mtimeMs: 5)], "the load's stat found none")
+    }
+
+    /// 2612.0002 "Capture data read waits for new load ready".
+    func testCaptureDataReadWaitsForNewLoadReady() {
+        var capture = statted()
+        XCTAssertEqual(capture.cardChanged(card(mtimeMs: 3, dataFile: data), at: 20), [.bringUp(mtimeMs: 5)])
+        XCTAssertEqual(capture.cardChanged(card(load: 2, ready: false, loaded: false), at: 30), [])
+        XCTAssertEqual(capture.cardChanged(card(load: 2, loaded: false, dataFile: data), at: 40), [.readData])
+        XCTAssertEqual(capture.dataAsked(1, at: 40), [])
+        XCTAssertEqual(capture.cardChanged(card(load: 2, loaded: false, dataFile: data), at: 50), [], "asked once")
+    }
+
+    /// 2612.0002 "Settle waits for the capture's own read".
+    func testSettleWaitsForTheCapturesOwnRead() {
+        var capture = statted()
+        XCTAssertEqual(capture.cardChanged(card(dataFile: data, dataEnded: 2), at: 20), [.readData])
+        XCTAssertEqual(capture.dataAsked(3, at: 20), [], "a read that ended before the ask")
+        XCTAssertEqual(
+            capture.cardChanged(card(dataFile: data, dataEnded: 3, dataIdle: false), at: 30), [], "another waits")
+        XCTAssertEqual(capture.cardChanged(card(dataFile: data, dataEnded: 3), at: 40), [.startRounds])
+    }
+
+    /// 2612.0002 "Data file gone before any value goes on".
+    func testDataFileGoneBeforeAnyValueGoesOn() {
+        var capture = statted()
+        _ = capture.cardChanged(card(dataFile: data), at: 20)
+        _ = capture.dataAsked(1, at: 20)
+        XCTAssertEqual(capture.cardChanged(card(dataFile: data, dataEnded: 1), at: 30), [.startRounds])
+    }
+
+    /// 2612.0002 "Gone data file after a value refuses" and "Bad data file
+    /// after a value refuses".
+    func testARefusedDataReadAfterAValueRefuses() {
+        for refusal in ["\(data) is gone", "tarmac-data: \(data): not valid JSON"] {
+            var capture = statted()
+            _ = capture.cardChanged(card(dataFile: data), at: 20)
+            _ = capture.dataAsked(1, at: 20)
+            XCTAssertEqual(
+                capture.cardChanged(card(dataFile: data, dataEnded: 1, dataRefusal: refusal), at: 30),
+                [.closeCapture, .refuse(refusal)])
+        }
+    }
+
+    /// 2612.0002 "Page with refused data name does not wait".
+    func testPageWithRefusedDataNameDoesNotWait() {
+        var session = HTMLCardSession(html: "/w/doc.html")
+        _ = session.pageLoaded()
+        _ = session.show("tarmac-card://doc/x?v=5")
+        _ = session.statted(5)
+        _ = session.handle(.ready(meta: nil, data: "../outside.json", load: 1), borrowed: false)
+        _ = session.handle(.loaded(load: 1), borrowed: false)
+        var capture = statted()
+        XCTAssertEqual(capture.cardChanged(session.settle, at: 20), [.startRounds])
+    }
+
+    /// 2612.0002 "Gone doc refuses".
+    func testGoneDocRefuses() {
+        var capture = settle()
+        _ = capture.begin()
+        XCTAssertEqual(capture.statted(nil, at: 10), [.closeCapture, .refuse("/w/doc.html is gone")])
+
+        var markdown = settle(.markdown)
+        _ = markdown.begin()
+        _ = markdown.docAsked(2, at: 10)
+        XCTAssertEqual(
+            markdown.readsChanged(
+                MarkdownReads.Settle(page: 1, pageUp: true, asked: 2, ended: 2, shown: 1, gone: 2), at: 20),
+            [.refuse("/w/doc.md is gone")])
+    }
+
+    /// 2612.0002 "Slow read refuses at the budget end".
+    func testSlowReadRefusesAtTheBudgetEnd() {
+        var stat = settle()
+        _ = stat.begin()
+        XCTAssertEqual(stat.budgetEnded(), [.closeCapture, .refuse("cannot read /w/doc.html now; retry")])
+
+        var late = settle()
+        _ = late.begin()
+        XCTAssertEqual(late.statted(5, at: 8000), [.closeCapture, .refuse("cannot read /w/doc.html now; retry")])
+
+        var dataRead = statted()
+        _ = dataRead.cardChanged(card(dataFile: data), at: 20)
+        _ = dataRead.dataAsked(1, at: 20)
+        XCTAssertEqual(dataRead.budgetEnded(), [.closeCapture, .refuse("cannot read /w/stats.json now; retry")])
+
+        var markdown = settle(.markdown)
+        _ = markdown.begin()
+        _ = markdown.docAsked(2, at: 10)
+        _ = markdown.readsChanged(MarkdownReads.Settle(page: 1, pageUp: true, asked: 2, ended: 1, shown: 1), at: 20)
+        XCTAssertEqual(markdown.budgetEnded(), [.refuse("cannot read /w/doc.md now; retry")])
+    }
+
+    /// A card at load 2 with its stamped `ready`, through its session.
+    private func readyAtLoadTwo() -> HTMLCardSession {
+        var session = HTMLCardSession(html: "/w/doc.html")
+        _ = session.pageLoaded()
+        _ = session.show("tarmac-card://doc/x?v=5")
+        _ = session.statted(5)
+        _ = session.show("tarmac-card://doc/x?v=6", force: true)
+        _ = session.statted(5)
+        _ = session.handle(.ready(meta: nil, data: nil, load: 2), borrowed: false)
+        return session
+    }
+
+    /// 2612.0002 "Old load end signal does not settle".
+    func testOldLoadEndSignalDoesNotSettle() {
+        var session = readyAtLoadTwo()
+        var capture = statted()
+        _ = session.handle(.loaded(load: 1), borrowed: false)
+        XCTAssertEqual(capture.cardChanged(session.settle, at: 20), [])
+        _ = session.handle(.loaded(load: 2), borrowed: false)
+        XCTAssertEqual(capture.cardChanged(session.settle, at: 30), [.startRounds])
+    }
+
+    /// 2612.0002 "Settle does not wait for shown": a culled card that the
+    /// capture reloaded never draws, and settles.
+    func testSettleDoesNotWaitForShown() {
+        var session = HTMLCardSession(html: "/w/doc.html")
+        _ = session.pageLoaded()
+        _ = session.show("tarmac-card://doc/x?v=3")
+        _ = session.statted(3)
+        _ = session.setCulled(true)
+        _ = session.openCapture()
+        var capture = statted()
+        XCTAssertEqual(capture.cardChanged(session.settle, at: 20), [.bringUp(mtimeMs: 5)])
+        _ = session.show("tarmac-card://doc/x?v=5")
+        _ = session.statted(5)
+        _ = session.handle(.ready(meta: nil, data: "stats.json", load: 2), borrowed: false)
+        XCTAssertEqual(capture.cardChanged(session.settle, at: 30), [.readData])
+        let (ask, effects) = session.askCaptureRead()
+        _ = capture.dataAsked(ask, at: 30)
+        guard case .read(let read)? = effects.first else { return XCTFail("no read while culled in a capture") }
+        _ = session.readEnded(read, .text("[1]"))
+        _ = session.handle(.loaded(load: 2), borrowed: false)
+        XCTAssertEqual(capture.cardChanged(session.settle, at: 40), [.startRounds], "no shown came")
+    }
+
+    /// An HTML capture settled on load 1 and taken to its first snapshot.
+    private func atFirstSnapshot() -> Settle {
+        var capture = statted()
+        XCTAssertEqual(capture.cardChanged(card(), at: 20), [.startRounds])
+        _ = capture.roundsEnded(.ended(limit: true, animation: false), at: 100)
+        return capture
+    }
+
+    /// 2612.0002 "New load before the snapshot starts over".
+    func testNewLoadBeforeTheSnapshotStartsOver() {
+        var same = atFirstSnapshot()
+        _ = same.cardChanged(card(), at: 110)
+        _ = take(["A", "A"], &same)
+        XCTAssertEqual(
+            same.reported(CaptureReport(), at: 150).first, .encode("A", width: 1196, height: 736, animating: true))
+
+        var capture = atFirstSnapshot()
+        XCTAssertEqual(
+            capture.snapshot("A", width: 1196, height: 736, rect: view, at: 100).last, .snapshot(width: 598, at: 120))
+        XCTAssertEqual(
+            capture.cardChanged(card(load: 2, ready: false, loaded: false), at: 110), [], "back to the settle")
+        XCTAssertEqual(
+            capture.snapshot("A", width: 1196, height: 736, rect: view, at: 120), [], "a picture of the old load")
+        XCTAssertEqual(capture.cardChanged(card(load: 2), at: 130), [.startRounds])
+
+        var markdown = settle(.markdown)
+        _ = markdown.begin()
+        _ = markdown.docAsked(1, at: 10)
+        _ = markdown.readsChanged(rendered, at: 20)
+        var next = rendered
+        (next.asked, next.ended, next.shown, next.rendered) = (2, 2, 2, false)
+        XCTAssertEqual(markdown.readsChanged(next, at: 30), [], "a new read")
+        XCTAssertEqual(markdown.snapshot("A", width: 1196, height: 736, rect: view, at: 50), [])
+        next.rendered = true
+        XCTAssertEqual(markdown.readsChanged(next, at: 60), [.snapshot(width: 598, at: 60)])
+    }
+
+    /// A reload while the capture waits for its ask's answer: the new
+    /// document never answers the old ask, and the capture settles again
+    /// rather than wait to its budget.
+    func testAReloadDuringTheAskSettlesAgain() {
+        var capture = atFirstSnapshot()
+        _ = take(["A", "A"], &capture)
+        XCTAssertEqual(capture.cardChanged(card(load: 2, starting: true), at: 200), [])
+        XCTAssertEqual(capture.reported(CaptureReport(), at: 210), [], "the old ask's answer")
+        XCTAssertEqual(capture.cardChanged(card(load: 2), at: 220), [.startRounds])
+    }
+
+    /// 2612.0002 "Return to settle starts a new window".
+    func testReturnToSettleStartsANewWindow() {
+        var capture = atFirstSnapshot()
+        _ = capture.cardChanged(card(load: 2, ready: false, loaded: false), at: 110)
+        XCTAssertEqual(capture.snapshot("A", width: 1196, height: 736, rect: view, at: 115), [], "the old run's")
+        XCTAssertEqual(capture.roundsEnded(.ended(limit: true, animation: false), at: 120), [], "the old window")
+        XCTAssertEqual(capture.cardChanged(card(load: 2), at: 130), [.startRounds], "step 4 again")
+        XCTAssertEqual(
+            capture.roundsEnded(.ended(limit: false, animation: false), at: 200),
+            [.post(.preSnapshot), .snapshot(width: 598, at: 200)])
+        _ = capture.snapshot("B", width: 1196, height: 736, rect: view, at: 200)
+        _ = capture.snapshot("B", width: 1196, height: 736, rect: view, at: 220)
+        XCTAssertEqual(
+            capture.reported(CaptureReport(), at: 230), [.encode("B", width: 1196, height: 736, animating: false)],
+            "the verdict of the new window")
+    }
+
+    /// 2612.0002 "Markdown read equal to last is not rendered": the
+    /// capture's half. Its read rendered nothing, and the settle waits for
+    /// the render of the read it equals.
+    func testMarkdownReadEqualToLastIsNotRendered() {
+        var capture = settle(.markdown)
+        XCTAssertEqual(capture.begin(), [.readDoc])
+        _ = capture.docAsked(2, at: 10)
+        let rendering = MarkdownReads.Settle(page: 1, pageUp: true, asked: 2, ended: 2, shown: 1, rendered: false)
+        XCTAssertEqual(capture.readsChanged(rendering, at: 20), [])
+        var done = rendering
+        done.rendered = true
+        XCTAssertEqual(capture.readsChanged(done, at: 30), [.snapshot(width: 598, at: 30)])
     }
 }

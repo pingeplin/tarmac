@@ -96,10 +96,14 @@ public struct CaptureRounds: Equatable, Sendable {
 
     public func step4(_ capture: Capture) -> Step4? { captures[capture] }
 
-    /// The capture settled: its step 4 starts, with its own 1 s window.
+    /// The capture settled: its step 4 starts, with its own 1 s window. A
+    /// capture that went back to the settle after its step 4 ended starts
+    /// it again, and its end is given again.
     public mutating func startWindow(_ capture: Capture, at now: Double) {
-        guard captures[capture] == .waiting else { return }
+        guard let step = captures[capture] else { return }
+        if case .running = step { return }
         captures[capture] = .running(end: now + Self.window, animation: false)
+        taken.remove(capture)
     }
 
     /// The `tick` to send at `now`, if one is due. It gives the shim the time

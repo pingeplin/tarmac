@@ -229,4 +229,20 @@ final class CaptureRoundsTests: XCTestCase {
         XCTAssertEqual(rounds.takeEnded(), [:], "taken")
         XCTAssertEqual(rounds.step4(waiting), .waiting)
     }
+
+    /// 2612.0002 "Return to settle starts a new window": the rounds' half.
+    /// A capture whose step 4 ended starts it again after its new settle,
+    /// with a new 1 s window, and its end is given again.
+    func testReturnToSettleStartsANewWindowInTheRounds() {
+        var rounds = CaptureRounds()
+        let capture = rounds.open(at: 0)
+        rounds.startWindow(capture, at: 0)
+        _ = ticks(&rounds, 0...1010) { _ in CaptureReport(frame: true) }
+        XCTAssertEqual(rounds.takeEnded(), [capture: .ended(limit: true, animation: false)])
+
+        rounds.startWindow(capture, at: 1200)
+        XCTAssertEqual(rounds.step4(capture), .running(end: 2200, animation: false))
+        _ = ticks(&rounds, 1011...1300) { _ in CaptureReport() }
+        XCTAssertEqual(rounds.takeEnded(), [capture: .ended(limit: false, animation: false)], "given again")
+    }
 }
