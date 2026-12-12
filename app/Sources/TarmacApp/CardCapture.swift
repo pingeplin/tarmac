@@ -34,7 +34,7 @@ final class CardCapture {
         settle = CaptureSettle(
             kind: html == nil ? .markdown : .html, size: CaptureSize(tile: tile), scale: Double(scale),
             budgetMs: budgetMs, start: CaptureClock.now)
-        after(Double(budgetMs) + 1) { $0.run($0.settle.expired(at: CaptureClock.now)) }
+        after(Double(budgetMs)) { $0.run($0.settle.budgetEnded()) }
     }
 
     func start() {

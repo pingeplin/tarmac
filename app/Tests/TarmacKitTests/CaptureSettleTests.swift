@@ -175,7 +175,7 @@ final class CaptureSettleTests: XCTestCase {
         ways["page ended"] = pageEnded.pageEnded()
         var budget = settle()
         _ = budget.begin()
-        ways["budget"] = budget.expired(at: 8000)
+        ways["budget"] = budget.budgetEnded()
         return ways
     }
 
@@ -188,7 +188,7 @@ final class CaptureSettleTests: XCTestCase {
         }
         var (capture, _) = atSnapshots()
         _ = capture.failed("e")
-        XCTAssertEqual(capture.expired(at: 9000), [], "a second way out")
+        XCTAssertEqual(capture.budgetEnded(), [], "a second way out")
         XCTAssertEqual(capture.snapshot("A", width: 1196, height: 736, at: 200), [], "a late snapshot")
     }
 
@@ -212,15 +212,28 @@ final class CaptureSettleTests: XCTestCase {
     func testAppUsesTheBudgetFromTheFrame() {
         var capture = settle(budgetMs: 3000)
         _ = capture.begin()
-        XCTAssertEqual(capture.expired(at: 2999), [], "before 3 s")
-        XCTAssertEqual(capture.expired(at: 3000), [.closeCapture, notLoaded], "at 3 s")
+        XCTAssertEqual(capture.settled(at: 2999), [.startRounds], "before 3 s")
+        XCTAssertEqual(
+            capture.roundsEnded(.ended(limit: false, animation: false), at: 3000), [.closeCapture, notLoaded])
+    }
+
+    /// 2612.0002 "Budget end always closes": the budget's timer is the
+    /// shell's, on a clock the capture does not compare.
+    func testBudgetEndAlwaysCloses() {
+        var capture = settle(budgetMs: 3000)
+        _ = capture.begin()
+        XCTAssertEqual(capture.budgetEnded(), [.closeCapture, notLoaded])
+        XCTAssertEqual(capture.budgetEnded(), [], "once")
+
+        var markdown = settle(.markdown, budgetMs: 3000)
+        _ = markdown.begin()
+        XCTAssertEqual(markdown.budgetEnded(), [notLoaded])
     }
 
     /// 2612.0002 "Slow page refuses as not loaded".
     func testSlowPageRefusesAsNotLoaded() {
         var capture = settle(budgetMs: 8000)
         _ = capture.begin()
-        XCTAssertEqual(capture.expired(at: 7999), [])
         XCTAssertEqual(capture.settled(at: 8000), [.closeCapture, notLoaded], "a settle that ends too late")
     }
 

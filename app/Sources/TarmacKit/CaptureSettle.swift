@@ -104,7 +104,9 @@ public struct CaptureSettle<Image: Equatable & Sendable>: Equatable, Sendable {
     /// The web content process ended.
     public mutating func pageEnded() -> [Action] { refuse(Self.notLoaded) }
 
-    public mutating func expired(at now: Double) -> [Action] { outOfBudget(now) ?? [] }
+    /// The budget's timer fired: the capture ends, whatever the clock it
+    /// compares says.
+    public mutating func budgetEnded() -> [Action] { refuse(Self.notLoaded) }
 
     private func animating(_ report: CaptureReport) -> Bool {
         let roundsLeft: Bool
