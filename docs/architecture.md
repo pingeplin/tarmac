@@ -2211,7 +2211,9 @@ world `board_rect` and measured `screen_rect`, `content_origin` — where those
 window-content coordinates start on the display — each card's `scroll`
 (`{offset, visible, total, shown, thumb}`, or `null` before its content has
 reported; `thumb` is the scroll thumb's rect beside `screen_rect`, or `null`
-when none is laid out), the selected card, keyboard
+when none is laid out), each doc card's `culled` and `loads` (the number of
+its current load: the document's for an HTML card, the page's for a markdown
+card), the selected card, keyboard
 focus (`active_element`: the card the keys reach; while the switcher, the
 restore card or the inbox holds them, `card` is null and `overlay` and
 `returns_to` name the overlay and the card it gives them back to),
