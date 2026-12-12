@@ -138,7 +138,9 @@ async fn a_slow_folder_read_leaves_the_app_only_the_rest_of_the_bound() {
 
     assert_eq!(answer, Err("the app did not answer".to_string()));
     let took = started.elapsed();
-    // A bound that starts again after the read ends at `read + bound`.
-    assert!(took >= read && took < read + bound, "answered after {took:?}");
+    // The one bound starts after `started`, so the answer comes no sooner than
+    // `bound`; a bound that starts again after the read ends no sooner than
+    // `read + bound`.
+    assert!(took >= bound && took < read + bound, "answered after {took:?}");
     r.end().await;
 }
