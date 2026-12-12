@@ -3,7 +3,7 @@ import Foundation
 /// A markdown card's reads of its file and the renders of its page (spec
 /// 2612.0002, *The relay*): reads answer off the main thread and only the
 /// latest is taken; a capture's own read renders only text that differs
-/// from the last read, and finds the file gone; each render is of a page.
+/// from the last read; any read finds the file gone; each render is of a page.
 public struct MarkdownReads: Equatable, Sendable {
     /// What a capture's settle reads of the card.
     public struct Settle: Equatable, Sendable {
@@ -18,7 +18,7 @@ public struct MarkdownReads: Equatable, Sendable {
         public var shown = 0
         /// The render of `shown` on the current page has ended, its images in.
         public var rendered = false
-        /// The latest capture's read that found no file.
+        /// The latest read that found no file, whoever asked for it.
         public var gone = 0
     }
 
@@ -29,15 +29,13 @@ public struct MarkdownReads: Equatable, Sendable {
         case same
         /// A later read was asked for.
         case stale
-        /// A capture's read found no file: the page keeps what it shows.
+        /// A read only captures asked for found no file: the page keeps what it shows.
         case gone
     }
 
     public private(set) var settle = Settle()
     private var reads = LoadCount()
-    /// A capture asked for the latest read or for one it made stale; and only
-    /// captures asked for it and the reads it made stale.
-    private var captured = false
+    /// Only captures asked for the latest read and the reads it made stale.
     private var captureOnly = false
     private var text: String?
 
@@ -46,7 +44,6 @@ public struct MarkdownReads: Equatable, Sendable {
     public mutating func read(capture: Bool) -> Int {
         // A read still out goes stale: this one answers for it too.
         captureOnly = capture && (captureOnly || settle.ended == settle.asked)
-        captured = capture || (captured && settle.ended != settle.asked)
         settle.asked = reads.next()
         return settle.asked
     }
@@ -66,7 +63,7 @@ public struct MarkdownReads: Equatable, Sendable {
     public mutating func ended(_ read: Int, _ outcome: Outcome) -> Taken {
         guard reads.isCurrent(read) else { return .stale }
         settle.ended = read
-        if captured && outcome.gone { settle.gone = read }
+        if outcome.gone { settle.gone = read }
         if captureOnly && outcome.gone { return .gone }
         if captureOnly && outcome.text == text { return .same }
         text = outcome.text

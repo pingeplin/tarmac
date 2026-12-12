@@ -120,10 +120,19 @@ final class MarkdownReadsTests: XCTestCase {
         XCTAssertTrue(note.contains("could not read \(path)"))
         XCTAssertEqual(reads.settle.gone, change)
         XCTAssertEqual(reads.ended(capture, .init(none, path: path)), .stale)
+    }
 
-        let later = reads.read(capture: false)
-        _ = reads.ended(later, .init(none, path: path))
-        XCTAssertEqual(reads.settle.gone, change, "a change's read with no capture out finds nothing gone")
+    /// A change's read asked after the capture's read ended finds the file
+    /// gone too: the settle refuses on the latest read, whoever asked it.
+    func testAChangesReadAfterTheCapturesFindsTheFileGone() {
+        var reads = shown()
+        let capture = reads.read(capture: true)
+        XCTAssertEqual(reads.ended(capture, .init(bytes("# A"), path: path)), .same)
+        let change = reads.read(capture: false)
+        guard case .render = reads.ended(change, .init(.failure(FileBytes.ReadError(code: ENOENT)), path: path)) else {
+            return XCTFail("the card shows no note")
+        }
+        XCTAssertEqual(reads.settle.gone, change)
     }
 
     /// A capture's read that replaced another capture's read is still the

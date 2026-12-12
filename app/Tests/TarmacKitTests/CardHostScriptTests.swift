@@ -669,6 +669,25 @@ final class CardHostScriptTests: XCTestCase {
         XCTAssertEqual(ready("source: '\(sourceB)'"), [stamped(4)])
     }
 
+    /// After the old document's late frame `load`, the next frame `load` is
+    /// the new document's: one with no shim settles on it.
+    func testAFrameLoadAfterTheOldDocumentsLateOneIsTheNewOnes() {
+        load(sourceA, number: 3)
+        hear("{ tarmac: 'started', source: '\(sourceA)' }")
+        load(sourceB, number: 4)
+        frameLoaded()
+        context.evaluateScript("posted = []")
+        frameLoaded()
+        XCTAssertEqual(
+            (context.evaluateScript("posted").toArray() as? [NSDictionary])?.filter {
+                $0["tarmac"] as? String != "shown"
+            },
+            [
+                ["tarmac": "ready", "meta": NSNull(), "data": NSNull(), "bare": true, "load": 4],
+                ["tarmac": "loaded", "load": 4],
+            ])
+    }
+
     /// The old document's late frame `load` still shows the card: the load
     /// may instead be a document with no shim whose old one never loaded.
     func testALateFrameLoadStillShowsTheCard() {
