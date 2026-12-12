@@ -7,10 +7,29 @@ public enum CapturePlan {
         case refuse(String)
     }
 
-    /// `card(board)` is nil for a board not built in this session, else
-    /// whether it has a card for `path`.
-    public static func find(path: String, boardIDs: [String], card: (String) -> Bool?) -> Outcome {
-        let built = boardIDs.compactMap { id in card(id).map { (id, $0) } }
+    /// A board of the daemon's list, as the app has it.
+    public enum Board: Equatable, Sendable {
+        /// Not built in this session.
+        case notBuilt
+        case withoutCard
+        case withCard
+
+        /// `hasCard` is asked of a built board only.
+        public init(built: Bool, hasCard: @autoclosure () -> Bool) {
+            self = !built ? .notBuilt : hasCard() ? .withCard : .withoutCard
+        }
+
+        var hasCard: Bool? {
+            switch self {
+            case .notBuilt: nil
+            case .withoutCard: false
+            case .withCard: true
+            }
+        }
+    }
+
+    public static func find(path: String, boardIDs: [String], board: (String) -> Board) -> Outcome {
+        let built = boardIDs.compactMap { id in board(id).hasCard.map { (id, $0) } }
         if let found = built.first(where: { $0.1 }) { return .card(boardID: found.0) }
         guard built.isEmpty, let first = boardIDs.first else { return .refuse("not an open doc: \(path)") }
         return .refuse(

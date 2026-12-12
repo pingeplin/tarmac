@@ -8,7 +8,9 @@ extension AppController {
     func handleCapture(reqID: UInt64, boardIDs: [String], path: String, budgetMs: UInt64) {
         let id = CardID.doc(DocPath(path))
         let plan = CapturePlan.find(path: path, boardIDs: boardIDs) { boardID in
-            boards[boardID].flatMap { $0.didInitialRestore ? $0.view.card(id)?.docBody != nil : nil }
+            let board = boards[boardID]
+            return CapturePlan.Board(
+                built: board?.didInitialRestore == true, hasCard: board?.view.card(id)?.docBody != nil)
         }
         switch plan {
         case .refuse(let message):

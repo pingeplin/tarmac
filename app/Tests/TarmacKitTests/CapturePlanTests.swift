@@ -7,7 +7,24 @@ final class CapturePlanTests: XCTestCase {
 
     /// The boards the app has built, each with whether it has a card for the path.
     private func find(_ boardIDs: [String], built: [String: Bool]) -> CapturePlan.Outcome {
-        CapturePlan.find(path: path, boardIDs: boardIDs) { built[$0] }
+        CapturePlan.find(path: path, boardIDs: boardIDs) {
+            built[$0].map { $0 ? .withCard : .withoutCard } ?? .notBuilt
+        }
+    }
+
+    /// A board not built in this session is not asked whether it has the card.
+    func testABoardIsNotBuiltWithCardOrWithout() {
+        var asked = false
+        XCTAssertEqual(
+            CapturePlan.Board(
+                built: false,
+                hasCard: {
+                    asked = true
+                    return true
+                }()), .notBuilt)
+        XCTAssertFalse(asked)
+        XCTAssertEqual(CapturePlan.Board(built: true, hasCard: false), .withoutCard)
+        XCTAssertEqual(CapturePlan.Board(built: true, hasCard: true), .withCard)
     }
 
     /// 2612.0002 "App takes the first built board".
