@@ -182,6 +182,8 @@ final class HTMLCardView: NSView, DocCardBody, ThemeFollowing, FontFollowing, WK
 
     var captureView: WKWebView { webView }
 
+    var loads: Int { session.loadCount }
+
     func openCapture(_ listener: CaptureLoop.Listener) -> CaptureRounds.Capture {
         session.openCapture().forEach(apply)
         return captureLoop.open(listener)

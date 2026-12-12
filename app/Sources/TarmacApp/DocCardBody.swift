@@ -32,6 +32,10 @@ protocol DocCardBody: NSView {
 
     /// The web view whose picture a capture takes (spec 2612.0002).
     var captureView: WKWebView { get }
+
+    /// The number of the current load: the card document's for an HTML
+    /// card, its page's for a markdown card (spec 2612.0002).
+    var loads: Int { get }
 }
 
 @MainActor
