@@ -140,7 +140,14 @@ impl Daemon {
             },
             {
                 let gate = Arc::downgrade(&gate);
-                move |dir| gate.upgrade().is_some_and(|gate| gate.is_out_dir(dir))
+                // The gate's deadlines are on the runtime's clock; on the
+                // watcher's own thread tokio would read the std clock, which
+                // paused time does not move (#589).
+                let runtime = tokio::runtime::Handle::current();
+                move |dir| {
+                    let _clock = runtime.enter();
+                    gate.upgrade().is_some_and(|gate| gate.is_out_dir(dir))
+                }
             },
             {
                 let wake = wake.clone();
