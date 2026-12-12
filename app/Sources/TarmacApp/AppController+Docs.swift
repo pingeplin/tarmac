@@ -116,14 +116,21 @@ extension AppController {
     /// reads the file as its data file reads it again.
     func handleFileEvent(path: String, mtimeMs: UInt64) {
         for board in boards.values where board.store.doc(for: path) != nil {
-            board.store.applyFileEvent(path: path, mtimeMs: mtimeMs)
-            guard let card = board.view.card(.doc(DocPath(path))) else { continue }
-            if let doc = board.store.doc(for: path) { card.apply(doc: doc) }
-            card.docBody?.refresh(lastChangedMs: mtimeMs)
+            takeChangeTime(path: path, mtimeMs: mtimeMs, on: board)?.docBody?.refresh(lastChangedMs: mtimeMs)
         }
         for named in dataFiles.cards(reading: path) {
             boards[named.boardID]?.view.card(.doc(DocPath(named.path)))?.htmlBody?.dataChanged()
         }
+    }
+
+    /// The board takes the doc's change time; its card, if it has built one,
+    /// shows it in its header.
+    @discardableResult
+    func takeChangeTime(path: String, mtimeMs: UInt64, on board: Board) -> CardView? {
+        board.store.applyFileEvent(path: path, mtimeMs: mtimeMs)
+        guard let card = board.view.card(.doc(DocPath(path))) else { return nil }
+        if let doc = board.store.doc(for: path) { card.apply(doc: doc) }
+        return card
     }
 
     /// `doc_event`: the value goes to the doc's HTML card on every board

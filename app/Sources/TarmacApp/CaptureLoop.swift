@@ -8,7 +8,7 @@ enum CaptureClock {
 
 /// The hand-run rounds of one HTML card (spec 2612.0002, step 4): the 16 ms
 /// timer from the first capture's open to the last close, and which capture
-/// hears what the document reports. What each tick and report means is
+/// hears what the document reports and what the card's session says. What each tick and report means is
 /// `CaptureRounds`'.
 @MainActor
 final class CaptureLoop {
@@ -19,6 +19,8 @@ final class CaptureLoop {
         let answered: (CaptureReport) -> Void
         /// The web content process ended.
         let pageEnded: () -> Void
+        /// What the card's session says of its load, data and reads changed.
+        let cardChanged: (HTMLCardSession.Settle) -> Void
     }
 
     private var rounds = CaptureRounds()
@@ -69,6 +71,10 @@ final class CaptureLoop {
 
     func pageEnded() {
         for listener in listeners.values { listener.pageEnded() }
+    }
+
+    func cardChanged(_ settle: HTMLCardSession.Settle) {
+        for listener in listeners.values { listener.cardChanged(settle) }
     }
 
     private func startTimer() {

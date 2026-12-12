@@ -16,12 +16,23 @@ extension AppController {
         case .card(let boardID):
             guard let card = boards[boardID]?.view.card(id), let body = card.docBody else { return }
             let capture = CardCapture(
-                reqID: reqID, boardID: boardID, body: body, tile: card.worldFrame.rect.size, budgetMs: budgetMs,
+                reqID: reqID, boardID: boardID, path: path, body: body, tile: card.worldFrame.rect.size,
+                budgetMs: budgetMs,
+                bringUp: { [weak self] mtimeMs in self?.bringUp(path: path, mtimeMs: mtimeMs, on: boardID) },
                 reply: { [client] in client.send($0) })
             let token = captures.opened(capture, boardID: boardID, path: path)
             capture.onEnd = { [weak self] in self?.captures.closed(token) }
             capture.start()
         }
+    }
+
+    /// A capture found the card behind its file: a board that is not active
+    /// had no `file_event` for it. That board takes the change time as from
+    /// one, and the card loads its document again even at the address it has.
+    private func bringUp(path: String, mtimeMs: UInt64, on boardID: String) {
+        guard let board = boards[boardID], let card = takeChangeTime(path: path, mtimeMs: mtimeMs, on: board)
+        else { return }
+        card.htmlBody?.bringUp(mtimeMs: mtimeMs)
     }
 
     /// A card's view left `boardID`: its captures end with no reply.

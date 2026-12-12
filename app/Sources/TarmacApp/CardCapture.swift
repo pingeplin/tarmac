@@ -9,40 +9,61 @@ import WebKit
 /// lets go of its card's web view.
 @MainActor
 final class CardCapture {
-    /// Stands in for the settle of step 3 until it is built.
-    private static let settleWait: Double = 300
+    /// One stat at a time: a file can be on a slow volume.
+    private static let stats = DispatchQueue(label: "tarmac.capture-stat", qos: .userInitiated)
 
     private let reqID: UInt64
     private let boardID: String
     private let view: WKWebView
+    private let path: String
     private let html: HTMLCardView?
+    private let markdown: DocWebView?
+    private var watch: Int?
+    private let bringUp: (UInt64) -> Void
     private let reply: (Message) -> Void
     private var settle: CaptureSettle<Data>
     private var capture: CaptureRounds.Capture?
     /// The capture ended, whichever way.
     var onEnd: (() -> Void)?
 
+    /// `bringUp` takes the card on its board up to the doc's mtime.
     init(
-        reqID: UInt64, boardID: String, body: any DocCardBody, tile: CGSize, budgetMs: UInt64,
-        reply: @escaping (Message) -> Void
+        reqID: UInt64, boardID: String, path: String, body: any DocCardBody, tile: CGSize, budgetMs: UInt64,
+        bringUp: @escaping (UInt64) -> Void, reply: @escaping (Message) -> Void
     ) {
         self.reqID = reqID
         self.boardID = boardID
+        self.path = path
+        self.bringUp = bringUp
         self.reply = reply
         view = body.captureView
         html = body as? HTMLCardView
+        markdown = body as? DocWebView
         let scale = CaptureSize.backingScale(
             window: view.window.map { Double($0.backingScaleFactor) },
             screen: NSScreen.main.map { Double($0.backingScaleFactor) })
         settle = CaptureSettle(
-            kind: html == nil ? .markdown : .html, path: "", size: CaptureSize(tile: tile), scale: scale,
+            kind: html == nil ? .markdown : .html, path: path, size: CaptureSize(tile: tile), scale: scale,
             budgetMs: budgetMs,
             start: CaptureClock.now)
         after(Double(budgetMs)) { $0.run($0.settle.budgetEnded()) }
     }
 
     func start() {
+        watch = markdown?.captureWatch.add(
+            CaptureWatch.Watcher(
+                changed: { [weak self] reads in self?.readsChanged(reads) },
+                pageEnded: { [weak self] in self?.pageEnded() }))
+        if let markdown { readsChanged(markdown.captureSettle) }
         run(settle.begin())
+    }
+
+    private func readsChanged(_ reads: MarkdownReads.Settle) {
+        run(settle.readsChanged(reads, at: CaptureClock.now))
+    }
+
+    private func pageEnded() {
+        run(settle.pageEnded())
     }
 
     /// The card's view went or the daemon link dropped.
@@ -54,6 +75,7 @@ final class CardCapture {
         for action in actions { perform(action) }
         guard settle.isDone, let onEnd else { return }
         self.onEnd = nil
+        if let watch { markdown?.captureWatch.remove(watch) }
         onEnd()
     }
 
@@ -61,8 +83,14 @@ final class CardCapture {
         switch action {
         case .openCapture:
             capture = html?.openCapture(listener)
-        case .stat, .bringUp, .readData, .readDoc:
-            break
+        case .stat:
+            stat()
+        case .bringUp(let mtimeMs):
+            bringUp(mtimeMs)
+        case .readData:
+            if let html { run(settle.dataAsked(html.askCaptureRead(), at: CaptureClock.now)) }
+        case .readDoc:
+            if let markdown { run(settle.docAsked(markdown.captureRead(), at: CaptureClock.now)) }
         case .startRounds:
             if let capture { html?.captureLoop.startWindow(capture) }
         case .ask(let within):
@@ -84,8 +112,22 @@ final class CardCapture {
         CaptureLoop.Listener(
             roundsEnded: { [self] step in run(settle.roundsEnded(step, at: CaptureClock.now)) },
             answered: { [self] report in run(settle.reported(report, at: CaptureClock.now)) },
-            pageEnded: { [self] in run(settle.pageEnded()) }
+            pageEnded: { [self] in pageEnded() },
+            cardChanged: { [self] card in run(settle.cardChanged(card, at: CaptureClock.now)) }
         )
+    }
+
+    private func stat() {
+        let path = self.path
+        Self.stats.async { [weak self] in
+            let mtimeMs = FileMtimeMs.ofFile(atPath: path)
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.run(self.settle.statted(mtimeMs, at: CaptureClock.now))
+                }
+            }
+        }
     }
 
     private func snapshot(width: Double) {
@@ -102,7 +144,7 @@ final class CardCapture {
             var rect = CGRect(origin: .zero, size: image?.size ?? .zero)
             guard let image = image?.cgImage(forProposedRect: &rect, context: nil, hints: nil),
                 let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
-            else { return run(settle.failed(error?.localizedDescription ?? "no image")) }
+            else { return run(settle.snapshotFailed(error?.localizedDescription ?? "no image")) }
             run(settle.snapshot(png, width: image.width, height: image.height, rect: whole.size, at: CaptureClock.now))
         }
     }
