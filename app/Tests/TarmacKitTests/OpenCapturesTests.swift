@@ -21,6 +21,16 @@ final class OpenCapturesTests: XCTestCase {
         XCTAssertEqual(open.linkDropped(), ["other board"])
     }
 
+    /// 2612.0002 "Removed card ends its captures without reply": a card whose
+    /// path differs only in Unicode form is another card, as `DocPath` holds.
+    func testARemovedCardLeavesTheCardOfTheOtherUnicodeForm() {
+        var open = OpenCaptures<String>()
+        _ = open.opened("composed", boardID: "board-1", path: "/caf\u{E9}.md")
+        _ = open.opened("decomposed", boardID: "board-1", path: "/cafe\u{301}.md")
+
+        XCTAssertEqual(open.cardRemoved(boardID: "board-1", path: "/caf\u{E9}.md"), ["composed"])
+    }
+
     /// 2612.0002 "Dropped link ends every capture without reply".
     func testDroppedLinkEndsEveryCaptureWithoutReply() {
         var open = OpenCaptures<String>()

@@ -203,7 +203,9 @@ final class CaptureRoundsTests: XCTestCase {
         rounds.close(first)
         let next = rounds.open(at: 100)
         let asked = try XCTUnwrap(id(rounds.ask(next, within: 1000)))
+        let again = try XCTUnwrap(id(rounds.ask(next, within: 1000)))
         XCTAssertNil(rounds.answered(closed), "a closed capture's, after the last close")
+        XCTAssertEqual(rounds.answered(again), next)
         XCTAssertEqual(rounds.answered(asked), next)
     }
 

@@ -28,7 +28,7 @@ public struct OpenCaptures<Capture> {
     }
 
     public mutating func cardRemoved(boardID: String, path: String) -> [Capture] {
-        take { $0.boardID == boardID && $0.path == path }
+        take { $0.boardID == boardID && DocPath($0.path) == DocPath(path) }
     }
 
     public mutating func boardRemoved(_ boardID: String) -> [Capture] {
