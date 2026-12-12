@@ -90,8 +90,9 @@ extension DevSnapshot {
             "scroll": card.scroll.map(scroll) ?? .null,
         ]
         switch card.content {
-        case .doc:
+        case .doc(let culled):
             fields["borrowed"] = .bool(DocPath(card.id) == input.borrowedCard.map(DocPath.init))
+            fields["culled"] = .bool(culled)
         case .term(let terminal):
             var term: [String: JSONValue] = [
                 "alive": .bool(terminal.live && !terminal.dead),

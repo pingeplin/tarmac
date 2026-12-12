@@ -160,7 +160,8 @@ core/target/debug/tarmac dev snapshot | jq .
   `cols`/`rows`/`proc`/`selection`/`scrollback_tail`/`cursor_row` (the cursor's
   row from the top of the scrollback, which keeps counting where the 40-row
   tail stops; #380), per-doc-card `borrowed`
-  (the HTML card whose shield is lifted), and `quit_guard` — the ⌘Q guard's hold
+  (the HTML card whose shield is lifted) and `culled` (the card is hidden
+  for lying far off screen; every card of a board not shown is), and `quit_guard` — the ⌘Q guard's hold
   on the Quit item (`retargeted`, `enabled`, which `make qa`'s D11 asserts) plus
   what it last did: `phase` (`idle` | `showing` | `confirming`), `notice`
   (`visible`, `alpha`; alpha reads 0 while not visible) and `last_press`

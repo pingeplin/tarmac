@@ -164,7 +164,7 @@
         }
 
         private func content(of card: CardView) -> DevSnapshot.Card.Content {
-            guard case .term(let termID) = card.id else { return .doc }
+            guard case .term(let termID) = card.id else { return .doc(culled: card.isHidden) }
             // The board whose view holds the card: its session and its prime.
             let board = controller.boards.values.first { $0.view.card(card.id) === card } ?? controller.activeBoard
             let session = board.sessions[termID]

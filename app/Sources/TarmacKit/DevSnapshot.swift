@@ -126,7 +126,8 @@ public enum DevSnapshot {
 
     public struct Card: Equatable, Sendable {
         public enum Content: Equatable, Sendable {
-            case doc
+            /// `culled`: the card is hidden for being far off screen.
+            case doc(culled: Bool)
             case term(Terminal)
         }
 
