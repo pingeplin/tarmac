@@ -212,6 +212,25 @@ final class CaptureSettleTests: XCTestCase {
         XCTAssertEqual(capture.snapshot("A", width: 1196, height: 736, at: 200), [], "a late snapshot")
     }
 
+    /// 2612.0002 "Removed card ends its captures without reply", the
+    /// capture's half: it closes, sends nothing, and nothing comes after.
+    func testAnAbandonedCaptureClosesWithNoReply() {
+        var (capture, _) = atSnapshots()
+        _ = take(["A", "A"], &capture)
+        XCTAssertFalse(capture.isDone)
+        XCTAssertEqual(capture.abandon(), [.closeCapture])
+        XCTAssertTrue(capture.isDone)
+        XCTAssertEqual(capture.reported(CaptureReport(), at: 200), [], "a late answer")
+        XCTAssertEqual(capture.snapshot("A", width: 1196, height: 736, at: 200), [], "a late snapshot")
+        XCTAssertEqual(capture.budgetEnded(), [], "the budget's end")
+        XCTAssertEqual(capture.abandon(), [], "a second end")
+
+        var markdown = settle(.markdown)
+        _ = markdown.begin()
+        XCTAssertEqual(markdown.abandon(), [])
+        XCTAssertTrue(markdown.isDone)
+    }
+
     /// 2612.0002 "Snapshot failure refuses with its reason".
     func testSnapshotFailureRefusesWithItsReason() {
         let ways = waysOut()

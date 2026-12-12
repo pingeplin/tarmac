@@ -114,6 +114,14 @@ public struct CaptureSettle<Image: Equatable & Sendable>: Equatable, Sendable {
     /// The card's view has no size.
     public mutating func hasNoSize() -> [Action] { refuse(Self.noSize) }
 
+    /// The card's view went or the daemon link dropped (`OpenCaptures`):
+    /// the capture ends with no reply. A reply would answer a card that is
+    /// gone, or carry a `req_id` of a daemon that is gone.
+    public mutating func abandon() -> [Action] { finish([]) }
+
+    /// The capture has ended, whichever way.
+    public var isDone: Bool { done }
+
     /// The web content process ended.
     public mutating func pageEnded() -> [Action] { refuse(Self.notLoaded) }
 

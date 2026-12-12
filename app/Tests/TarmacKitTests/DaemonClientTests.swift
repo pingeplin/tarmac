@@ -590,6 +590,31 @@ final class DaemonClientTests: XCTestCase {
         )
     }
 
+    /// 2612.0002 "Capture reply is never queued": its `req_id` is the
+    /// dropped daemon's, which a new daemon may give to a new request.
+    func testACaptureReplyIsNeverQueued() throws {
+        let daemon = try makeDaemon()
+        let (client, statuses, _) = makeClient(daemon.path, timing: .fast.reconnecting { _ in 0.3 })
+        client.start()
+        try daemon.push(.helloOK(v: 1))
+        daemon.drop()
+        XCTAssertEqual(statuses.first(2), [.connected, .closed])
+
+        client.send(.captureErr(reqID: 0, msg: "the card did not finish loading; retry"))
+        client.send(
+            .captureOK(reqID: 1, boardID: "board-0", png: Data([1]), width: 1, height: 1, scale: 2, animating: false))
+        client.docClose(path: "/a.md")
+
+        XCTAssertEqual(try messages(daemon.received(1, on: 1)), [.hello(role: "app", v: 1)])
+        try daemon.push(.helloOK(v: 1), on: 1)
+        XCTAssertEqual(
+            try messages(daemon.received(3, on: 1, timeout: 0.5)),
+            [.hello(role: "app", v: 1), .docClose(path: "/a.md")])
+
+        client.send(.captureErr(reqID: 0, msg: "no"))
+        XCTAssertEqual(try messages(daemon.received(3, on: 1)).last, .captureErr(reqID: 0, msg: "no"), "while linked")
+    }
+
     /// A daemon that dies while the queue is being flushed costs the request
     /// it was being sent, and no other: those behind it go to the next link.
     func testAWriteThatFailsMidFlushKeepsTheRequestsBehindIt() throws {
