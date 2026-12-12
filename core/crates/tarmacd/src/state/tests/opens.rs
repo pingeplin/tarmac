@@ -25,7 +25,7 @@ async fn an_open_whose_path_does_not_answer_fails_in_its_limit() {
 
     let before = std::time::Instant::now();
     assert_eq!(try_open(&daemon, &doc).await, did_not_answer(&daemon, &doc));
-    assert!(before.elapsed() < 3 * LIMIT, "it waited {:?}", before.elapsed());
+    assert!(before.elapsed() < 2 * LIMIT, "it waited {:?}", before.elapsed());
     assert!(!registered(&daemon, &doc).await);
 
     let _ = std::fs::remove_dir_all(&tmp);
@@ -180,7 +180,7 @@ async fn a_new_doc_whose_repo_does_not_answer_opens_with_no_repo() {
 
     let before = std::time::Instant::now();
     assert_eq!(try_open(&daemon, &doc).await, Ok(()));
-    assert!(before.elapsed() < 3 * LIMIT, "it waited {:?}", before.elapsed());
+    assert!(before.elapsed() < 2 * LIMIT, "it waited {:?}", before.elapsed());
     assert_eq!(repo_of(&daemon, &doc).await, (None, None, None));
 
     let _ = std::fs::remove_dir_all(&tmp);
@@ -275,7 +275,7 @@ async fn two_opens_of_a_path_that_does_not_answer_make_one_call() {
     for open in opens {
         assert_eq!(within(open).await, did_not_answer(&daemon, &doc));
     }
-    assert!(before.elapsed() < 3 * LIMIT, "it waited {:?}", before.elapsed());
+    assert!(before.elapsed() < 2 * LIMIT, "it waited {:?}", before.elapsed());
     assert_eq!(fs.calls(Call::Resolve), 1);
 
     let _ = std::fs::remove_dir_all(&tmp);
@@ -298,7 +298,7 @@ async fn an_open_during_a_look_at_its_path_makes_no_call_of_its_own() {
     eventually("the held read", || fs.held(Call::Stamp) == 1).await;
     let before = std::time::Instant::now();
     assert_eq!(try_open(&daemon, &doc).await, did_not_answer(&daemon, &doc));
-    assert!(before.elapsed() < 3 * LIMIT, "it waited {:?}", before.elapsed());
+    assert!(before.elapsed() < 2 * LIMIT, "it waited {:?}", before.elapsed());
     assert_eq!(within(look).await, HashMap::new());
     assert_eq!(fs.held(Call::Resolve) + fs.held(Call::Stamp), 1);
 

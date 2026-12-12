@@ -273,5 +273,5 @@ async fn a_push_whose_resolve_does_not_answer_fails_in_its_limit() {
     let before = std::time::Instant::now();
     let answer = push_once(&linked.daemon, &linked.linked, "1").await;
     assert_eq!(answer, did_not_answer(&linked.daemon, &linked.linked));
-    assert!(before.elapsed() < 3 * LIMIT, "it waited {:?}", before.elapsed());
+    assert!(before.elapsed() < 2 * LIMIT, "it waited {:?}", before.elapsed());
 }
