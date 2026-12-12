@@ -464,8 +464,8 @@ final class CaptureSettleTests: XCTestCase {
         XCTAssertEqual(capture.cardChanged(card(dataFile: data, dataEnded: 1), at: 30), [.startRounds])
     }
 
-    /// 2612.0002 "Gone data file after a value refuses" and "Bad data file
-    /// after a value refuses".
+    /// 2612.0002 "Gone data file after a value refuses": the refusal is the
+    /// read's, whatever it is.
     func testARefusedDataReadAfterAValueRefuses() {
         for refusal in ["\(data) is gone", "tarmac-data: \(data): not valid JSON"] {
             var capture = statted()
@@ -475,6 +475,34 @@ final class CaptureSettleTests: XCTestCase {
                 capture.cardChanged(card(dataFile: data, dataEnded: 1, dataRefusal: refusal), at: 30),
                 [.closeCapture, .refuse(refusal)])
         }
+    }
+
+    /// 2612.0002 "Bad data file after a value refuses": a data file that is
+    /// there but is not JSON, read by the capture after the load had a value.
+    func testBadDataFileAfterAValueRefuses() throws {
+        var session = HTMLCardSession(html: "/w/doc.html")
+        _ = session.pageLoaded()
+        _ = session.show("tarmac-card://doc/x?v=5")
+        _ = session.statted(5)
+        let named = session.handle(.ready(meta: nil, data: "stats.json", load: 1), borrowed: false)
+        _ = session.handle(.loaded(load: 1), borrowed: false)
+        _ = session.readEnded(try XCTUnwrap(dataRead(named + session.dataChanged())), .text("[1]"))
+        var capture = statted()
+        XCTAssertEqual(capture.cardChanged(session.settle, at: 20), [.readData])
+        let (ask, asked) = session.askCaptureRead()
+        XCTAssertEqual(capture.dataAsked(ask, at: 20), [])
+        let bad = CardDataRead.text(of: Data(#"{"a": 1,}"#.utf8))
+        _ = session.readEnded(try XCTUnwrap(dataRead(asked)), bad)
+        XCTAssertEqual(
+            capture.cardChanged(session.settle, at: 30),
+            [.closeCapture, .refuse("tarmac-data: \(data): not valid JSON")])
+    }
+
+    private func dataRead(_ effects: [HTMLCardSession.Effect]) -> HTMLCardSession.DataRead? {
+        effects.lazy.compactMap {
+            guard case .read(let read) = $0 else { return nil }
+            return read
+        }.first
     }
 
     /// 2612.0002 "Page with refused data name does not wait".
