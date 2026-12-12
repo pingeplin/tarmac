@@ -216,6 +216,19 @@ fn a_relative_path_is_refused_and_nothing_is_forwarded() {
     assert!(none_forwarded(&mut app));
 }
 
+// "Unresolvable path gets the open refusal"
+#[test]
+fn a_missing_file_gets_the_open_refusal_and_nothing_is_forwarded() {
+    let (daemon, mut app, _) = with_open_doc();
+    let missing = daemon.dir.join("d/missing.md").display().to_string();
+
+    let mut cli = ask(&daemon.sock, &missing);
+
+    let Msg::Err { msg } = answer(&mut cli) else { panic!("not an err") };
+    assert!(msg.starts_with(&format!("cannot open {missing}: ")), "{msg}");
+    assert!(none_forwarded(&mut app));
+}
+
 // "No app connected refuses capture"
 #[test]
 fn with_no_app_the_cli_is_refused_at_once() {

@@ -21,7 +21,8 @@ const APP_BUDGET: Duration = CAPTURE_DAEMON_WAIT.saturating_sub(Duration::from_s
 
 impl Daemon {
     /// The answer to a cli `capture`. One bound, `wait`, covers the request
-    /// from its arrival: the lookup, the forward's send and the app's answer.
+    /// from its arrival: the forward's send and the app's answer. The lookup
+    /// is bounded by the path gate's own limit, as `push`'s is.
     pub(crate) async fn capture(
         &self,
         resolved: &mut HashMap<PathBuf, PathBuf>,

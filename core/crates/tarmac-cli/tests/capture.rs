@@ -322,7 +322,7 @@ fn the_usage_line_is_in_the_help() {
     assert!(out.stdout.contains("tarmac capture <path> [-o <file>]"), "{}", out.stdout);
 }
 
-// "Removed current directory stops the CLI": the same refusal for a path with no file name to take, and no `-o`.
+// "Path with no file name needs an output"
 #[test]
 fn a_path_with_no_file_name_needs_an_output_file() {
     let daemon = answering(false);
