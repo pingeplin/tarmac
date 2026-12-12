@@ -81,6 +81,16 @@ final class CardConsoleTests: XCTestCase {
         }
     }
 
+    /// 2612.0002 "Settle needs end of load and fonts": the end of a load
+    /// names the load it is of, a whole number, and nothing else is one.
+    func testTheEndOfALoadNamesItsLoad() {
+        XCTAssertEqual(parse(["tarmac": "loaded", "load": 4]), .loaded(load: 4))
+        XCTAssertNil(parse(["tarmac": "loaded"]))
+        for value in [true, "4", 1.5, NSNull()] as [Any] {
+            XCTAssertNil(parse(["tarmac": "loaded", "load": value]), "\(value)")
+        }
+    }
+
     /// The document's own first word stops at the host page.
     func testRejectsAStartedPayload() {
         XCTAssertNil(parse(["tarmac": "started"]))

@@ -40,6 +40,18 @@ final class HTMLCardSessionTests: XCTestCase {
         XCTAssertEqual(session.mode, .magnify)
     }
 
+    /// 2612.0002 "Page without the shim settles on frame load": the host
+    /// page's `ready` for a document with no shim names no zoom mode, so the
+    /// document is laid out as before its first ready.
+    func testABareReadyAdoptsNoMode() {
+        var session = HTMLCardSession()
+        let load = session.reloaded()
+        XCTAssertEqual(
+            session.handle(.ready(meta: nil, data: nil, load: load, bare: true), borrowed: false), [.post(.cull(false))]
+        )
+        XCTAssertNil(session.mode)
+    }
+
     func testAReadyOnACulledCardRepeatsThatItIsCulled() {
         var session = HTMLCardSession()
         _ = session.setCulled(true)

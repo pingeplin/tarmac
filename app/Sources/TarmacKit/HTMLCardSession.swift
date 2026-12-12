@@ -107,13 +107,19 @@ public struct HTMLCardSession: Equatable, Sendable {
             // A document can report unasked; only a capture of its load hears it.
             guard captures > 0, loads.isCurrent(load) else { return [] }
             return [.reported(report, ask: ask)]
-        case .ready(let meta, let data, let load):
+        case .loaded:
+            return []
+        case .ready(let meta, let data, let load, let bare):
             // A document is born not knowing whether its card is culled, and a
             // message sent before it committed went to the page it replaced.
             var effects: [Effect] = [.post(.cull(culled))]
             if captures > 0 { effects.append(.post(captureState)) }
             if let fonts { effects.append(.post(.fonts(fonts))) }
-            let actions = ZoomMode.ready(inForce: mode, meta: meta)
+            // A document with no shim has no zoom: it keeps the layout it has.
+            let actions =
+                bare
+                ? ZoomMode.ReadyActions(adopt: nil, logLine: nil, magnify: false)
+                : ZoomMode.ready(inForce: mode, meta: meta)
             if actions.magnify { effects.append(.post(.zoom(Double(CardZoom.magnifyK)))) }
             if let line = actions.logLine {
                 log(CardConsole.Entry(level: .info, args: [.string(line)]))

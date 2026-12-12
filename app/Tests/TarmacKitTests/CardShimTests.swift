@@ -2982,4 +2982,35 @@ final class CardShimTests: XCTestCase {
         )
         XCTAssertEqual(try shim.strings("h.sheets[0].atConstruction.listeners"), [], "D5: before the first listener")
     }
+
+    // MARK: - the end of a load (spec 2612.0002)
+
+    private func loadedPosts(_ shim: Shim) throws -> [NSDictionary] {
+        try shim.posted().filter { $0["tarmac"] as? String == "loaded" }
+    }
+
+    /// 2612.0002 "Settle needs end of load and fonts".
+    func testSettleNeedsEndOfLoadAndFonts() throws {
+        let shim = try loadShim(before: "document.fonts = { ready: new Promise((done) => { h.fontsReady = done; }) };")
+        shim.run("h.domReady()")
+        XCTAssertTrue(try shim.hasPosted(Self.ready(meta: "magnify")), "ready comes first")
+        XCTAssertEqual(try loadedPosts(shim), [], "at ready, the image is still loading")
+
+        shim.run("h.fire('load', {})")
+        XCTAssertEqual(try loadedPosts(shim), [], "the image is in, the fonts are not")
+
+        shim.run("h.fontsReady()")
+        XCTAssertEqual(
+            try loadedPosts(shim), [["tarmac": "loaded", "source": "tarmac-card://doc/card.html?v=1"]],
+            "once, after both, with its document's address for the host page to tag")
+        shim.run("h.fontsReady()")
+        XCTAssertEqual(try loadedPosts(shim).count, 1, "once per load")
+    }
+
+    /// A document with no font set to wait for ends its load at its `load` event.
+    func testAnEndOfLoadWithNoFontSetComesAtTheLoadEvent() throws {
+        let shim = try loadShim()
+        shim.run("h.fire('load', {})")
+        XCTAssertEqual(try loadedPosts(shim).count, 1)
+    }
 }

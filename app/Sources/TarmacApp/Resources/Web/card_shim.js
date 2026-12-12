@@ -830,4 +830,26 @@
   }
 
   document.addEventListener("DOMContentLoaded", postReady);
+
+  // The end of this document's load (spec 2612.0002): its `load` event, when
+  // its images are in or have failed, then its fonts. A capture settles on
+  // it; `ready` comes at DOMContentLoaded, before either. The host page tags
+  // it with the load whose document this is.
+  window.addEventListener("load", function () {
+    var fonts;
+    try {
+      fonts = document.fonts && document.fonts.ready;
+    } catch (e) {
+      fonts = undefined;
+    }
+    Promise.resolve(fonts).then(postLoaded, postLoaded);
+  });
+
+  function postLoaded() {
+    try {
+      window.parent.postMessage({ tarmac: "loaded", source: location.href }, "*");
+    } catch (e) {
+      // ignore
+    }
+  }
 })();

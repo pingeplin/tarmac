@@ -19,6 +19,10 @@ final class CardHostScriptTests: XCTestCase {
     }
 
     override func setUpWithError() throws {
+        try setUpContext()
+    }
+
+    private func setUpContext() throws {
         context = try XCTUnwrap(JSContext())
         context.exceptionHandler = { _, error in XCTFail("the script threw: \(String(describing: error))") }
         context.evaluateScript(
@@ -148,8 +152,8 @@ final class CardHostScriptTests: XCTestCase {
     func testAFrameThatLoadedIsOnScreenThoughItsDocumentSaidNothing() {
         load()
         frameLoaded()
-        XCTAssertEqual(frames(1), [])
-        XCTAssertEqual(frames(1), [shown])
+        XCTAssertEqual(shownWords(frames(1)), [])
+        XCTAssertEqual(shownWords(frames(1)), [shown])
     }
 
     func testTheAppIsToldOnceForASource() {
@@ -159,7 +163,11 @@ final class CardHostScriptTests: XCTestCase {
         frames(2)
         hear("{ tarmac: 'started' }")
         frameLoaded()
-        XCTAssertEqual(frames(3), [shown])
+        XCTAssertEqual(shownWords(frames(3)), [shown])
+    }
+
+    private func shownWords(_ posted: [NSDictionary]) -> [NSDictionary] {
+        posted.filter { $0["tarmac"] as? String == "shown" }
     }
 
     func testNothingIsToldBeforeTheFrameIsGivenASource() {
@@ -468,13 +476,18 @@ final class CardHostScriptTests: XCTestCase {
     /// "Ready with old source has no load".
     /// The frame's `load` event names no document: the one it replaced can
     /// still speak after it.
+    /// A frame that loads before its document said that it started was
+    /// served without the shim, so this page says the load's `ready` (spec
+    /// 2612.0002).
     func testTheReplacedDocumentsReadyCannotTakeTheStamp() {
         load(sourceA, number: 3)
         hear("{ tarmac: 'started', source: '\(sourceA)' }")
         load(sourceB, number: 4)
         frameLoaded()
+        XCTAssertEqual(
+            (context.evaluateScript("posted").toArray() as? [NSDictionary])?.filter { $0["bare"] != nil },
+            [["tarmac": "ready", "meta": NSNull(), "data": NSNull(), "bare": true, "load": 4]])
         XCTAssertEqual(ready("source: '\(sourceA)'"), [unstamped])
-        XCTAssertEqual(ready("source: '\(sourceB)'"), [stamped(4)])
     }
 
     /// "Ready before any load has no load".
@@ -548,5 +561,102 @@ final class CardHostScriptTests: XCTestCase {
         XCTAssertEqual(
             carried("{ \(report), source: '\(sourceB)' }") as? [NSDictionary],
             [["tarmac": "report", "ask": 2, "frame": false, "timer": false, "animation": true, "load": 4]])
+    }
+
+    // MARK: - the load a word is of (spec 2612.0002, slice 3)
+
+    private let sourceC = "tarmac-card://doc/a.html?v=3"
+    private let reportFields = "tarmac: 'report', frame: false, timer: false, animation: false"
+
+    /// What the app takes from each word of the document at `from`, as it
+    /// parses it: a report, a first `ready` and an end of load.
+    private func words(from: String) -> [CardConsole.Message?] {
+        [
+            carried("{ \(reportFields), source: '\(from)' }").first.flatMap(CardConsole.parse),
+            carried("{ tarmac: 'ready', meta: null, data: 'stats.json', source: '\(from)' }").first.flatMap(
+                CardConsole.parse),
+            carried("{ tarmac: 'loaded', source: '\(from)', load: 99 }").first.flatMap(CardConsole.parse),
+        ]
+    }
+
+    private func loadOf(_ message: CardConsole.Message?) -> Int? {
+        switch message {
+        case .report(_, _, let load)?, .loaded(let load)?: load
+        case .ready(_, _, let load, _)?: load
+        default: nil
+        }
+    }
+
+    /// 2612.0002 "Old document report is not the new load's": the same
+    /// address loaded again, a new address, and a third load asked for
+    /// before the second commits.
+    func testOldDocumentReportIsNotTheNewLoads() throws {
+        let cases: [(name: String, asks: [(String, Int)])] = [
+            ("the same address", [(sourceA, 4)]),
+            ("a new address", [(sourceB, 4)]),
+            ("a third load before the second commits", [(sourceB, 4), (sourceC, 5)]),
+        ]
+        for (name, asks) in cases {
+            try setUpContext()
+            load(sourceA, number: 3)
+            hear("{ tarmac: 'started', source: '\(sourceA)' }")
+            for (source, number) in asks { load(source, number: number) }
+            let newest = asks.last!.1
+            for (index, word) in words(from: sourceA).enumerated() {
+                XCTAssertNotEqual(loadOf(word), newest, "\(name): word \(index) took the new load")
+            }
+        }
+    }
+
+    /// 2612.0002 "Old document report is not the new load's": the first
+    /// document's start that comes late, after two more loads were asked for,
+    /// is not the newest one's, and leaves it its stamp.
+    func testALateStartOfTheFirstDocumentIsNotTheThirdLoads() {
+        load(sourceA, number: 3)
+        load(sourceB, number: 4)
+        load(sourceC, number: 5)
+        hear("{ tarmac: 'started', source: '\(sourceA)' }")
+        XCTAssertNil(loadOf(words(from: sourceA)[1]), "no stamp for the first document's ready")
+        hear("{ tarmac: 'started', source: '\(sourceC)' }")
+        XCTAssertEqual(loadOf(words(from: sourceC)[1]), 5)
+    }
+
+    /// 2612.0002 "Settle needs end of load and fonts": the end of a load is
+    /// tagged with the load of the document that sent it, never one the card
+    /// names.
+    func testTheEndOfALoadIsTaggedWithItsLoad() {
+        load(sourceA, number: 3)
+        hear("{ tarmac: 'started', source: '\(sourceA)' }")
+        XCTAssertEqual(
+            carried("{ tarmac: 'loaded', source: '\(sourceA)', load: 99 }") as? [NSDictionary],
+            [["tarmac": "loaded", "load": 3]])
+        XCTAssertEqual(carried("{ tarmac: 'loaded', source: '\(sourceA)' }", from: "{}").count, 0)
+    }
+
+    /// 2612.0002 "Page without the shim settles on frame load".
+    func testPageWithoutTheShimSettlesOnFrameLoad() {
+        load(sourceA, number: 3)
+        frameLoaded()
+        XCTAssertEqual(
+            context.evaluateScript("posted").toArray() as? [NSDictionary],
+            [
+                ["tarmac": "ready", "meta": NSNull(), "data": NSNull(), "bare": true, "load": 3],
+                ["tarmac": "loaded", "load": 3],
+            ])
+        XCTAssertEqual(
+            (context.evaluateScript("posted").toArray() ?? []).compactMap(CardConsole.parse),
+            [.ready(meta: nil, data: nil, load: 3, bare: true), .loaded(load: 3)])
+    }
+
+    /// A document whose shim spoke ends its own load: the frame's `load`
+    /// event, which comes before its fonts are in, says nothing for it.
+    func testAFrameLoadOfADocumentWithTheShimSaysNoMore() {
+        load(sourceA, number: 3)
+        hear("{ tarmac: 'started', source: '\(sourceA)' }")
+        frameLoaded()
+        XCTAssertEqual(
+            (context.evaluateScript("posted").toArray() as? [NSDictionary])?.filter {
+                $0["tarmac"] as? String != "shown"
+            }, [])
     }
 }
