@@ -84,6 +84,8 @@ final class CardCapture {
         switch action {
         case .openCapture:
             capture = html?.openCapture(listener)
+            // It can end inside `openCapture`, whose `.closeCapture` found no capture.
+            if settle.isDone, let capture { html?.closeCapture(capture) }
         case .stat:
             stat()
         case .bringUp(let mtimeMs):
