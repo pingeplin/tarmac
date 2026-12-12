@@ -188,7 +188,7 @@ public final class DaemonClient: @unchecked Sendable {
 
     public func send(_ message: Message) {
         guard let framed = try? Framing.frame(message.encodedPayload()) else { return }
-        let queues = Self.queues(message)
+        let queues = !message.isLinkBound
         writeQueue.async { [self] in
             guard !isFinished else { return }
             guard link >= 0 else {
@@ -196,16 +196,6 @@ public final class DaemonClient: @unchecked Sendable {
                 return
             }
             if !DaemonSocket.write(framed, to: link) { dropLink() }
-        }
-    }
-
-    /// A capture's answer (spec 2612.0002) is never kept for the next link:
-    /// its `req_id` is the dropped daemon's, which a new daemon may give to
-    /// a new request.
-    private static func queues(_ message: Message) -> Bool {
-        switch message {
-        case .captureOK, .captureErr: false
-        default: true
         }
     }
 

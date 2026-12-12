@@ -891,6 +891,16 @@ extension Message {
         MsgPack.encode(encodedValue())
     }
 
+    /// A capture's answer (spec 2612.0002) is never kept for the next link:
+    /// its `req_id` is the dropped daemon's, which a new daemon may give to
+    /// a new request.
+    public var isLinkBound: Bool {
+        switch self {
+        case .captureOK, .captureErr: true
+        default: false
+        }
+    }
+
     private static func tagged(_ t: String, _ build: (inout WireFields) -> Void = { _ in }) -> MsgPackValue {
         var fields = WireFields()
         fields.put("t", .string(t))
