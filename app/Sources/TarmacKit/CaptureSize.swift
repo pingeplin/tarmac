@@ -26,6 +26,10 @@ public struct CaptureSize: Equatable, Sendable {
         abs(width - self.width) <= 1 && abs(height - self.height) <= 1
     }
 
+    /// The backing scale a capture starts from: the card's window's, else the
+    /// main screen's, else 2. A wrong guess costs one retake (`scale(imageWidth:snapshotWidth:)`).
+    public static func backingScale(window: Double?, screen: Double?) -> Double { window ?? screen ?? 2 }
+
     /// The scale an image of `imageWidth` pixels shows for `snapshotWidth`.
     public static func scale(imageWidth: Int, snapshotWidth: Double) -> Double {
         Double(imageWidth) / snapshotWidth

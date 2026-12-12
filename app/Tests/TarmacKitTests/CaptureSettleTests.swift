@@ -57,7 +57,7 @@ final class CaptureSettleTests: XCTestCase {
         actions += capture.snapshot("A", width: 1196, height: 736, at: 50)
         actions += capture.snapshot("A", width: 1196, height: 736, at: 70)
         actions += capture.encoded()
-        XCTAssertEqual(actions.last, .encode("A", animating: false))
+        XCTAssertEqual(actions.last, .encode("A", width: 1196, height: 736, animating: false))
         XCTAssertFalse(
             actions.contains { [.openCapture, .startRounds, .closeCapture].contains($0) }, "a capture state: \(actions)"
         )
@@ -86,18 +86,20 @@ final class CaptureSettleTests: XCTestCase {
             if case .snapshot(_, let at) = action { at } else { nil }
         }
         XCTAssertEqual(times, [120, 140], "20 ms apart")
-        XCTAssertEqual(capture.reported(CaptureReport(), at: 150), [.encode("B", animating: false)])
+        XCTAssertEqual(
+            capture.reported(CaptureReport(), at: 150), [.encode("B", width: 1196, height: 736, animating: false)])
 
         var (unequal, _) = atSnapshots()
         XCTAssertEqual(take(["A", "B", "C", "D", "E"], &unequal).last, .ask(within: 1000), "at the fifth")
-        XCTAssertEqual(unequal.reported(CaptureReport(), at: 300).first, .encode("E", animating: true))
+        XCTAssertEqual(
+            unequal.reported(CaptureReport(), at: 300).first, .encode("E", width: 1196, height: 736, animating: true))
     }
 
     /// 2612.0002 "Static page reports animating false".
     func testStaticPageReportsAnimatingFalse() {
         XCTAssertEqual(
             verdict(rounds: .ended(limit: false, animation: false), images: ["A", "A"], report: CaptureReport()),
-            .encode("A", animating: false))
+            .encode("A", width: 1196, height: 736, animating: false))
     }
 
     /// 2612.0002 "Report after last snapshot flags animating".
@@ -105,7 +107,7 @@ final class CaptureSettleTests: XCTestCase {
         for report in [CaptureReport(frame: true), CaptureReport(timer: true), CaptureReport(animation: true)] {
             XCTAssertEqual(
                 verdict(rounds: .ended(limit: false, animation: false), images: ["A", "A"], report: report),
-                .encode("A", animating: true), "\(report)")
+                .encode("A", width: 1196, height: 736, animating: true), "\(report)")
         }
     }
 
@@ -113,7 +115,7 @@ final class CaptureSettleTests: XCTestCase {
     func testRunningCSSAnimationFlagsAnimating() {
         XCTAssertEqual(
             verdict(rounds: .ended(limit: false, animation: true), images: ["A", "A"], report: CaptureReport()),
-            .encode("A", animating: true))
+            .encode("A", width: 1196, height: 736, animating: true))
     }
 
     /// 2612.0002 "Unequal snapshots flag animating".
@@ -122,14 +124,14 @@ final class CaptureSettleTests: XCTestCase {
             verdict(
                 rounds: .ended(limit: false, animation: false), images: ["A", "B", "C", "D", "E"],
                 report: CaptureReport()),
-            .encode("E", animating: true))
+            .encode("E", width: 1196, height: 736, animating: true))
     }
 
     /// 2612.0002 "One second limit flags animating alone".
     func testOneSecondLimitFlagsAnimatingAlone() {
         XCTAssertEqual(
             verdict(rounds: .ended(limit: true, animation: false), images: ["A", "A"], report: CaptureReport()),
-            .encode("A", animating: true))
+            .encode("A", width: 1196, height: 736, animating: true))
     }
 
     /// 2612.0002 "Wrong image size retakes the snapshot".
@@ -151,7 +153,25 @@ final class CaptureSettleTests: XCTestCase {
             "the run starts over")
         _ = capture.snapshot("B", width: 1197, height: 737, at: 140)
         _ = capture.snapshot("B", width: 1197, height: 737, at: 160)
-        XCTAssertEqual(capture.reported(CaptureReport(), at: 170), [.encode("B", animating: false)])
+        XCTAssertEqual(
+            capture.reported(CaptureReport(), at: 170), [.encode("B", width: 1197, height: 737, animating: false)])
+    }
+
+    /// The encode names the size of the image it encodes, which may be 1 px
+    /// off the target.
+    func testTheEncodeNamesTheSizeOfItsImage() {
+        var (capture, _) = atSnapshots()
+        _ = capture.snapshot("A", width: 1197, height: 736, at: 100)
+        _ = capture.snapshot("A", width: 1195, height: 737, at: 120)
+        XCTAssertEqual(
+            capture.reported(CaptureReport(), at: 130), [.encode("A", width: 1195, height: 737, animating: false)])
+    }
+
+    /// A card whose view has no size is refused before a snapshot.
+    func testACardWithNoSizeIsRefused() {
+        var (capture, _) = atSnapshots()
+        XCTAssertEqual(
+            capture.hasNoSize(), [.closeCapture, .refuse("the picture could not be taken: the card has no size")])
     }
 
     /// The actions of each way out of an HTML capture.

@@ -38,6 +38,13 @@ final class CaptureSizeTests: XCTestCase {
         CaptureSize.reply(reqID: 7, boardID: "board-12", png: png, width: 1196, height: 736, animating: true)
     }
 
+    /// The scale is the window's, else the main screen's, else 2.
+    func testTheBackingScaleFallsBackToTwo() {
+        XCTAssertEqual(CaptureSize.backingScale(window: 1, screen: 2), 1)
+        XCTAssertEqual(CaptureSize.backingScale(window: nil, screen: 1), 1)
+        XCTAssertEqual(CaptureSize.backingScale(window: nil, screen: nil), 2)
+    }
+
     /// 2612.0002 "App refuses an oversized picture".
     func testAppRefusesAnOversizedPicture() throws {
         let probe = 100_000

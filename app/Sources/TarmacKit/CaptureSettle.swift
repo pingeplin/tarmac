@@ -20,8 +20,9 @@ public struct CaptureSettle<Image: Equatable & Sendable>: Equatable, Sendable {
         case ask(within: Double)
         /// Take a snapshot at `width` points, no sooner than `at`.
         case snapshot(width: Double, at: Double)
-        /// Encode the image and reply; then `encoded()`, `failed(_:)` or `refuse(_:)`.
-        case encode(Image, animating: Bool)
+        /// Encode the image, `width` x `height` px, and reply; then
+        /// `encoded()`, `failed(_:)` or `refuse(_:)`.
+        case encode(Image, width: Int, height: Int, animating: Bool)
         /// The capture ends: close the card's capture state and leave its rounds (HTML).
         case closeCapture
         case refuse(String)
@@ -32,13 +33,21 @@ public struct CaptureSettle<Image: Equatable & Sendable>: Equatable, Sendable {
     /// The ask after the last snapshot counts a timer due within 1 s.
     public static var askWithin: Double { 1000 }
     public static var notLoaded: String { "the card did not finish loading; retry" }
+    public static var noSize: String { "the picture could not be taken: the card has no size" }
 
     private let kind: Kind
     private let size: CaptureSize
     private let deadline: Double
     private var width: Double
     private var rounds: CaptureRounds.Step4 = .waiting
-    private var last: Image?
+    /// A snapshot taken at the target size, and its size in px.
+    private struct Shot: Equatable, Sendable {
+        let image: Image
+        let width: Int
+        let height: Int
+    }
+
+    private var last: Shot?
     private var taken = 0
     private var stable = false
     private var done = false
@@ -78,17 +87,18 @@ public struct CaptureSettle<Image: Equatable & Sendable>: Equatable, Sendable {
             return snapshotNext(at: now)
         }
         taken += 1
-        stable = image == last
-        last = image
+        stable = image == last?.image
+        last = Shot(image: image, width: width, height: height)
         guard stable || taken == Self.maxSnapshots else { return snapshotNext(at: now + Self.snapshotGap) }
-        return html ? [.ask(within: Self.askWithin)] : [.encode(image, animating: !stable)]
+        return html
+            ? [.ask(within: Self.askWithin)] : [.encode(image, width: width, height: height, animating: !stable)]
     }
 
     /// The shim's report after the last snapshot (HTML).
     public mutating func reported(_ report: CaptureReport, at now: Double) -> [Action] {
         if let out = outOfBudget(now) { return out }
         guard let last else { return [] }
-        return [.encode(last, animating: animating(report))]
+        return [.encode(last.image, width: last.width, height: last.height, animating: animating(report))]
     }
 
     /// The reply was sent.
@@ -100,6 +110,9 @@ public struct CaptureSettle<Image: Equatable & Sendable>: Equatable, Sendable {
     }
 
     public mutating func refuse(_ message: String) -> [Action] { finish([.refuse(message)]) }
+
+    /// The card's view has no size.
+    public mutating func hasNoSize() -> [Action] { refuse(Self.noSize) }
 
     /// The web content process ended.
     public mutating func pageEnded() -> [Action] { refuse(Self.notLoaded) }

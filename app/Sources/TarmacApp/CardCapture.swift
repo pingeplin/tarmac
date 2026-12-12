@@ -18,8 +18,6 @@ final class CardCapture {
     private let reply: (Message) -> Void
     private var settle: CaptureSettle<Data>
     private var capture: CaptureRounds.Capture?
-    /// The pixel size of the last snapshot, which `encode` names.
-    private var pixels = (width: 0, height: 0)
 
     init(
         reqID: UInt64, boardID: String, body: any DocCardBody, tile: CGSize, budgetMs: UInt64,
@@ -30,10 +28,12 @@ final class CardCapture {
         self.reply = reply
         view = body.captureView
         html = body as? HTMLCardView
-        let scale = view.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        let scale = CaptureSize.backingScale(
+            window: view.window.map { Double($0.backingScaleFactor) },
+            screen: NSScreen.main.map { Double($0.backingScaleFactor) })
         settle = CaptureSettle(
-            kind: html == nil ? .markdown : .html, size: CaptureSize(tile: tile), scale: Double(scale),
-            budgetMs: budgetMs, start: CaptureClock.now)
+            kind: html == nil ? .markdown : .html, size: CaptureSize(tile: tile), scale: scale, budgetMs: budgetMs,
+            start: CaptureClock.now)
         after(Double(budgetMs)) { $0.run($0.settle.budgetEnded()) }
     }
 
@@ -59,8 +59,8 @@ final class CardCapture {
             html?.captureLoop.send(message)
         case .snapshot(let width, let at):
             after(at - CaptureClock.now) { $0.snapshot(width: width) }
-        case .encode(let png, let animating):
-            answer(png, animating: animating)
+        case .encode(let png, let width, let height, let animating):
+            answer(png, width: width, height: height, animating: animating)
         case .closeCapture:
             if let capture { html?.closeCapture(capture) }
         case .refuse(let message):
@@ -77,20 +77,18 @@ final class CardCapture {
     }
 
     private func snapshot(width: Double) {
-        guard !view.bounds.isEmpty else { return run(settle.failed("the card has no size")) }
+        guard !view.bounds.isEmpty else { return run(settle.hasNoSize()) }
         let configuration = WKSnapshotConfiguration()
         configuration.snapshotWidth = NSNumber(value: width)
         view.takeSnapshot(with: configuration) { [self] image, error in
             guard let image = image?.cgImage(forProposedRect: nil, context: nil, hints: nil),
                 let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
             else { return run(settle.failed(error?.localizedDescription ?? "no image")) }
-            pixels = (image.width, image.height)
             run(settle.snapshot(png, width: image.width, height: image.height, at: CaptureClock.now))
         }
     }
 
-    private func answer(_ png: Data, animating: Bool) {
-        let (width, height) = pixels
+    private func answer(_ png: Data, width: Int, height: Int, animating: Bool) {
         switch CaptureSize.reply(
             reqID: reqID, boardID: boardID, png: png, width: width, height: height, animating: animating)
         {
