@@ -112,6 +112,18 @@ final class CaptureSizeTests: XCTestCase {
         let size = CaptureSize(tile: CGSize(width: 392, height: 310))
         XCTAssertFalse(size.accepts(width: 780, height: 0, rect: .zero, snapshotWidth: 780))
         XCTAssertFalse(size.accepts(width: 780, height: 556, rect: CGSize(width: 0, height: 278), snapshotWidth: 780))
+        XCTAssertFalse(size.accepts(width: 780, height: 0, rect: CGSize(width: 98, height: 0), snapshotWidth: 780))
+        XCTAssertFalse(size.accepts(width: 1, height: 1, rect: CGSize(width: 98, height: 69), snapshotWidth: 0.5))
+    }
+
+    /// 2612.0002 "Left board capture reaches the edges": the snapshot names
+    /// the view's bounds floored to whole points, on 1x and on 2x alike.
+    func testTheSnapshotRectIsTheViewsWholePoints() {
+        XCTAssertEqual(
+            CaptureSize.snapshotRect(bounds: CGSize(width: 97.5, height: 69.5)), CGSize(width: 97, height: 69))
+        XCTAssertEqual(
+            CaptureSize.snapshotRect(bounds: CGSize(width: 390, height: 278.75)), CGSize(width: 390, height: 278))
+        XCTAssertEqual(CaptureSize.snapshotRect(bounds: CGSize(width: 0.5, height: 69)), CGSize(width: 0, height: 69))
     }
 
     /// 2612.0002 "Capture size rounds a fractional card": the body's view

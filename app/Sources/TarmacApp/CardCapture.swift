@@ -88,10 +88,7 @@ final class CardCapture {
     }
 
     private func snapshot(width: Double) {
-        // The page lays out in floor(view) CSS px: a whole-point rect (whole
-        // device pixels are not enough on 2×) leaves no strip of page background.
-        let whole = CGRect(
-            x: 0, y: 0, width: view.bounds.width.rounded(.down), height: view.bounds.height.rounded(.down))
+        let whole = CGRect(origin: .zero, size: CaptureSize.snapshotRect(bounds: view.bounds.size))
         guard !whole.isEmpty else { return run(settle.hasNoSize()) }
         let configuration = WKSnapshotConfiguration()
         configuration.rect = whole

@@ -19,6 +19,13 @@ public struct CaptureSize: Equatable, Sendable {
     /// The `snapshotWidth` that gives W pixels at a backing `scale`.
     public func snapshotWidth(scale: Double) -> Double { Double(width) / scale }
 
+    /// The rect a snapshot names: the view's bounds floored to whole points.
+    /// The page lays out in floor(view) CSS px, so a larger rect shows a strip
+    /// of page background (half points are not enough on 2x; measured).
+    public static func snapshotRect(bounds: CGSize) -> CGSize {
+        CGSize(width: bounds.width.rounded(.down), height: bounds.height.rounded(.down))
+    }
+
     /// The height WebKit gives a `width`-px picture of `rect` (the whole-point
     /// rect the snapshot names) at `snapshotWidth`: d x floor(snapshotWidth x
     /// rect height / rect width), d being the image's pixels per whole point
