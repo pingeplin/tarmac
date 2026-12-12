@@ -31,7 +31,7 @@ impl<T> Default for Requests<T> {
 
 impl<T> Requests<T> {
     pub(super) fn wait(&self, generation: u64) -> (u64, oneshot::Receiver<Answer<T>>) {
-        let req_id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
+        let req_id = self.next.fetch_add(1, Ordering::Relaxed);
         let (answer, rx) = oneshot::channel();
         self.waiting.lock().expect("requests lock").insert(req_id, Waiting { generation, answer });
         (req_id, rx)

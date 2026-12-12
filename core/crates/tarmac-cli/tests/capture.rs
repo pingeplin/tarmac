@@ -257,6 +257,7 @@ fn a_usage_error_exits_2_and_does_not_connect() {
         &["a.md", "-o"],
         &["-o", "x.png"],
         &["a.md", "--frob"],
+        &["--frob"],
         &["a.md", "-o", "x.png", "-o", "y.png"],
     ] {
         let daemon = answering(false);
