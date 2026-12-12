@@ -23,8 +23,6 @@ final class CaptureLoop {
 
     private var rounds = CaptureRounds()
     private var listeners: [CaptureRounds.Capture: Listener] = [:]
-    /// The captures whose step 4 runs and has not been told its end.
-    private var running: Set<CaptureRounds.Capture> = []
     private var timer: Timer?
     private let post: (CardHostMessage) -> Void
 
@@ -42,7 +40,6 @@ final class CaptureLoop {
     func close(_ capture: CaptureRounds.Capture) {
         rounds.close(capture)
         listeners[capture] = nil
-        running.remove(capture)
         guard !rounds.isRunning else { return }
         timer?.invalidate()
         timer = nil
@@ -50,7 +47,6 @@ final class CaptureLoop {
 
     func startWindow(_ capture: CaptureRounds.Capture) {
         rounds.startWindow(capture, at: CaptureClock.now)
-        running.insert(capture)
     }
 
     func send(_ message: CardHostMessage) {
@@ -92,11 +88,7 @@ final class CaptureLoop {
 
     /// A step 4 ends at a report or, at its limit, at a tick.
     private func tellEnded() {
-        for capture in running {
-            guard let step = rounds.step4(capture), case .ended = step else { continue }
-            running.remove(capture)
-            listeners[capture]?.roundsEnded(step)
-        }
+        for (capture, step) in rounds.takeEnded() { listeners[capture]?.roundsEnded(step) }
     }
 
     /// The run loop holds the timer.
