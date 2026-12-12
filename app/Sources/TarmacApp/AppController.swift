@@ -170,6 +170,8 @@ final class AppController {
     var borrow = CardBorrow<CardID>()
     /// The data file each HTML card reads, across every board.
     var dataFiles = CardDataRegistrations()
+    /// The daemon's captures that are open, across every board (spec 2612.0002).
+    var captures = OpenCaptures<CardCapture>()
     lazy var sampleLog = SampleLog(
         file: SampleLogFile.path(socketPath: client.socketPath),
         resource: SampleLine.Resource(pid: getpid(), version: client.appVersion),

@@ -4,8 +4,9 @@ import WebKit
 
 /// One `capture` request of the daemon (spec 2612.0002): it runs
 /// `CaptureSettle`'s actions on a doc card and answers the daemon. The card's
-/// view is never shown, moved or laid out for it. Each callback holds the
-/// capture until the budget's end, so it answers whatever becomes of the card.
+/// view is never shown, moved or laid out for it. The app's `OpenCaptures`
+/// holds it while it is open; its timers hold it weakly, so one that ended
+/// lets go of its card's web view.
 @MainActor
 final class CardCapture {
     /// Stands in for the settle of step 3 until it is built.
@@ -18,6 +19,8 @@ final class CardCapture {
     private let reply: (Message) -> Void
     private var settle: CaptureSettle<Data>
     private var capture: CaptureRounds.Capture?
+    /// The capture ended, whichever way.
+    var onEnd: (() -> Void)?
 
     init(
         reqID: UInt64, boardID: String, body: any DocCardBody, tile: CGSize, budgetMs: UInt64,
@@ -41,8 +44,16 @@ final class CardCapture {
         run(settle.begin())
     }
 
+    /// The card's view went or the daemon link dropped.
+    func abandon() {
+        run(settle.abandon())
+    }
+
     private func run(_ actions: [CaptureSettle<Data>.Action]) {
         for action in actions { perform(action) }
+        guard settle.isDone, let onEnd else { return }
+        self.onEnd = nil
+        onEnd()
     }
 
     private func perform(_ action: CaptureSettle<Data>.Action) {
@@ -80,7 +91,8 @@ final class CardCapture {
         guard !view.bounds.isEmpty else { return run(settle.hasNoSize()) }
         let configuration = WKSnapshotConfiguration()
         configuration.snapshotWidth = NSNumber(value: width)
-        view.takeSnapshot(with: configuration) { [self] image, error in
+        view.takeSnapshot(with: configuration) { [weak self] image, error in
+            guard let self else { return }
             guard let image = image?.cgImage(forProposedRect: nil, context: nil, hints: nil),
                 let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
             else { return run(settle.failed(error?.localizedDescription ?? "no image")) }
@@ -104,8 +116,10 @@ final class CardCapture {
     }
 
     private func after(_ ms: Double, _ work: @escaping @MainActor (CardCapture) -> Void) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, ms) / 1000) { [self] in
-            MainActor.assumeIsolated { work(self) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, ms) / 1000) { [weak self] in
+            MainActor.assumeIsolated {
+                if let self { work(self) }
+            }
         }
     }
 }

@@ -17,6 +17,7 @@ extension AppController {
         }
         termIndex.removeBoard(id)
         dataFiles.forget(board: id)
+        for capture in captures.boardRemoved(id) { capture.abandon() }
         boards[id] = nil
     }
 
@@ -225,6 +226,7 @@ extension AppController {
     func mintBoard(id: String, name: String?, view: BoardView = BoardView()) -> Board {
         let board = Board(boardID: id, name: name, view: view)
         board.view.exitUnread = { [weak self] termID in self?.inbox.exitUnread(termID: termID) ?? false }
+        board.view.onCardRemoved = { [weak self] cardID in self?.cardRemoved(cardID, from: id) }
         let bootTermID = BootTerminal.mint()
         let boot = makeSession(termID: bootTermID)
         board.sessions[bootTermID] = boot

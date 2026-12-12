@@ -33,6 +33,9 @@ final class BoardView: NSView, ThemeFollowing {
     /// listener's call, since it also owns what closing a doc means.
     var onCardClose: ((CardID) -> Void)?
 
+    /// Fires when a card's view has left the board, whatever removed it.
+    var onCardRemoved: ((CardID) -> Void)?
+
     /// Fires when a doc card's ↻ is clicked.
     var onCardRefresh: ((CardID) -> Void)?
 
@@ -84,6 +87,7 @@ final class BoardView: NSView, ThemeFollowing {
         card.removeFromSuperview()
         recomputeEdges()
         onCardsChanged?()
+        onCardRemoved?(id)
     }
 
     /// A card's bell or live signal changed.

@@ -15,10 +15,18 @@ extension AppController {
             client.send(.captureErr(reqID: reqID, msg: message))
         case .card(let boardID):
             guard let card = boards[boardID]?.view.card(id), let body = card.docBody else { return }
-            CardCapture(
+            let capture = CardCapture(
                 reqID: reqID, boardID: boardID, body: body, tile: card.worldFrame.rect.size, budgetMs: budgetMs,
-                reply: { [client] in client.send($0) }
-            ).start()
+                reply: { [client] in client.send($0) })
+            let token = captures.opened(capture, boardID: boardID, path: path)
+            capture.onEnd = { [weak self] in self?.captures.closed(token) }
+            capture.start()
         }
+    }
+
+    /// A card's view left `boardID`: its captures end with no reply.
+    func cardRemoved(_ id: CardID, from boardID: String) {
+        guard case .doc(let path) = id else { return }
+        for capture in captures.cardRemoved(boardID: boardID, path: path.string) { capture.abandon() }
     }
 }
