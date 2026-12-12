@@ -650,6 +650,18 @@ final class CaptureSettleTests: XCTestCase {
         XCTAssertEqual(capture.readsChanged(done, at: 30), [.snapshot(width: 598, at: 30)])
     }
 
+    /// A change's read asked after the capture's own read waits the settle:
+    /// the render of the capture's read is not of the file as it is now.
+    func testAReadAskedAfterTheCapturesWaitsTheSettle() {
+        var capture = settle(.markdown)
+        _ = capture.begin()
+        _ = capture.docAsked(2, at: 10)
+        var reads = MarkdownReads.Settle(page: 1, pageUp: true, asked: 3, ended: 2, shown: 2, rendered: true)
+        XCTAssertEqual(capture.readsChanged(reads, at: 20), [], "read 3 is out")
+        (reads.ended, reads.shown) = (3, 3)
+        XCTAssertEqual(capture.readsChanged(reads, at: 30), [.snapshot(width: 598, at: 30)])
+    }
+
     /// The shell's order: the card tells of its change before the ask's
     /// number is back, and a markdown card tells of its reads before the
     /// capture begins.
