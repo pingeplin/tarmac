@@ -58,8 +58,8 @@ final class DocWebView: NSView, DocCardBody, FontFollowing, ThemeFollowing, DocS
     /// A narrow card's open overlay, never stored.
     private var overlayOpen = false
     private var lastChangedMs: UInt64?
-    /// Reads are answered off the main thread; only the latest one is shown.
-    /// A word that a page is drawn can come for a page that was replaced.
+    /// Reads answer off the main thread and only the latest is taken; a
+    /// render, or a word that a page is drawn, can come for a page that was replaced.
     private var reads = MarkdownReads() {
         didSet { if reads != oldValue { captureWatch.changed(reads.settle) } }
     }

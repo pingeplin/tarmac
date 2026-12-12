@@ -64,7 +64,8 @@ public struct CaptureSettle<Image: Equatable & Sendable>: Equatable, Sendable {
     private var last: Shot?
     private var taken = 0
     private var stable = false
-    private var done = false
+    /// The capture has ended, whichever way.
+    public private(set) var isDone = false
 
     private enum Phase: Equatable, Sendable { case settling, rounds, snapshots, asking }
     private var phase = Phase.settling
@@ -277,9 +278,6 @@ public struct CaptureSettle<Image: Equatable & Sendable>: Equatable, Sendable {
     /// gone, or carry a `req_id` of a daemon that is gone.
     public mutating func abandon() -> [Action] { finish([]) }
 
-    /// The capture has ended, whichever way.
-    public var isDone: Bool { done }
-
     /// The web content process ended.
     public mutating func pageEnded() -> [Action] { refuse(Self.notLoaded) }
 
@@ -319,13 +317,13 @@ public struct CaptureSettle<Image: Equatable & Sendable>: Equatable, Sendable {
     }
 
     private mutating func outOfBudget(_ now: Double) -> [Action]? {
-        guard !done else { return [] }
+        guard !isDone else { return [] }
         return now >= deadline ? refuse(budgetMessage) : nil
     }
 
     private mutating func finish(_ actions: [Action]) -> [Action] {
-        guard !done else { return [] }
-        done = true
+        guard !isDone else { return [] }
+        isDone = true
         return (html ? [.closeCapture] : []) + actions
     }
 }

@@ -885,7 +885,6 @@ final class HTMLCardSessionTests: XCTestCase {
         XCTAssertEqual(session.settle.load, 1)
         XCTAssertEqual(session.settle.mtimeMs, 5)
         XCTAssertFalse(session.settle.starting)
-        XCTAssertEqual(session.loadCount, 1)
 
         XCTAssertEqual(session.show(address), [], "the same address loads nothing")
         XCTAssertEqual(session.show(address, force: true), [.stat], "a capture's bring-up loads it again")

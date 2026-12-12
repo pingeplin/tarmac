@@ -287,9 +287,6 @@ public struct HTMLCardSession: Equatable, Sendable {
             dataEnded: feed.endedAsk, dataIdle: feed.idle, dataRefusal: dataRefusal)
     }
 
-    /// The number of the card document's current load, 0 before the first.
-    public var loadCount: Int { loads.current }
-
     private mutating func log(_ entry: CardConsole.Entry) {
         console.push(entry)
         lastDataLine = nil
