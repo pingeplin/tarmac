@@ -310,9 +310,13 @@ impl Rig {
         self.paused = None;
     }
 
-    /// Pauses time, which from now on only the test moves.
+    /// Pauses time, which from now on only the test moves. A rig paused
+    /// before keeps its watchdog.
     fn pause(&mut self) {
-        self.paused = Some(Paused::start(self.release.take().expect("held calls not released")));
+        match self.paused {
+            Some(_) => tokio::time::pause(),
+            None => self.paused = Some(Paused::start(self.release.take().expect("held calls not released"))),
+        }
     }
 
     fn paused(&self) -> &Paused {
@@ -381,11 +385,9 @@ fn spawn_step(
     }
 }
 
-/// `spawn_step` on a task of its own, and how long it took to return.
-async fn spawn(daemon: &Arc<Daemon>, term_id: &str, argv: &[&str], opts: SpawnOpts<'_>) -> Duration {
-    let started = std::time::Instant::now();
+/// `spawn_step` on a task of its own.
+async fn spawn(daemon: &Arc<Daemon>, term_id: &str, argv: &[&str], opts: SpawnOpts<'_>) {
     within(tokio::spawn(spawn_step(daemon, term_id, argv, opts))).await;
-    started.elapsed()
 }
 
 /// The step of a `SpawnTerm` of a shell idle at `read`.
