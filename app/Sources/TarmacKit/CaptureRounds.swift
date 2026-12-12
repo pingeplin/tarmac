@@ -40,6 +40,8 @@ public struct CaptureRounds: Equatable, Sendable {
     private var next: Double = 0
     private var captures: [Capture: Step4] = [:]
     private var lastCapture = 0
+    /// The captures whose ended step 4 was taken.
+    private var taken: Set<Capture> = []
     /// The captures whose ask is not answered yet, oldest first.
     private var asks: [Capture] = []
 
@@ -58,6 +60,16 @@ public struct CaptureRounds: Equatable, Sendable {
         return lastCapture
     }
 
+    /// The captures whose step 4 ended since the last take, with how.
+    public mutating func takeEnded() -> [Capture: Step4] {
+        let ended = captures.filter { capture, step in
+            guard case .ended = step else { return false }
+            return !taken.contains(capture)
+        }
+        taken.formUnion(ended.keys)
+        return ended
+    }
+
     /// A capture asked the document to report (`CardHostMessage.ask`).
     public mutating func asked(_ capture: Capture) {
         asks.append(capture)
@@ -74,6 +86,7 @@ public struct CaptureRounds: Equatable, Sendable {
     /// A capture closed: the last one stops the loop.
     public mutating func close(_ capture: Capture) {
         captures[capture] = nil
+        taken.remove(capture)
         if captures.isEmpty {
             start = nil
             asks = []

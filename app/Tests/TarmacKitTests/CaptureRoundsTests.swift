@@ -183,4 +183,25 @@ final class CaptureRoundsTests: XCTestCase {
         XCTAssertEqual(rounds.answered(), third)
         XCTAssertNil(rounds.answered(), "an answer no capture asked for")
     }
+
+    /// 2612.0002: a step 4 that ended, by a report or at its limit at a
+    /// tick, is given once.
+    func testAnEndedStepFourIsTakenOnce() {
+        var rounds = CaptureRounds()
+        let reported = rounds.open(at: 0)
+        let limited = rounds.open(at: 0)
+        let waiting = rounds.open(at: 0)
+        rounds.startWindow(reported, at: 0)
+        XCTAssertEqual(rounds.takeEnded(), [:], "running")
+
+        rounds.reported(CaptureReport(), at: 10)
+        XCTAssertEqual(rounds.takeEnded(), [reported: .ended(limit: false, animation: false)])
+        XCTAssertEqual(rounds.takeEnded(), [:], "taken")
+
+        rounds.startWindow(limited, at: 10)
+        _ = rounds.tick(at: 1010)
+        XCTAssertEqual(rounds.takeEnded(), [limited: .ended(limit: true, animation: false)])
+        XCTAssertEqual(rounds.takeEnded(), [:], "taken")
+        XCTAssertEqual(rounds.step4(waiting), .waiting)
+    }
 }
