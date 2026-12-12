@@ -348,6 +348,7 @@ final class HTMLCardView: NSView, DocCardBody, ThemeFollowing, FontFollowing, WK
         case .flushEvents: DispatchQueue.main.async { [weak self] in self?.flushEvents() }
         case .pendingOverLimit(let count): onPendingOverLimit?(count)
         case .reported(let report, let ask): captureLoop.reported(report, ask: ask)
+        case .stat, .load: break
         }
     }
 

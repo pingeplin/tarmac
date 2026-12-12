@@ -13,6 +13,8 @@ public enum CardDataRead {
         case text(String)
         /// Why nothing is delivered; the console line names the path.
         case refused(String)
+        /// The data file is not there (spec 2612.0002), and why.
+        case gone(String)
     }
 
     static let leadsOutside = "leads outside this card's directory"
@@ -26,7 +28,7 @@ public enum CardDataRead {
     ) -> Outcome {
         let resolved: String
         switch resolve(file) {
-        case .failure(let error): return .refused(error.localizedDescription)
+        case .failure(let error): return refusal(error)
         case .success(let path): resolved = path
         }
         let card: String
@@ -38,10 +40,14 @@ public enum CardDataRead {
         guard !CardDataPath.isHidden(below) else { return .refused(leadsToHidden) }
         switch read(resolved) {
         case .failure(let error):
-            return .refused(error.localizedDescription)
+            return refusal(error)
         case .success(let bytes):
             return text(of: bytes)
         }
+    }
+
+    private static func refusal(_ error: any Error) -> Outcome {
+        FileBytes.isGone(error) ? .gone(error.localizedDescription) : .refused(error.localizedDescription)
     }
 
     /// The bytes as text when they are strict JSON (`StrictJSON`): one copy,

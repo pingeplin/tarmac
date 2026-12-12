@@ -21,4 +21,14 @@ final class LoadCountTests: XCTestCase {
             XCTAssertFalse(loads.isCurrent(number), "\(number)")
         }
     }
+
+    /// 2612.0002 "Dev snapshot reports cull state and loads": the number of
+    /// the current load, 0 before the first.
+    func testTheCurrentNumberIsTheCountOfLoads() {
+        var loads = LoadCount()
+        XCTAssertEqual(loads.current, 0)
+        _ = loads.next()
+        _ = loads.next()
+        XCTAssertEqual(loads.current, 2)
+    }
 }

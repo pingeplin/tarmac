@@ -848,4 +848,184 @@ final class HTMLCardSessionTests: XCTestCase {
         _ = session.closeCapture()
         XCTAssertEqual(session.handle(.report(report, ask: 4, load: load), borrowed: false), [], "closed")
     }
+
+    // MARK: - a capture's settle (2612.0002, slice 3)
+
+    private let address = "tarmac-card://doc/%2Fa%2Fb%2Fdash.html?v=5"
+    private let other = "tarmac-card://doc/%2Fa%2Fb%2Fdash.html?v=7"
+
+    /// The loads the effects start.
+    private func loads(_ effects: [Effect]) -> [Int] {
+        effects.compactMap {
+            guard case .load(_, let number) = $0 else { return nil }
+            return number
+        }
+    }
+
+    /// A card whose host page is loaded and whose document showed `address`,
+    /// its file's mtime then `mtime`.
+    private func shown(mtime: UInt64? = 5) -> HTMLCardSession {
+        var session = HTMLCardSession()
+        _ = session.pageLoaded()
+        XCTAssertEqual(session.show(address), [.stat])
+        XCTAssertEqual(session.statted(mtime), [.load(address, 1)])
+        return session
+    }
+
+    /// 2612.0002 "Current HTML card is not reloaded": the session's half.
+    /// A load starts after a stat of the file, and records its mtime.
+    func testALoadStartsAfterTheStatAndRecordsTheMtime() {
+        var session = HTMLCardSession()
+        XCTAssertEqual(session.show(address), [], "no host page yet")
+        XCTAssertEqual(session.settle.load, 0)
+        XCTAssertTrue(session.settle.starting)
+        XCTAssertEqual(session.pageLoaded(), [.stat])
+        XCTAssertTrue(session.settle.starting, "the stat is out")
+        XCTAssertEqual(session.statted(5), [.load(address, 1)])
+        XCTAssertEqual(session.settle.load, 1)
+        XCTAssertEqual(session.settle.mtimeMs, 5)
+        XCTAssertFalse(session.settle.starting)
+        XCTAssertEqual(session.loadCount, 1)
+
+        XCTAssertEqual(session.show(address), [], "the same address loads nothing")
+        XCTAssertEqual(session.show(address, force: true), [.stat], "a capture's bring-up loads it again")
+        XCTAssertEqual(session.statted(nil), [.load(address, 2)])
+        XCTAssertNil(session.settle.mtimeMs, "the stat found no file")
+    }
+
+    /// Two addresses asked for during one stat give one load, of the latest;
+    /// the stat began before it, so the record is no newer than its bytes.
+    func testAddressesDuringAStatGiveOneLoadOfTheLatest() {
+        var session = shown()
+        XCTAssertEqual(session.show(other), [.stat])
+        XCTAssertEqual(session.show(address), [], "the stat is out")
+        XCTAssertEqual(session.show(other), [])
+        XCTAssertEqual(session.statted(7), [.load(other, 2)])
+        XCTAssertEqual(session.statted(7), [], "nothing more waits")
+    }
+
+    /// A host page that goes during a stat loads the address again once it
+    /// is back, after a stat that started before that load.
+    func testAHostPageThatGoesDuringAStatLoadsWhenItIsBack() {
+        var session = shown()
+        XCTAssertEqual(session.show(other), [.stat])
+        session.pageGone()
+        XCTAssertEqual(session.statted(7), [], "no host page")
+        XCTAssertTrue(session.settle.starting)
+        XCTAssertEqual(session.pageLoaded(), [.stat])
+        XCTAssertEqual(session.statted(7), [.load(other, 2)])
+
+        session.pageGone()
+        XCTAssertEqual(session.pageLoaded(), [.stat], "the same address, in a new host page")
+        XCTAssertEqual(session.show(other, force: true), [], "one stat at a time")
+        XCTAssertEqual(loads(session.statted(7)), [3])
+    }
+
+    /// 2612.0002 "Settle needs end of load and fonts": the session's half.
+    func testTheEndOfTheCurrentLoadIsKept() {
+        var session = shown()
+        XCTAssertEqual(session.handle(.loaded(load: 1), borrowed: false), [])
+        XCTAssertTrue(session.settle.loaded)
+        _ = session.show(other)
+        _ = session.statted(7)
+        XCTAssertFalse(session.settle.loaded, "a new load")
+        _ = session.handle(.loaded(load: 1), borrowed: false)
+        XCTAssertFalse(session.settle.loaded, "an old load's end")
+        XCTAssertFalse(session.settle.ready)
+        _ = session.handle(.ready(meta: nil, data: nil, load: 2), borrowed: false)
+        XCTAssertTrue(session.settle.ready)
+    }
+
+    /// A card that named `stats.json` in its current load, culled, with a
+    /// capture open.
+    private func culledInACapture() -> HTMLCardSession {
+        var session = card().0
+        _ = session.setCulled(true)
+        _ = session.openCapture()
+        return session
+    }
+
+    /// 2612.0002 "Culled card reads data in a capture".
+    func testCulledCardReadsDataInACapture() throws {
+        var session = culledInACapture()
+        let read = try XCTUnwrap(reads(session.dataChanged()).first, "a read while culled in a capture")
+        XCTAssertEqual(session.readEnded(read, .text("[1]")), [.deliver("[1]")])
+
+        _ = session.closeCapture()
+        XCTAssertEqual(reads(session.dataChanged()), [], "after the last close, still culled")
+    }
+
+    /// 2612.0002 "Settle waits for the capture's own read": the session's
+    /// half. A read that was out when the capture asked is not its read.
+    func testTheCapturesOwnReadIsOneThatStartedAfterItsAsk() throws {
+        var session = card().0
+        let before = try readStarted(&session)
+        let (ticket, asked) = session.askCaptureRead()
+        XCTAssertEqual(reads(asked), [], "one read at a time")
+        XCTAssertLessThan(session.settle.dataEnded, ticket)
+        XCTAssertEqual(session.settle.dataFile, stats)
+
+        let next = try XCTUnwrap(reads(session.readEnded(before, .text("[1]"))).first)
+        XCTAssertLessThan(session.settle.dataEnded, ticket, "the read out before the ask")
+        XCTAssertFalse(session.settle.dataIdle)
+        _ = session.readEnded(next, .text("[2]"))
+        XCTAssertGreaterThanOrEqual(session.settle.dataEnded, ticket)
+        XCTAssertTrue(session.settle.dataIdle)
+    }
+
+    /// 2612.0002 "Data value equal to last is not delivered": the session's
+    /// half. The capture's read of the value the page has gives it nothing,
+    /// and still ends; a read a change asked for too is given.
+    func testTheCapturesReadOfTheValueThePageHasGivesNothing() throws {
+        var session = card().0
+        _ = session.readEnded(try readStarted(&session), .text("[1]"))
+        let (ticket, asked) = session.askCaptureRead()
+        let read = try XCTUnwrap(reads(asked).first)
+        XCTAssertEqual(session.readEnded(read, .text("[1]")), [])
+        XCTAssertGreaterThanOrEqual(session.settle.dataEnded, ticket)
+        XCTAssertEqual(
+            session.readEnded(try XCTUnwrap(reads(session.askCaptureRead().effects).first), .text("[2]")),
+            [.deliver("[2]")])
+
+        let busy = try readStarted(&session)
+        XCTAssertEqual(reads(session.askCaptureRead().effects), [])
+        XCTAssertEqual(reads(session.dataChanged()), [], "one read for both")
+        let both = try XCTUnwrap(reads(session.readEnded(busy, .text("[2]"))).first)
+        XCTAssertEqual(session.readEnded(both, .text("[2]")), [.deliver("[2]")], "a change asked for it too")
+
+        _ = reload(&session, naming: "stats.json")
+        XCTAssertEqual(
+            session.readEnded(try XCTUnwrap(reads(session.askCaptureRead().effects).first), .text("[2]")),
+            [.deliver("[2]")], "the first value of a new load")
+    }
+
+    /// 2612.0002 "Gone data file after a value refuses", "Bad data file
+    /// after a value refuses", "Data file gone before any value goes on":
+    /// the session's half, also when the console line is not written again.
+    func testARefusedReadAfterAValueIsTheCapturesRefusal() throws {
+        var fresh = card().0
+        _ = fresh.readEnded(try XCTUnwrap(reads(fresh.askCaptureRead().effects).first), .gone("no such file"))
+        XCTAssertNil(fresh.settle.dataRefusal, "no value yet")
+
+        var session = card().0
+        _ = session.readEnded(try readStarted(&session), .text("[1]"))
+        _ = session.readEnded(try XCTUnwrap(reads(session.askCaptureRead().effects).first), .gone("no such file"))
+        XCTAssertEqual(session.settle.dataRefusal, "\(stats) is gone")
+        _ = session.readEnded(try XCTUnwrap(reads(session.askCaptureRead().effects).first), .refused("not valid JSON"))
+        XCTAssertEqual(session.settle.dataRefusal, "tarmac-data: \(stats): not valid JSON")
+        XCTAssertEqual(
+            session.readEnded(try XCTUnwrap(reads(session.askCaptureRead().effects).first), .refused("not valid JSON")),
+            [], "the console line is not written twice")
+        XCTAssertEqual(session.settle.dataRefusal, "tarmac-data: \(stats): not valid JSON")
+        _ = session.readEnded(try XCTUnwrap(reads(session.askCaptureRead().effects).first), .text("[2]"))
+        XCTAssertNil(session.settle.dataRefusal)
+    }
+
+    /// 2612.0002 "Page with refused data name does not wait": the session's
+    /// half. A refused name registers no file, and a capture reads nothing.
+    func testARefusedDataNameGivesNoCaptureRead() {
+        var session = card(naming: "../x.json").0
+        XCTAssertNil(session.settle.dataFile)
+        XCTAssertEqual(reads(session.askCaptureRead().effects), [])
+    }
 }
