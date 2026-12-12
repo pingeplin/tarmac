@@ -24,49 +24,83 @@ struct Restart {
     fs: Arc<StuckFs>,
     calls: Arc<SourceCalls>,
     release: Option<std::sync::mpsc::Sender<()>>,
-    took: Duration,
 }
 
-async fn restart_with_gone(tag: &str) -> Restart {
+/// The tmp dir, `gone`, `gone/a.md` and `d/b.md` of a `Restart`, and its
+/// state file.
+fn restored_with_gone(tag: &str) -> (PathBuf, PathBuf, PathBuf, PathBuf) {
     let tmp = canon_tmp(tag);
     std::fs::create_dir_all(tmp.join(".git")).unwrap();
     let gone = tmp.join("gone");
     let (stuck, other) = (write_doc(gone.join("a.md")), write_doc(gone.join("c.md")));
     let doc = write_doc(tmp.join("d/b.md"));
     std::fs::write(tmp.join("state.json"), state_changed_at_restored(&[&stuck, &other, &doc])).unwrap();
-    let (fs, release) = stuck_fs();
-    fs.hold(Call::Stamp, &gone);
-    fs.hold(Call::RepoOf, &gone);
-    let (source, calls, _unheld) = held_source(&[]);
+    (tmp, gone, stuck, doc)
+}
 
-    let before = std::time::Instant::now();
-    let daemon = answers({
-        let (tmp, fs) = (tmp.clone(), fs.clone());
-        async move { held(&tmp, source, fs).await }
-    })
-    .await;
-    let took = before.elapsed();
-    Restart { tmp, gone, stuck, doc, daemon, fs, calls, release: Some(release), took }
+/// A `stuck_fs` that holds the stamps and the walks under `gone`.
+fn holding(gone: &Path) -> (Arc<StuckFs>, std::sync::mpsc::Sender<()>) {
+    let (fs, release) = stuck_fs();
+    fs.hold(Call::Stamp, gone);
+    fs.hold(Call::RepoOf, gone);
+    (fs, release)
+}
+
+/// The step that builds the daemon of `tmp` on `fs`, and its watcher's calls.
+fn restart_step(
+    tmp: &Path,
+    fs: &Arc<StuckFs>,
+) -> (impl Future<Output = Arc<Daemon>> + Send + 'static + use<>, Arc<SourceCalls>) {
+    let (source, calls, _unheld) = held_source(&[]);
+    let (tmp, fs) = (tmp.to_owned(), fs.clone());
+    (async move { held(&tmp, source, fs).await }, calls)
+}
+
+async fn restart_with_gone(tag: &str) -> Restart {
+    let (tmp, gone, stuck, doc) = restored_with_gone(tag);
+    let (fs, release) = holding(&gone);
+    let (build, calls) = restart_step(&tmp, &fs);
+    let daemon = answers(build).await;
+    Restart { tmp, gone, stuck, doc, daemon, fs, calls, release: Some(release) }
 }
 
 // 2610.0012 "Hung dir does not block startup"
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[tokio::test]
 async fn a_restart_waits_two_limits_at_most_for_the_docs_that_do_not_answer() {
-    let r = restart_with_gone("restart-gone").await;
-    assert!(r.took < 3 * LIMIT, "it waited {:?}", r.took);
-    assert!(registered(&r.daemon, &r.stuck).await && registered(&r.daemon, &r.doc).await);
-    let repo = r.tmp.file_name().unwrap().to_string_lossy().into_owned();
-    assert_eq!(repo_of(&r.daemon, &r.doc).await.0, Some(repo));
-    assert_eq!(repo_of(&r.daemon, &r.stuck).await, (None, None, None));
+    let (tmp, gone, stuck, doc) = restored_with_gone("restart-gone");
+    let (fs, release) = holding(&gone);
+    let (build, _) = restart_step(&tmp, &fs);
+    let paused = Paused::start([release]);
 
-    let mut app = connect_app(&r.daemon).await;
-    look_at(&r.daemon).await;
+    let started = tokio::time::Instant::now();
+    let building = tokio::spawn(build);
+    paused
+        .until("the batch's held read and the walk", || (fs.held(Call::Stamp), fs.held(Call::RepoOf)) == (1, 1))
+        .await;
+    paused.pass(LIMIT - MS).await;
+    paused.stays("the batch waits on its held read", || fs.held(Call::Stamp) == 1).await;
+    // As in reader.rs's look test: the batch's timer fires at the tick after
+    // LIMIT, and the one of the read it then leaves at the tick after that.
+    paused.pass(3 * MS).await;
+    paused.until("the held read apart", || fs.held(Call::Stamp) == 2).await;
+    paused.ends_after(LIMIT, &building).await;
+    assert_eq!(started.elapsed(), 2 * LIMIT + 3 * MS);
+    let daemon = building.await.unwrap();
+    tokio::time::resume();
+
+    assert!(registered(&daemon, &stuck).await && registered(&daemon, &doc).await);
+    let repo = tmp.file_name().unwrap().to_string_lossy().into_owned();
+    assert_eq!(repo_of(&daemon, &doc).await.0, Some(repo));
+    assert_eq!(repo_of(&daemon, &stuck).await, (None, None, None));
+
+    let mut app = connect_app(&daemon).await;
+    look_at(&daemon).await;
     assert_eq!(file_events(&mut app), vec![]);
-    let changed = change(&r.doc);
-    look_at(&r.daemon).await;
-    assert_eq!(next_change(&mut app).await, (r.doc.clone(), changed));
+    let changed = change(&doc);
+    look_at(&daemon).await;
+    assert_eq!(next_change(&mut app).await, (doc, changed));
 
-    let _ = std::fs::remove_dir_all(&r.tmp);
+    let _ = std::fs::remove_dir_all(&tmp);
 }
 
 /// Releases the held calls, and waits until none under `gone/` is out.

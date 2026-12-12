@@ -461,17 +461,18 @@ async fn a_data_directory_made_later_is_watched_at_a_wake_of_the_file_system() {
 // stamp of the data file held too would leave its key busy, and a look skips
 // a busy key with no call (`PathGate::stamps`), so nothing could show that
 // the registration stands.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[tokio::test]
 async fn a_data_directory_whose_resolve_does_not_answer_is_watched_when_it_returns() {
     let mut card = Card::silent("s14c").await;
     let sub = card.dir.join("sub");
     let stats = write_doc(sub.join("stats.json"));
     card.fs.hold(Call::ResolveDir, &sub);
+    let paused = Paused::start([std::mem::replace(&mut card.release, std::sync::mpsc::channel().0)]);
 
-    let before = std::time::Instant::now();
     let (daemon, dash, data) = (card.daemon.clone(), card.dash.clone(), stats.clone());
-    assert!(answers(async move { name(&daemon, &dash, Some(&data)).await }).await);
-    assert!(before.elapsed() < 2 * LIMIT, "it waited {:?}", before.elapsed());
+    let naming = async move { name(&daemon, &dash, Some(&data)).await };
+    assert!(paused.ends_at(LIMIT, || card.fs.held(Call::ResolveDir) == 1, naming).await);
+    tokio::time::resume();
     assert_eq!(next_change(&mut card.app).await.0, stats, "the answer");
     assert_eq!(card.fs.held(Call::ResolveDir), 1);
     assert!(!card.watched(&sub).await);
@@ -479,7 +480,7 @@ async fn a_data_directory_whose_resolve_does_not_answer_is_watched_when_it_retur
     look_at(&card.daemon).await;
     assert_eq!(file_events(&mut card.app), vec![(stats.clone(), changed)], "the registration stands");
 
-    card.let_go();
+    drop(paused);
     card.becomes_watched(&sub).await;
 }
 

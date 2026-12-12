@@ -141,9 +141,14 @@ async fn stuck_daemon(
     (tmp, daemon, app, fs, release)
 }
 
-async fn look_at(daemon: &Arc<Daemon>) {
+/// The step of a look that reports what changed.
+fn report_step(daemon: &Arc<Daemon>) -> impl Future<Output = ()> + Send + 'static + use<> {
     let daemon = daemon.clone();
-    answers(async move { crate::docs::report_changes(&daemon).await }).await;
+    async move { crate::docs::report_changes(&daemon).await }
+}
+
+async fn look_at(daemon: &Arc<Daemon>) {
+    answers(report_step(daemon)).await;
 }
 
 /// An open registers the canonical path, and a hold on a resolve matches
@@ -183,9 +188,14 @@ async fn repo_of(daemon: &Daemon, doc: &Path) -> (Option<String>, Option<String>
     (entry.repo, entry.repo_root, entry.repo_color)
 }
 
-fn spawn_open(daemon: &Arc<Daemon>, doc: &Path) -> tokio::task::JoinHandle<Result<(), String>> {
+/// The step of a cli open of `doc`.
+fn open_step(daemon: &Arc<Daemon>, doc: &Path) -> impl Future<Output = Result<(), String>> + Send + 'static + use<> {
     let (daemon, doc) = (daemon.clone(), doc.to_str().unwrap().to_owned());
-    tokio::spawn(async move { crate::docs::handle_open(&daemon, &doc, "cli", None, None).await })
+    async move { crate::docs::handle_open(&daemon, &doc, "cli", None, None).await }
+}
+
+fn spawn_open(daemon: &Arc<Daemon>, doc: &Path) -> tokio::task::JoinHandle<Result<(), String>> {
+    tokio::spawn(open_step(daemon, doc))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -300,9 +310,13 @@ impl Rig {
         self.paused = None;
     }
 
-    /// Pauses time, which from now on only the test moves.
+    /// Pauses time, which from now on only the test moves. A rig paused
+    /// before keeps its watchdog.
     fn pause(&mut self) {
-        self.paused = Some(Paused::start(self.release.take().expect("held calls not released")));
+        match self.paused {
+            Some(_) => tokio::time::pause(),
+            None => self.paused = Some(Paused::start([self.release.take().expect("held calls not released")])),
+        }
     }
 
     fn paused(&self) -> &Paused {
@@ -371,11 +385,9 @@ fn spawn_step(
     }
 }
 
-/// `spawn_step` on a task of its own, and how long it took to return.
-async fn spawn(daemon: &Arc<Daemon>, term_id: &str, argv: &[&str], opts: SpawnOpts<'_>) -> Duration {
-    let started = std::time::Instant::now();
+/// `spawn_step` on a task of its own.
+async fn spawn(daemon: &Arc<Daemon>, term_id: &str, argv: &[&str], opts: SpawnOpts<'_>) {
     within(tokio::spawn(spawn_step(daemon, term_id, argv, opts))).await;
-    started.elapsed()
 }
 
 /// The step of a `SpawnTerm` of a shell idle at `read`.

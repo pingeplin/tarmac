@@ -38,7 +38,7 @@ struct Linked {
     linked: PathBuf,
     daemon: Arc<Daemon>,
     fs: Arc<StuckFs>,
-    _release: std::sync::mpsc::Sender<()>,
+    release: std::sync::mpsc::Sender<()>,
 }
 
 impl Linked {
@@ -49,7 +49,7 @@ impl Linked {
         std::os::unix::fs::symlink(tmp.join("real"), tmp.join("link")).unwrap();
         let (fs, release) = stuck_fs();
         let daemon = gated(&tmp, fs.clone()).await;
-        Linked { linked: tmp.join("link").join(file), tmp, doc, daemon, fs, _release: release }
+        Linked { linked: tmp.join("link").join(file), tmp, doc, daemon, fs, release }
     }
 
     /// `real/dash.html`, open on the active board.
@@ -265,13 +265,14 @@ async fn a_path_with_no_file_gets_the_resolve_text() {
 }
 
 // "Stuck resolve gives a timeout error"
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[tokio::test]
 async fn a_push_whose_resolve_does_not_answer_fails_in_its_limit() {
-    let linked = Linked::open("push-stuck").await;
+    let mut linked = Linked::open("push-stuck").await;
     linked.fs.hold(Call::Resolve, &linked.tmp.join("link"));
+    let paused = Paused::start([std::mem::replace(&mut linked.release, std::sync::mpsc::channel().0)]);
 
-    let before = std::time::Instant::now();
-    let answer = push_once(&linked.daemon, &linked.linked, "1").await;
+    let (daemon, path) = (linked.daemon.clone(), linked.linked.to_str().unwrap().to_owned());
+    let push = async move { crate::docs::handle_push(&daemon, &mut Cache::new(), &path, "1".to_owned()).await };
+    let answer = paused.ends_at(LIMIT, || linked.fs.held(Call::Resolve) == 1, push).await;
     assert_eq!(answer, did_not_answer(&linked.daemon, &linked.linked));
-    assert!(before.elapsed() < 2 * LIMIT, "it waited {:?}", before.elapsed());
 }

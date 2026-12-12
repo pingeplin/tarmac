@@ -10,26 +10,32 @@ fn cannot_watch(dir: &Path) -> Result<(), String> {
     Err(format!("cannot watch {}: did not answer in {LIMIT:?}", dir.display()))
 }
 
-async fn try_close(daemon: &Arc<Daemon>, doc: &Path) -> bool {
+/// The step of a close of `doc`.
+fn close_step(daemon: &Arc<Daemon>, doc: &Path) -> impl Future<Output = bool> + Send + 'static + use<> {
     let (daemon, doc) = (daemon.clone(), doc.to_owned());
-    answers(async move { daemon.close_doc(&doc).await }).await
+    async move { daemon.close_doc(&doc).await }
+}
+
+async fn try_close(daemon: &Arc<Daemon>, doc: &Path) -> bool {
+    answers(close_step(daemon, doc)).await
 }
 
 // 2610.0012 "Held repo walk in new dir fails open" (D9): a walk that is out makes its dir out, and a dir that
 // is out is not watched.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[tokio::test]
 async fn a_new_dir_whose_repo_does_not_answer_fails_the_open() {
     let tmp = canon_tmp("walk-stuck-new-dir");
     let gone = tmp.join("gone");
     let doc = write_doc(gone.join("b.md"));
-    let (fs, _release) = stuck_fs();
+    let (fs, release) = stuck_fs();
     fs.hold(Call::RepoOf, &gone);
     let (source, calls, _unheld) = held_source(&[]);
-    let daemon = held(&tmp, source, fs).await;
+    let daemon = held(&tmp, source, fs.clone()).await;
+    let paused = Paused::start([release]);
 
-    let before = std::time::Instant::now();
-    assert_eq!(try_open(&daemon, &doc).await, cannot_watch(&gone));
-    assert!(before.elapsed() < 2 * LIMIT, "it waited {:?}", before.elapsed());
+    let answer = paused.ends_at(LIMIT, || fs.held(Call::RepoOf) == 1, open_step(&daemon, &doc)).await;
+    assert_eq!(answer, cannot_watch(&gone));
+    tokio::time::resume();
     assert!(!registered(&daemon, &doc).await);
     assert_eq!(count(&daemon, &gone), 0);
     assert!(!watched(&daemon, &gone).await);
@@ -39,56 +45,53 @@ async fn a_new_dir_whose_repo_does_not_answer_fails_the_open() {
 }
 
 // 2610.0012 "Held unwatch does not block close or open"
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[tokio::test]
 async fn a_close_whose_unwatch_does_not_return_answers_at_once() {
     let tmp = canon_tmp("unwatch-stuck");
     let (gone, d) = (tmp.join("gone"), tmp.join("d"));
     let (stuck, open) = (write_doc(gone.join("a.md")), write_doc(d.join("a.md")));
     let doc = write_doc(d.join("b.md"));
-    let (fs, _unheld) = stuck_fs();
-    let (source, calls, _release) = held_source(&[(Change::Unwatch, &gone)]);
+    let (fs, unheld) = stuck_fs();
+    let (source, calls, release) = held_source(&[(Change::Unwatch, &gone)]);
     let daemon = held(&tmp, source, fs).await;
     assert_eq!(try_open(&daemon, &stuck).await, Ok(()));
     assert_eq!(try_open(&daemon, &open).await, Ok(()));
+    let paused = Paused::start([unheld, release]);
 
-    let before = std::time::Instant::now();
-    assert!(try_close(&daemon, &stuck).await);
-    assert!(before.elapsed() < LIMIT, "the close waited {:?}", before.elapsed());
-    eventually("the held unwatch", || calls.of(Change::Unwatch, &gone) == 1).await;
-
-    let before = std::time::Instant::now();
-    assert_eq!(try_open(&daemon, &doc).await, Ok(()));
-    assert!(before.elapsed() < LIMIT, "the open waited {:?}", before.elapsed());
+    assert!(paused.at_once(close_step(&daemon, &stuck)).await);
+    paused.until("the held unwatch", || calls.of(Change::Unwatch, &gone) == 1).await;
+    assert_eq!(paused.at_once(open_step(&daemon, &doc)).await, Ok(()));
 
     let _ = std::fs::remove_dir_all(&tmp);
 }
 
 // 2610.0012 "Held watch fails the open and later unwatches": the bounded part of the Riskiest assumption.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[tokio::test]
 async fn a_watch_that_does_not_return_fails_only_the_opens_that_need_it() {
     let tmp = canon_tmp("watch-stuck");
     let new = tmp.join("new");
     let doc = write_doc(new.join("b.md"));
     let (kept, other) = (write_doc(tmp.join("kept/a.md")), write_doc(tmp.join("other/c.md")));
-    let (fs, _unheld) = stuck_fs();
+    let (fs, unheld) = stuck_fs();
     let (source, calls, release) = held_source(&[(Change::Watch, &new)]);
     let daemon = held(&tmp, source, fs).await;
     assert_eq!(try_open(&daemon, &kept).await, Ok(()));
     assert_eq!(try_open(&daemon, &other).await, Ok(()));
+    let paused = Paused::start([unheld, release]);
 
-    let opened = std::time::Instant::now();
+    let started = tokio::time::Instant::now();
     let opening = spawn_open(&daemon, &doc);
-    eventually("the held watch", || calls.of(Change::Watch, &new) == 1).await;
-    let before = std::time::Instant::now();
-    assert!(try_close(&daemon, &other).await);
-    look_at(&daemon).await;
-    assert!(before.elapsed() < LIMIT, "the close and the look waited {:?}", before.elapsed());
+    paused.until("the held watch", || calls.of(Change::Watch, &new) == 1).await;
+    assert!(paused.at_once(close_step(&daemon, &other)).await);
+    paused.at_once(report_step(&daemon)).await;
 
-    assert_eq!(within(opening).await, cannot_watch(&new));
-    assert!(opened.elapsed() < 2 * LIMIT, "the open waited {:?}", opened.elapsed());
+    paused.ends_after(LIMIT, &opening).await;
+    assert_eq!(started.elapsed(), LIMIT + MS);
+    assert_eq!(opening.await.unwrap(), cannot_watch(&new));
     assert!(!registered(&daemon, &doc).await);
 
-    drop(release);
+    drop(paused);
+    tokio::time::resume();
     assert!(!watched(&daemon, &new).await, "the failed open left no count");
     assert_eq!(calls.of(Change::Unwatch, &new), 1);
 
@@ -128,51 +131,27 @@ async fn a_dir_that_is_out_is_unwatched_when_its_call_returns() {
 }
 
 // 2610.0012 "Unwatch waits for held stamps to return", the open side: the open's resolve is out, keyed in `gone`.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+// The watcher thread asks whether a dir is out on the runtime's clock, so on
+// paused time it agrees with the gate that put the key out (#589).
+#[tokio::test]
 async fn a_new_doc_in_a_dir_that_is_out_fails_at_once() {
     let tmp = canon_tmp("watch-out");
-    let gone = tmp.join("gone");
-    let (stuck, doc) = (write_doc(gone.join("a.md")), write_doc(gone.join("b.md")));
-    let (fs, _release) = stuck_fs();
-    fs.hold(Call::Resolve, &stuck);
-    let (source, calls, _unheld) = held_source(&[]);
-    let daemon = held(&tmp, source, fs.clone()).await;
-    assert_eq!(try_open(&daemon, &stuck).await, did_not_answer(&daemon, &stuck));
-
-    let before = std::time::Instant::now();
-    assert_eq!(try_open(&daemon, &doc).await, cannot_watch(&gone));
-    assert!(before.elapsed() < LIMIT, "it waited {:?}", before.elapsed());
-    assert_eq!(fs.calls(Call::Resolve), 2, "the doc was resolved");
-    assert!(!registered(&daemon, &doc).await);
-    assert!(!watched(&daemon, &gone).await);
-    assert_eq!(calls.of(Change::Watch, &gone), 0);
-
-    let _ = std::fs::remove_dir_all(&tmp);
-}
-
-// #589: the watcher thread asks whether a dir is out on the runtime's clock,
-// so on paused time it agrees with the gate that put the key out.
-#[tokio::test]
-async fn on_paused_time_a_new_doc_in_a_dir_that_is_out_fails_at_once() {
-    let tmp = canon_tmp("watch-out-paused");
     let gone = tmp.join("gone");
     let (stuck, doc) = (write_doc(gone.join("a.md")), write_doc(gone.join("b.md")));
     let (fs, release) = stuck_fs();
     fs.hold(Call::Resolve, &stuck);
     let (source, calls, _unheld) = held_source(&[]);
     let daemon = held(&tmp, source, fs.clone()).await;
-    let paused = Paused::start(release);
-    let first = {
-        let (daemon, stuck) = (daemon.clone(), stuck.to_str().unwrap().to_owned());
-        async move { crate::docs::handle_open(&daemon, &stuck, "cli", None, None).await }
-    };
-    let held_open = paused.ends_at(LIMIT, || fs.held(Call::Resolve) == 1, first).await;
-    assert_eq!(held_open, did_not_answer(&daemon, &stuck));
+    let paused = Paused::start([release]);
+    let first = paused.ends_at(LIMIT, || fs.held(Call::Resolve) == 1, open_step(&daemon, &stuck)).await;
+    assert_eq!(first, did_not_answer(&daemon, &stuck));
 
-    let second = spawn_open(&daemon, &doc);
-    paused.until("the second open", || second.is_finished()).await;
-    assert_eq!(second.await.unwrap(), cannot_watch(&gone));
+    assert_eq!(paused.at_once(open_step(&daemon, &doc)).await, cannot_watch(&gone));
+    assert_eq!(fs.calls(Call::Resolve), 2, "the doc was resolved");
+    assert!(!registered(&daemon, &doc).await);
     assert_eq!(calls.of(Change::Watch, &gone), 0);
+    tokio::time::resume();
+    assert!(!watched(&daemon, &gone).await);
 
     let _ = std::fs::remove_dir_all(&tmp);
 }
@@ -268,25 +247,25 @@ async fn deleting_a_board_looks_once_or_twice_for_its_unwatches() {
 
 // 2610.0012 "Held watch does not block daemon build": `Daemon::new` sends the startup watches and does not
 // wait for them.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[tokio::test]
 async fn a_restart_does_not_wait_for_its_watches() {
     let tmp = canon_tmp("restart-held");
     let d = tmp.join("d");
     let doc = write_doc(d.join("a.md"));
     std::fs::write(tmp.join("state.json"), state_with_docs(&[&doc])).unwrap();
-    let (fs, _unheld) = stuck_fs();
+    let (fs, unheld) = stuck_fs();
     let (source, calls, release) = held_source(&[(Change::Watch, &d)]);
+    let paused = Paused::start([unheld, release]);
 
-    let before = std::time::Instant::now();
-    let building = tokio::spawn({
+    let building = {
         let tmp = tmp.clone();
         async move { held(&tmp, source, fs).await }
-    });
-    let daemon = tokio::time::timeout(Duration::from_secs(2), building).await.expect("a daemon").unwrap();
-    assert!(before.elapsed() < LIMIT, "it waited {:?}", before.elapsed());
+    };
+    let daemon = paused.at_once(building).await;
     assert!(registered(&daemon, &doc).await);
 
-    drop(release);
+    drop(paused);
+    tokio::time::resume();
     assert!(watched(&daemon, &d).await);
     assert_eq!(calls.of(Change::Watch, &d), 1);
 

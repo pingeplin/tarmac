@@ -8,42 +8,53 @@ fn docs_opened(app: &mut mpsc::Receiver<Msg>) -> Vec<PathBuf> {
     pushed(app).into_iter().filter_map(opened).collect()
 }
 
-/// The reading of one look at `doc`.
-async fn look_at_doc(daemon: &Arc<Daemon>, doc: &Path) -> HashMap<PathBuf, Option<FileStamp>> {
+/// Pauses time, and opens `doc`. The look that the open wakes comes
+/// `BURST` later on paused time: not before the test holds a call.
+async fn opened_paused(daemon: &Arc<Daemon>, doc: &Path, release: std::sync::mpsc::Sender<()>) -> Paused {
+    let paused = Paused::start([release]);
+    assert_eq!(paused.at_once(open_step(daemon, doc)).await, Ok(()));
+    paused
+}
+
+/// The step of one look at `doc`, and its reading.
+fn look_step(
+    daemon: &Arc<Daemon>,
+    doc: &Path,
+) -> impl Future<Output = HashMap<PathBuf, Option<FileStamp>>> + Send + 'static + use<> {
     let (daemon, doc) = (daemon.clone(), doc.to_owned());
-    answers(async move { daemon.look(|_| vec![doc], |_, now| now.clone()).await }).await
+    async move { daemon.look(|_| vec![doc], |_, now| now.clone()).await }
 }
 
 // 2610.0012 "Hung path open times out with error"
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[tokio::test]
 async fn an_open_whose_path_does_not_answer_fails_in_its_limit() {
     let tmp = canon_tmp("open-stuck");
     let doc = write_doc(tmp.join("gone/a.md"));
-    let (fs, _release) = stuck_fs();
+    let (fs, release) = stuck_fs();
     fs.hold(Call::Resolve, &tmp.join("gone"));
     let daemon = gated(&tmp, fs.clone()).await;
+    let paused = Paused::start([release]);
 
-    let before = std::time::Instant::now();
-    assert_eq!(try_open(&daemon, &doc).await, did_not_answer(&daemon, &doc));
-    assert!(before.elapsed() < 2 * LIMIT, "it waited {:?}", before.elapsed());
+    let answer = paused.ends_at(LIMIT, || fs.held(Call::Resolve) == 1, open_step(&daemon, &doc)).await;
+    assert_eq!(answer, did_not_answer(&daemon, &doc));
     assert!(!registered(&daemon, &doc).await);
 
     let _ = std::fs::remove_dir_all(&tmp);
 }
 
 // 2610.0012 "Repeat open of held path fails at once"
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[tokio::test]
 async fn a_second_open_of_a_path_that_is_out_fails_at_once_with_no_call() {
     let tmp = canon_tmp("open-stuck-again");
     let doc = write_doc(tmp.join("gone/a.md"));
-    let (fs, _release) = stuck_fs();
+    let (fs, release) = stuck_fs();
     fs.hold(Call::Resolve, &tmp.join("gone"));
     let daemon = gated(&tmp, fs.clone()).await;
-    assert_eq!(try_open(&daemon, &doc).await, did_not_answer(&daemon, &doc));
+    let paused = Paused::start([release]);
+    let first = paused.ends_at(LIMIT, || fs.held(Call::Resolve) == 1, open_step(&daemon, &doc)).await;
+    assert_eq!(first, did_not_answer(&daemon, &doc));
 
-    let before = std::time::Instant::now();
-    assert_eq!(try_open(&daemon, &doc).await, did_not_answer(&daemon, &doc));
-    assert!(before.elapsed() < LIMIT, "it waited {:?} for a call that is out", before.elapsed());
+    assert_eq!(paused.at_once(open_step(&daemon, &doc)).await, did_not_answer(&daemon, &doc));
     assert_eq!(fs.calls(Call::Resolve), 1);
 
     let _ = std::fs::remove_dir_all(&tmp);
@@ -119,41 +130,39 @@ async fn an_open_answers_a_missing_path_a_directory_and_a_file_as_before() {
 
 // 2610.0012 "Open and look share the out entry": an open and a look of one path share the call that is
 // out, the open first.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[tokio::test]
 async fn a_look_does_not_read_a_path_whose_open_is_out() {
     let tmp = canon_tmp("open-then-look");
     let doc = write_doc(tmp.join("gone/a.md"));
-    let (fs, _release) = stuck_fs();
+    let (fs, release) = stuck_fs();
     let daemon = gated(&tmp, fs.clone()).await;
-    assert_eq!(try_open(&daemon, &doc).await, Ok(()));
+    let paused = opened_paused(&daemon, &doc, release).await;
     fs.hold(Call::Resolve, &tmp.join("gone"));
     fs.hold(Call::Stamp, &tmp.join("gone"));
 
-    assert_eq!(try_open(&daemon, &doc).await, did_not_answer(&daemon, &doc));
-    let before = std::time::Instant::now();
-    assert_eq!(look_at_doc(&daemon, &doc).await, HashMap::new());
-    assert!(before.elapsed() < LIMIT, "it waited {:?} for a call that is out", before.elapsed());
+    let open = paused.ends_at(LIMIT, || fs.held(Call::Resolve) == 1, open_step(&daemon, &doc)).await;
+    assert_eq!(open, did_not_answer(&daemon, &doc));
+    assert_eq!(paused.at_once(look_step(&daemon, &doc)).await, HashMap::new());
     assert_eq!(fs.held(Call::Resolve) + fs.held(Call::Stamp), 1);
 
     let _ = std::fs::remove_dir_all(&tmp);
 }
 
 // 2610.0012 "Open and look share the out entry": the look first.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[tokio::test]
 async fn an_open_does_not_resolve_a_path_whose_look_is_out() {
     let tmp = canon_tmp("look-then-open");
     let doc = write_doc(tmp.join("gone/a.md"));
-    let (fs, _release) = stuck_fs();
+    let (fs, release) = stuck_fs();
     let daemon = gated(&tmp, fs.clone()).await;
-    assert_eq!(try_open(&daemon, &doc).await, Ok(()));
+    let paused = opened_paused(&daemon, &doc, release).await;
     fs.hold(Call::Resolve, &tmp.join("gone"));
     fs.hold(Call::Stamp, &tmp.join("gone"));
-    assert_eq!(look_at_doc(&daemon, &doc).await, HashMap::new());
+    let look = paused.ends_at(LOOK_LIMIT, || fs.held(Call::Stamp) == 1, look_step(&daemon, &doc)).await;
+    assert_eq!(look, HashMap::new());
     let resolves = fs.calls(Call::Resolve);
 
-    let before = std::time::Instant::now();
-    assert_eq!(try_open(&daemon, &doc).await, did_not_answer(&daemon, &doc));
-    assert!(before.elapsed() < LIMIT, "it waited {:?} for a call that is out", before.elapsed());
+    assert_eq!(paused.at_once(open_step(&daemon, &doc)).await, did_not_answer(&daemon, &doc));
     assert_eq!(fs.calls(Call::Resolve), resolves);
 
     let _ = std::fs::remove_dir_all(&tmp);
@@ -172,15 +181,15 @@ async fn in_a_repo(tag: &str) -> (PathBuf, PathBuf, Arc<Daemon>, Arc<StuckFs>, s
 }
 
 // 2610.0012 "Held repo walk opens doc without repo"
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[tokio::test]
 async fn a_new_doc_whose_repo_does_not_answer_opens_with_no_repo() {
-    let (tmp, _, daemon, fs, _release) = in_a_repo("walk-stuck").await;
+    let (tmp, _, daemon, fs, release) = in_a_repo("walk-stuck").await;
     let doc = write_doc(tmp.join("d/b.md"));
     fs.hold(Call::RepoOf, &doc);
+    let paused = Paused::start([release]);
 
-    let before = std::time::Instant::now();
-    assert_eq!(try_open(&daemon, &doc).await, Ok(()));
-    assert!(before.elapsed() < 2 * LIMIT, "it waited {:?}", before.elapsed());
+    let answer = paused.ends_at(LIMIT, || fs.held(Call::RepoOf) == 1, open_step(&daemon, &doc)).await;
+    assert_eq!(answer, Ok(()));
     assert_eq!(repo_of(&daemon, &doc).await, (None, None, None));
 
     let _ = std::fs::remove_dir_all(&tmp);
@@ -262,44 +271,45 @@ async fn each_call_that_returns_after_its_limit_calls_returned() {
 
 // One call on a key at a time: a second caller does not start a thread
 // of its own on a path that does not answer.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[tokio::test]
 async fn two_opens_of_a_path_that_does_not_answer_make_one_call() {
     let tmp = canon_tmp("open-twice-at-once");
     let doc = write_doc(tmp.join("gone/a.md"));
-    let (fs, _release) = stuck_fs();
+    let (fs, release) = stuck_fs();
     fs.hold(Call::Resolve, &tmp.join("gone"));
     let daemon = gated(&tmp, fs.clone()).await;
+    let paused = Paused::start([release]);
 
-    let before = std::time::Instant::now();
-    let opens = [spawn_open(&daemon, &doc), spawn_open(&daemon, &doc)];
-    for open in opens {
-        assert_eq!(within(open).await, did_not_answer(&daemon, &doc));
-    }
-    assert!(before.elapsed() < 2 * LIMIT, "it waited {:?}", before.elapsed());
+    let (first, second) = (open_step(&daemon, &doc), open_step(&daemon, &doc));
+    let both = async move { tokio::join!(first, second) };
+    let answers = paused.ends_at(LIMIT, || fs.held(Call::Resolve) == 1, both).await;
+    assert_eq!(answers, (did_not_answer(&daemon, &doc), did_not_answer(&daemon, &doc)));
     assert_eq!(fs.calls(Call::Resolve), 1);
 
     let _ = std::fs::remove_dir_all(&tmp);
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[tokio::test]
 async fn an_open_during_a_look_at_its_path_makes_no_call_of_its_own() {
     let tmp = canon_tmp("open-during-look");
     let doc = write_doc(tmp.join("gone/a.md"));
-    let (fs, _release) = stuck_fs();
+    let (fs, release) = stuck_fs();
     let daemon = gated(&tmp, fs.clone()).await;
-    assert_eq!(try_open(&daemon, &doc).await, Ok(()));
+    let paused = opened_paused(&daemon, &doc, release).await;
     fs.hold(Call::Resolve, &tmp.join("gone"));
     fs.hold(Call::Stamp, &tmp.join("gone"));
 
-    let look = tokio::spawn({
-        let (daemon, doc) = (daemon.clone(), doc.clone());
-        async move { daemon.look(|_| vec![doc], |_, now| now.clone()).await }
-    });
-    eventually("the held read", || fs.held(Call::Stamp) == 1).await;
-    let before = std::time::Instant::now();
-    assert_eq!(try_open(&daemon, &doc).await, did_not_answer(&daemon, &doc));
-    assert!(before.elapsed() < 2 * LIMIT, "it waited {:?}", before.elapsed());
-    assert_eq!(within(look).await, HashMap::new());
+    let look = tokio::spawn(look_step(&daemon, &doc));
+    paused.until("the held read", || fs.held(Call::Stamp) == 1).await;
+    let started = tokio::time::Instant::now();
+    let open = spawn_open(&daemon, &doc);
+    paused.stays("the open waits for the read", || !open.is_finished()).await;
+    paused.ends_after(LIMIT, &open).await;
+    assert_eq!(started.elapsed(), LIMIT + MS);
+    assert_eq!(open.await.unwrap(), did_not_answer(&daemon, &doc));
+    paused.pass(LOOK_LIMIT - LIMIT).await;
+    paused.until("the end of the look", || look.is_finished()).await;
+    assert_eq!(look.await.unwrap(), HashMap::new());
     assert_eq!(fs.held(Call::Resolve) + fs.held(Call::Stamp), 1);
 
     let _ = std::fs::remove_dir_all(&tmp);
