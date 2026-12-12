@@ -665,6 +665,15 @@ mod tests {
         assert_eq!(epoch_ms(past), 0, "past u64 milliseconds, not a wrapped number");
     }
 
+    /// 2612.0002 "Mtime in ms matches the daemon rule": the app's `FileMtimeMs` gives the same.
+    #[test]
+    fn mtime_in_ms_matches_the_daemon_rule() {
+        assert_eq!(epoch_ms(UNIX_EPOCH + Duration::new(1_700_000_000, 123_999_000)), 1_700_000_000_123);
+        assert_eq!(epoch_ms(UNIX_EPOCH - Duration::from_micros(500)), 0, "0.0005 s before 1970");
+        let past = UNIX_EPOCH + Duration::from_secs(u64::MAX / 1000 + 1);
+        assert_eq!(epoch_ms(past), 0, "past the u64 ms limit");
+    }
+
     #[test]
     fn set_tiles_keeps_distinct_term_ids() {
         let mut r = Registry::empty();
