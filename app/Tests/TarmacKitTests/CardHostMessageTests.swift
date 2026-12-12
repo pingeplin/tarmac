@@ -40,9 +40,9 @@ final class CardHostMessageTests: XCTestCase {
         XCTAssertEqual(CardHostMessage.tick(within: 984).json, #"{"tarmac":"tick","within":984}"#)
         XCTAssertEqual(CardHostMessage.tick(within: 12.5).json, #"{"tarmac":"tick","within":12.5}"#)
         XCTAssertEqual(CardHostMessage.preSnapshot.json, #"{"tarmac":"preSnapshot"}"#)
-        XCTAssertEqual(CardHostMessage.ask(within: 1000).json, #"{"tarmac":"ask","within":1000}"#)
+        XCTAssertEqual(CardHostMessage.ask(within: 1000, id: 7).json, #"{"tarmac":"ask","within":1000,"id":7}"#)
         for message in [
-            CardHostMessage.capture(open: true, drawn: true), .tick(within: 1), .preSnapshot, .ask(within: 1),
+            CardHostMessage.capture(open: true, drawn: true), .tick(within: 1), .preSnapshot, .ask(within: 1, id: 1),
         ] {
             let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(message.json.utf8)) as? [String: Any])
             XCTAssertNotNil(object["tarmac"] as? String, message.json)

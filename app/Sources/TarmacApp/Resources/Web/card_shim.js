@@ -463,7 +463,9 @@
   // What would still move: a frame asked for, a timer due within `within`
   // ms, a running animation. After a round a never-drawn page's finite
   // animations are not counted: they are finished before the next snapshot.
-  function report(asked, within) {
+  // The answer to an ask carries the ask's id, which the app matches.
+  function report(ask, within) {
+    var asked = ask !== undefined;
     var end = nativeNow() + (typeof within === "number" && isFinite(within) ? within : 0);
     var timer = false;
     for (var id in timers) if (timers[id].due <= end) timer = true;
@@ -471,17 +473,15 @@
       return asked || capture.drawn || !hasFiniteEnd(a);
     });
     try {
-      window.parent.postMessage(
-        {
-          tarmac: "report",
-          asked: asked,
-          frame: idsAscending(rafHeld).length > 0,
-          timer: timer,
-          animation: animation,
-          source: location.href,
-        },
-        "*"
-      );
+      var message = {
+        tarmac: "report",
+        frame: idsAscending(rafHeld).length > 0,
+        timer: timer,
+        animation: animation,
+        source: location.href,
+      };
+      if (asked) message.ask = ask;
+      window.parent.postMessage(message, "*");
     } catch (e) {
       // ignore
     }
@@ -522,7 +522,7 @@
       }
       runHeld(e.cb, e.args);
     });
-    report(false, within);
+    report(undefined, within);
   }
 
   // A state, as `cull` is: the host posts it again on every ready and when the
@@ -743,7 +743,7 @@
         return;
       }
       if (d.tarmac === "ask") {
-        if (capture.open) report(true, d.within);
+        if (capture.open && Number.isInteger(d.id)) report(d.id, d.within);
         return;
       }
       // Applied at once, even before the document is parsed: unlike the zoom

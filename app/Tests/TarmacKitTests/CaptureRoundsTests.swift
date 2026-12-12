@@ -165,23 +165,46 @@ final class CaptureRoundsTests: XCTestCase {
         XCTAssertEqual(ticks(&rounds, 41...100), [])
     }
 
-    /// 2612.0002: the document answers its asks in the order they were
-    /// posted, so each answer is the oldest ask's; the answer to a capture
-    /// that closed meanwhile is no one's.
-    func testEachAnswerGoesToTheOldestAsk() {
+    private func id(_ message: CardHostMessage) -> Int? {
+        guard case .ask(_, let id) = message else { return nil }
+        return id
+    }
+
+    /// 2612.0002 "Answer goes to the ask with its id": an ask whose answer
+    /// never comes moves no other answer.
+    func testAnswerGoesToTheAskWithItsId() throws {
         var rounds = CaptureRounds()
         let first = rounds.open(at: 0)
         let second = rounds.open(at: 0)
         let third = rounds.open(at: 0)
-        rounds.asked(second)
-        rounds.asked(first)
-        rounds.asked(third)
-        rounds.close(first)
+        XCTAssertEqual(rounds.ask(first, within: 1000), .ask(within: 1000, id: 1))
+        let dropped = try XCTUnwrap(id(rounds.ask(first, within: 1000)))
+        let secondAsk = try XCTUnwrap(id(rounds.ask(second, within: 1000)))
+        let thirdAsk = try XCTUnwrap(id(rounds.ask(third, within: 1000)))
+        XCTAssertEqual(Set([1, dropped, secondAsk, thirdAsk]).count, 4, "one id for each ask")
 
-        XCTAssertEqual(rounds.answered(), second)
-        XCTAssertNil(rounds.answered(), "the closed capture's answer")
-        XCTAssertEqual(rounds.answered(), third)
-        XCTAssertNil(rounds.answered(), "an answer no capture asked for")
+        XCTAssertEqual(rounds.answered(thirdAsk), third)
+        XCTAssertEqual(rounds.answered(secondAsk), second)
+        XCTAssertEqual(rounds.answered(1), first)
+    }
+
+    /// 2612.0002 "Stale or unknown answer is dropped": an id never given, one
+    /// answered before, and one of a capture that closed, also after the
+    /// last close when a new capture asks.
+    func testStaleOrUnknownAnswerIsDropped() throws {
+        var rounds = CaptureRounds()
+        let first = rounds.open(at: 0)
+        let answered = try XCTUnwrap(id(rounds.ask(first, within: 1000)))
+        let closed = try XCTUnwrap(id(rounds.ask(first, within: 1000)))
+        XCTAssertNil(rounds.answered(99), "never given")
+        XCTAssertEqual(rounds.answered(answered), first)
+        XCTAssertNil(rounds.answered(answered), "answered before")
+
+        rounds.close(first)
+        let next = rounds.open(at: 100)
+        let asked = try XCTUnwrap(id(rounds.ask(next, within: 1000)))
+        XCTAssertNil(rounds.answered(closed), "a closed capture's, after the last close")
+        XCTAssertEqual(rounds.answered(asked), next)
     }
 
     /// 2612.0002: a step 4 that ended, by a report or at its limit at a

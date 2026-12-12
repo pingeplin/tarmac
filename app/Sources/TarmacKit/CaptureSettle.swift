@@ -15,6 +15,9 @@ public struct CaptureSettle<Image: Equatable & Sendable>: Equatable, Sendable {
         case startRounds
         /// Tell the card's document.
         case post(CardHostMessage)
+        /// Ask the card's document to report, with a timer due within
+        /// `within` ms counted; then `reported(_:at:)` with its answer.
+        case ask(within: Double)
         /// Take a snapshot at `width` points, no sooner than `at`.
         case snapshot(width: Double, at: Double)
         /// Encode the image and reply; then `encoded()`, `failed(_:)` or `refuse(_:)`.
@@ -78,7 +81,7 @@ public struct CaptureSettle<Image: Equatable & Sendable>: Equatable, Sendable {
         stable = image == last
         last = image
         guard stable || taken == Self.maxSnapshots else { return snapshotNext(at: now + Self.snapshotGap) }
-        return html ? [.post(.ask(within: Self.askWithin))] : [.encode(image, animating: !stable)]
+        return html ? [.ask(within: Self.askWithin)] : [.encode(image, animating: !stable)]
     }
 
     /// The shim's report after the last snapshot (HTML).

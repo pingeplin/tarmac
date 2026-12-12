@@ -29,8 +29,8 @@ public struct HTMLCardSession: Equatable, Sendable {
         /// loop cannot fill the log (#331).
         case pendingOverLimit(Int)
         /// What the document says is pending in a capture (spec 2612.0002):
-        /// after a round, or `asked` for after a snapshot.
-        case reported(CaptureReport, asked: Bool)
+        /// after a round, or in answer to the ask `ask`.
+        case reported(CaptureReport, ask: Int?)
     }
 
     public static let pendingLimit = 1_000
@@ -103,10 +103,10 @@ public struct HTMLCardSession: Equatable, Sendable {
             let wasDrawn = drawn
             shownLoad = load
             return [.documentShown] + (captures > 0 && !wasDrawn ? [.post(captureState)] : [])
-        case .report(let report, let asked, let load):
+        case .report(let report, let ask, let load):
             // A document can report unasked; only a capture of its load hears it.
             guard captures > 0, loads.isCurrent(load) else { return [] }
-            return [.reported(report, asked: asked)]
+            return [.reported(report, ask: ask)]
         case .ready(let meta, let data, let load):
             // A document is born not knowing whether its card is culled, and a
             // message sent before it committed went to the page it replaced.

@@ -54,17 +54,16 @@ final class CaptureLoop {
     }
 
     func ask(_ capture: CaptureRounds.Capture, within: Double) {
-        rounds.asked(capture)
-        post(.ask(within: within))
+        post(rounds.ask(capture, within: within))
     }
 
-    func reported(_ report: CaptureReport, asked: Bool) {
-        guard asked else {
+    func reported(_ report: CaptureReport, ask: Int?) {
+        guard let ask else {
             rounds.reported(report, at: CaptureClock.now)
             tellEnded()
             return
         }
-        guard let capture = rounds.answered() else { return }
+        guard let capture = rounds.answered(ask) else { return }
         listeners[capture]?.answered(report)
     }
 

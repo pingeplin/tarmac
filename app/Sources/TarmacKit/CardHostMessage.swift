@@ -18,8 +18,9 @@ public enum CardHostMessage: Equatable, Sendable {
     case tick(within: Double)
     /// A snapshot is next.
     case preSnapshot
-    /// Report now, with a timer due within `within` ms counted.
-    case ask(within: Double)
+    /// Report now, with a timer due within `within` ms counted; the report
+    /// carries `id`.
+    case ask(within: Double, id: Int)
 
     /// The message as a JSON object, which is also a JavaScript literal.
     public var json: String {
@@ -38,8 +39,8 @@ public enum CardHostMessage: Equatable, Sendable {
             return #"{"tarmac":"tick","within":\#(within.javaScriptString)}"#
         case .preSnapshot:
             return #"{"tarmac":"preSnapshot"}"#
-        case .ask(let within):
-            return #"{"tarmac":"ask","within":\#(within.javaScriptString)}"#
+        case .ask(let within, let id):
+            return #"{"tarmac":"ask","within":\#(within.javaScriptString),"id":\#(id)}"#
         }
     }
 }

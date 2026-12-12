@@ -47,8 +47,8 @@ public enum CardConsole {
         /// host page says this itself, and carries no such word from the card.
         case shown(load: Int)
         /// A capture's report (spec 2612.0002) from the document of the
-        /// frame's load `load`: after a round, or `asked` for after a snapshot.
-        case report(CaptureReport, asked: Bool, load: Int)
+        /// frame's load `load`: after a round, or the answer to the ask `ask`.
+        case report(CaptureReport, ask: Int?, load: Int)
     }
 
     /// Validates a `WKScriptMessage` body. A `ready` must carry the `meta` key — a
@@ -70,17 +70,19 @@ public enum CardConsole {
             guard let meta = stringOrNull(payload["meta"]), let data = stringOrNull(payload["data"] ?? NSNull())
             else { return nil }
             guard let rawLoad = payload["load"] else { return .ready(meta: meta, data: data) }
-            // A boolean crosses as a number, and is no load.
-            guard case .number(let number)? = JSONValue(foundation: rawLoad), let load = Int(exactly: number)
-            else { return nil }
+            guard let load = integer(rawLoad) else { return nil }
             return .ready(meta: meta, data: data, load: load)
         case "report":
-            guard let asked = flag(payload["asked"]), let frame = flag(payload["frame"]),
-                let timer = flag(payload["timer"]), let animation = flag(payload["animation"]),
-                case .number(let number)? = payload["load"].flatMap(JSONValue.init(foundation:)),
-                let load = Int(exactly: number)
+            guard let frame = flag(payload["frame"]), let timer = flag(payload["timer"]),
+                let animation = flag(payload["animation"]), let load = integer(payload["load"])
             else { return nil }
-            return .report(CaptureReport(frame: frame, timer: timer, animation: animation), asked: asked, load: load)
+            // A report after a round names no ask; one that names one names a whole number.
+            var ask: Int?
+            if let raw = payload["ask"] {
+                guard let id = integer(raw) else { return nil }
+                ask = id
+            }
+            return .report(CaptureReport(frame: frame, timer: timer, animation: animation), ask: ask, load: load)
         case "console":
             guard let name = payload["level"] as? String, let level = Level(rawValue: name),
                 let rawArgs = payload["args"] as? [Any]
@@ -95,6 +97,13 @@ public enum CardConsole {
         default:
             return nil
         }
+    }
+
+    /// A whole number, and nil for anything else: a boolean crosses as a
+    /// number, and is none.
+    private static func integer(_ value: Any?) -> Int? {
+        guard case .number(let number)? = value.flatMap(JSONValue.init(foundation:)) else { return nil }
+        return Int(exactly: number)
     }
 
     /// A boolean, and nil for anything else: a number is no flag.

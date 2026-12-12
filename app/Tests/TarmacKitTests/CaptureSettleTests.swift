@@ -75,7 +75,7 @@ final class CaptureSettleTests: XCTestCase {
             take(["A", "B", "B"], &capture),
             [
                 .post(.preSnapshot), .snapshot(width: 598, at: 120), .post(.preSnapshot),
-                .snapshot(width: 598, at: 140), .post(.ask(within: 1000)),
+                .snapshot(width: 598, at: 140), .ask(within: 1000),
             ])
     }
 
@@ -89,7 +89,7 @@ final class CaptureSettleTests: XCTestCase {
         XCTAssertEqual(capture.reported(CaptureReport(), at: 150), [.encode("B", animating: false)])
 
         var (unequal, _) = atSnapshots()
-        XCTAssertEqual(take(["A", "B", "C", "D", "E"], &unequal).last, .post(.ask(within: 1000)), "at the fifth")
+        XCTAssertEqual(take(["A", "B", "C", "D", "E"], &unequal).last, .ask(within: 1000), "at the fifth")
         XCTAssertEqual(unequal.reported(CaptureReport(), at: 300).first, .encode("E", animating: true))
     }
 

@@ -53,7 +53,7 @@ final class CardCapture {
             after(Self.settleWait) { $0.run($0.settle.settled(at: CaptureClock.now)) }
         case .startRounds:
             if let capture { html?.captureLoop.startWindow(capture) }
-        case .post(.ask(let within)):
+        case .ask(let within):
             if let capture { html?.captureLoop.ask(capture, within: within) }
         case .post(let message):
             html?.captureLoop.send(message)

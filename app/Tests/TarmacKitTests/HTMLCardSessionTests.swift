@@ -818,23 +818,22 @@ final class HTMLCardSessionTests: XCTestCase {
         XCTAssertEqual(session.captures, 0)
     }
 
-    /// 2612.0002 "Session passes on the current load's capture report".
+    /// 2612.0002 "Session passes on the current load's report".
     func testACaptureReportOfTheCurrentLoadIsPassedOnWhileACaptureIsOpen() {
         let report = CaptureReport(frame: true, timer: false, animation: true)
         var session = HTMLCardSession()
         let old = session.reloaded()
         let load = session.reloaded()
-        XCTAssertEqual(session.handle(.report(report, asked: false, load: load), borrowed: false), [], "none open")
+        XCTAssertEqual(session.handle(.report(report, ask: nil, load: load), borrowed: false), [], "none open")
 
         _ = session.openCapture()
         XCTAssertEqual(
-            session.handle(.report(report, asked: false, load: load), borrowed: false),
-            [.reported(report, asked: false)])
+            session.handle(.report(report, ask: nil, load: load), borrowed: false), [.reported(report, ask: nil)])
         XCTAssertEqual(
-            session.handle(.report(report, asked: true, load: load), borrowed: false), [.reported(report, asked: true)])
-        XCTAssertEqual(session.handle(.report(report, asked: true, load: old), borrowed: false), [], "an old load")
+            session.handle(.report(report, ask: 4, load: load), borrowed: false), [.reported(report, ask: 4)])
+        XCTAssertEqual(session.handle(.report(report, ask: 4, load: old), borrowed: false), [], "an old load")
 
         _ = session.closeCapture()
-        XCTAssertEqual(session.handle(.report(report, asked: true, load: load), borrowed: false), [], "closed")
+        XCTAssertEqual(session.handle(.report(report, ask: 4, load: load), borrowed: false), [], "closed")
     }
 }

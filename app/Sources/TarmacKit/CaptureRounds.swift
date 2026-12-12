@@ -42,8 +42,9 @@ public struct CaptureRounds: Equatable, Sendable {
     private var lastCapture = 0
     /// The captures whose ended step 4 was taken.
     private var taken: Set<Capture> = []
-    /// The captures whose ask is not answered yet, oldest first.
-    private var asks: [Capture] = []
+    /// The captures whose ask is not answered yet, by the ask's id.
+    private var asks: [Int: Capture] = [:]
+    private var lastAsk = 0
 
     public init() {}
 
@@ -70,16 +71,18 @@ public struct CaptureRounds: Equatable, Sendable {
         return ended
     }
 
-    /// A capture asked the document to report (`CardHostMessage.ask`).
-    public mutating func asked(_ capture: Capture) {
-        asks.append(capture)
+    /// The ask a capture posts to the document. Its id is never used again,
+    /// also not after the last close: a late answer is no later ask's.
+    public mutating func ask(_ capture: Capture, within: Double) -> CardHostMessage {
+        lastAsk += 1
+        asks[lastAsk] = capture
+        return .ask(within: within, id: lastAsk)
     }
 
-    /// The capture whose ask a report answers: the document answers in the
-    /// order the asks were posted. A capture that closed meanwhile is nil.
-    public mutating func answered() -> Capture? {
-        guard !asks.isEmpty else { return nil }
-        let capture = asks.removeFirst()
+    /// The open capture whose ask a report with `ask` answers, once. An ask
+    /// whose answer is dropped moves no other answer.
+    public mutating func answered(_ ask: Int) -> Capture? {
+        guard let capture = asks.removeValue(forKey: ask) else { return nil }
         return captures[capture] == nil ? nil : capture
     }
 
@@ -87,10 +90,8 @@ public struct CaptureRounds: Equatable, Sendable {
     public mutating func close(_ capture: Capture) {
         captures[capture] = nil
         taken.remove(capture)
-        if captures.isEmpty {
-            start = nil
-            asks = []
-        }
+        asks = asks.filter { $0.value != capture }
+        if captures.isEmpty { start = nil }
     }
 
     public func step4(_ capture: Capture) -> Step4? { captures[capture] }

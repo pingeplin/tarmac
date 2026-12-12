@@ -1834,10 +1834,14 @@ final class CardShimTests: XCTestCase {
 
     // MARK: - the shim in a capture (spec 2612.0002)
 
-    private static func report(asked: Bool = false, frame: Bool = false, timer: Bool = false, animation: Bool = false)
+    /// The id the tests' asks carry.
+    private static let askID = 5
+
+    private static func report(ask: Int? = nil, frame: Bool = false, timer: Bool = false, animation: Bool = false)
         -> NSDictionary
     {
-        ["tarmac": "report", "asked": asked, "frame": frame, "timer": timer, "animation": animation]
+        let report: [String: Any] = ["tarmac": "report", "frame": frame, "timer": timer, "animation": animation]
+        return (ask.map { report.merging(["ask": $0]) { $1 } } ?? report) as NSDictionary
     }
 
     /// The card's schedulers, armed at clock 0: a timeout of 16 ms, an
@@ -2189,14 +2193,14 @@ final class CardShimTests: XCTestCase {
         shim.run("finite.playState = 'running'")
         shim.send(.preSnapshot)
         XCTAssertEqual(shim.number("finite.finishes"), 3, "Never drawn page finishes finite animations: pre-snapshot")
-        shim.send(.ask(within: 1000))
+        shim.send(.ask(within: 1000, id: Self.askID))
 
         XCTAssertEqual(shim.number("endless.finishes"), 0, "Never drawn page finishes finite animations: endless")
         XCTAssertLessThan(
             try XCTUnwrap(shim.number("finite.finishedAt[1]")), Double(afterTick),
             "Never drawn page finishes finite animations: the tick's report came first")
         XCTAssertEqual(
-            try shim.reports(), [Self.report(animation: true), Self.report(asked: true, animation: true)],
+            try shim.reports(), [Self.report(animation: true), Self.report(ask: Self.askID, animation: true)],
             "Never drawn page finishes finite animations: reports")
     }
 
@@ -2230,10 +2234,11 @@ final class CardShimTests: XCTestCase {
 
             shim.tick(at: 16)
             shim.send(.preSnapshot)
-            shim.send(.ask(within: 1000))
+            shim.send(.ask(within: 1000, id: Self.askID))
 
             XCTAssertEqual(shim.number("running.finishes"), 0, "\(scenario): finished")
-            XCTAssertEqual(try shim.reports().last, Self.report(asked: true, animation: true), "\(scenario): report")
+            XCTAssertEqual(
+                try shim.reports().last, Self.report(ask: Self.askID, animation: true), "\(scenario): report")
         }
     }
 
@@ -2242,9 +2247,10 @@ final class CardShimTests: XCTestCase {
         let idle = try loadShim()
         idle.capture(true)
         idle.tick(at: 0)
-        idle.send(.ask(within: 1000))
+        idle.send(.ask(within: 1000, id: Self.askID))
         XCTAssertEqual(
-            try idle.reports(), [Self.report(), Self.report(asked: true)], "Shim report names what is pending: nothing")
+            try idle.reports(), [Self.report(), Self.report(ask: Self.askID)],
+            "Shim report names what is pending: nothing")
 
         let frame = try loadShim()
         frame.capture(true)
@@ -2257,9 +2263,9 @@ final class CardShimTests: XCTestCase {
         timer.run("window.setTimeout(() => {}, 500);")
         timer.tick(at: 0, within: 400)
         timer.tick(at: 0, within: 600)
-        timer.send(.ask(within: 1000))
+        timer.send(.ask(within: 1000, id: Self.askID))
         XCTAssertEqual(
-            try timer.reports(), [Self.report(), Self.report(timer: true), Self.report(asked: true, timer: true)],
+            try timer.reports(), [Self.report(), Self.report(timer: true), Self.report(ask: Self.askID, timer: true)],
             "Shim report names what is pending: a timer")
 
         let endless = try loadShim()
@@ -2274,11 +2280,23 @@ final class CardShimTests: XCTestCase {
         neverDrawn.tick(at: 0)
         neverDrawn.run("var fade = h.animate(2000);")
         neverDrawn.tick(at: 16)
-        neverDrawn.send(.ask(within: 1000))
+        neverDrawn.send(.ask(within: 1000, id: Self.askID))
         XCTAssertEqual(
-            try neverDrawn.reports(), [Self.report(), Self.report(), Self.report(asked: true, animation: true)],
+            try neverDrawn.reports(), [Self.report(), Self.report(), Self.report(ask: Self.askID, animation: true)],
             "Shim report names what is pending: a finite animation on a never-drawn page")
         XCTAssertEqual(neverDrawn.number("fade.finishes"), 0, "Shim report names what is pending: finished")
+    }
+
+    /// 2612.0002 "Shim report names what is pending": the report after an
+    /// ask carries the ask's id, and an ask with no whole-number id gets none.
+    func testTheReportAfterAnAskCarriesItsId() throws {
+        let shim = try loadShim()
+        shim.capture(true)
+        shim.send(.ask(within: 1000, id: 9))
+        shim.send(.ask(within: 1000, id: 4))
+        for id in ["1.5", "'4'", "true", "null"] { shim.run("h.send({ tarmac: 'ask', within: 1000, id: \(id) })") }
+        shim.run("h.send({ tarmac: 'ask', within: 1000 })")
+        XCTAssertEqual(try shim.reports(), [Self.report(ask: 9), Self.report(ask: 4)])
     }
 
     /// 2612.0002 "Throwing callback in a tick is relayed".
