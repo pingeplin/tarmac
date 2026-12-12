@@ -248,9 +248,9 @@ const REAL_WAIT: Duration = Duration::from_secs(5);
 /// How long in real time a paused test watches what must stay so.
 const QUIET: Duration = Duration::from_millis(100);
 
-/// The yields after each ms of paused time: a timer's wake reaches the
-/// test through a few tasks in turn (the timer's, a `JoinSet`'s, the op's),
-/// and each yield runs every task that is ready once.
+/// The yields after each ms of paused time, so that the tasks a timer wakes
+/// run before the clock moves on. The reader look test needs at least one
+/// (it fails with none); the rest is margin for a longer chain of tasks.
 const YIELDS_PER_MS: usize = 16;
 
 pub(crate) const MS: Duration = Duration::from_millis(1);
@@ -312,7 +312,8 @@ impl Paused {
         self.0.check();
     }
 
-    /// Yields until `done`, within `REAL_WAIT`.
+    /// Yields until `done`, within `REAL_WAIT`: paused time ends no wait, so
+    /// only real time can bound one.
     pub(crate) async fn until(&self, what: &str, done: impl Fn() -> bool) {
         self.0.kick();
         let deadline = std::time::Instant::now() + REAL_WAIT;
