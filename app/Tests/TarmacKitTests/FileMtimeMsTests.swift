@@ -31,4 +31,24 @@ final class FileMtimeMsTests: XCTestCase {
         XCTAssertEqual(FileMtimeMs.ofFile(atPath: file), 1_700_000_000_123)
         XCTAssertNil(FileMtimeMs.ofFile(atPath: directory + "/gone.html"))
     }
+
+    /// Any stat failure is "gone" (spec 2612.0002, *Decisions after slice
+    /// 3*): a file in a directory it may not search gives nothing, as no file
+    /// does.
+    func testAStatThatFailsForNoPermissionGivesNothing() throws {
+        let directory = NSTemporaryDirectory() + "tarmac-mtime-\(UUID().uuidString)"
+        let closed = directory + "/closed"
+        try FileManager.default.createDirectory(atPath: closed, withIntermediateDirectories: true)
+        let file = closed + "/doc.html"
+        XCTAssertTrue(FileManager.default.createFile(atPath: file, contents: Data()))
+        XCTAssertEqual(chmod(closed, 0), 0)
+        addTeardownBlock {
+            chmod(closed, 0o755)
+            try? FileManager.default.removeItem(atPath: directory)
+        }
+        var info = stat()
+        XCTAssertEqual(stat(file, &info), -1)
+        XCTAssertEqual(errno, EACCES, "the stat fails for no permission")
+        XCTAssertNil(FileMtimeMs.ofFile(atPath: file))
+    }
 }
