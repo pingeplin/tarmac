@@ -88,9 +88,13 @@ final class CardCapture {
     }
 
     private func snapshot(width: Double) {
-        guard !view.bounds.isEmpty else { return run(settle.hasNoSize()) }
-        let bounds = view.bounds.size
+        // The page lays out in floor(view) CSS px: a whole-point rect (whole
+        // device pixels are not enough on 2×) leaves no strip of page background.
+        let whole = CGRect(
+            x: 0, y: 0, width: view.bounds.width.rounded(.down), height: view.bounds.height.rounded(.down))
+        guard !whole.isEmpty else { return run(settle.hasNoSize()) }
         let configuration = WKSnapshotConfiguration()
+        configuration.rect = whole
         configuration.snapshotWidth = NSNumber(value: width)
         view.takeSnapshot(with: configuration) { [weak self] image, error in
             guard let self else { return }
@@ -101,7 +105,7 @@ final class CardCapture {
             guard let image = image?.cgImage(forProposedRect: &rect, context: nil, hints: nil),
                 let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
             else { return run(settle.failed(error?.localizedDescription ?? "no image")) }
-            run(settle.snapshot(png, width: image.width, height: image.height, rect: bounds, at: CaptureClock.now))
+            run(settle.snapshot(png, width: image.width, height: image.height, rect: whole.size, at: CaptureClock.now))
         }
     }
 
