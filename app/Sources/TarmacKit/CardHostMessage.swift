@@ -10,6 +10,16 @@ public enum CardHostMessage: Equatable, Sendable {
     case scrollTo(Double)
     /// The CSS properties for the user's fonts, which the root takes as given.
     case fonts(CardFontVariables)
+    /// Whether a capture is open (spec 2612.0002), and whether the current
+    /// load has been on screen.
+    case capture(open: Bool, drawn: Bool)
+    /// One hand-run round; the report says whether a timer is due within
+    /// `within` ms.
+    case tick(within: Double)
+    /// A snapshot is next.
+    case preSnapshot
+    /// Report now, with a timer due within `within` ms counted.
+    case ask(within: Double)
 
     /// The message as a JSON object, which is also a JavaScript literal.
     public var json: String {
@@ -22,6 +32,14 @@ public enum CardHostMessage: Equatable, Sendable {
             return #"{"tarmac":"scrollTo","y":\#(y.javaScriptString)}"#
         case .fonts(let fonts):
             return #"{"tarmac":"fonts","vars":\#(fonts.json)}"#
+        case .capture(let open, let drawn):
+            return #"{"tarmac":"capture","open":\#(open),"drawn":\#(drawn)}"#
+        case .tick(let within):
+            return #"{"tarmac":"tick","within":\#(within.javaScriptString)}"#
+        case .preSnapshot:
+            return #"{"tarmac":"preSnapshot"}"#
+        case .ask(let within):
+            return #"{"tarmac":"ask","within":\#(within.javaScriptString)}"#
         }
     }
 }
