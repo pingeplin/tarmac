@@ -1527,7 +1527,10 @@ browser.
   `shown`, and `HTMLCardSession` obeys only the word for the current load.
   The shim's `started` names its document's address, and the page does not
   count a start that names the source the frame had before, when that was
-  another address. A culled card's
+  another address. A frame `load` names no document: one that comes after a
+  source given while the frame had not loaded since its last one can be the
+  old document's, so it only says `shown` and starts nothing (spec
+  2612.0002). A culled card's
   page draws no frames, so its word comes when the card is in view again. A
   request that is never answered leaves the card at `bg1`. A markdown card's
   web view (`DocWebView`) is kept out of sight the same way, from the moment
