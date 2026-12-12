@@ -30,7 +30,12 @@ final class CardHostScriptTests: XCTestCase {
             var posted = [];
             var cardWindow = { posted: [], postMessage(message) { this.posted.push(message); } };
             var listener = null;
-            var window = { addEventListener(type, heard) { if (type === "message") listener = heard; } };
+            var ownPosts = [];
+            var window = {
+              addEventListener(type, heard) { if (type === "message") listener = heard; },
+              postMessage(message) { ownPosts.push(message); },
+            };
+            function deliverOwnPosts() { for (const data of ownPosts.splice(0)) listener({ source: window, data }); }
             var heardOfTheFrame = {};
             var card = {
               contentWindow: cardWindow,
@@ -112,9 +117,23 @@ final class CardHostScriptTests: XCTestCase {
         context.evaluateScript("listener({ source: \(source), data: \(data) })")
     }
 
-    /// The frame's own `load` event.
+    /// The frame's own `load` event, and then what the page posted to
+    /// itself on it: what the document posted while it loaded was heard
+    /// before, as for a document whose load waits for a subresource.
     private func frameLoaded() {
+        frameLoadEvent()
+        deliverOwnPosts()
+    }
+
+    /// The frame's own `load` event alone.
+    private func frameLoadEvent() {
         context.evaluateScript("heardOfTheFrame.load && heardOfTheFrame.load({})")
+    }
+
+    /// What the page posted to itself, heard after every word the document
+    /// posted before it.
+    private func deliverOwnPosts() {
+        context.evaluateScript("deliverOwnPosts()")
     }
 
     /// Lets the page draw `count` frames, and gives what it has posted to the
@@ -476,9 +495,9 @@ final class CardHostScriptTests: XCTestCase {
     /// "Ready with old source has no load".
     /// The frame's `load` event names no document: the one it replaced can
     /// still speak after it.
-    /// A frame that loads before its document said that it started was
-    /// served without the shim, so this page says the load's `ready` (spec
-    /// 2612.0002).
+    /// A frame that loaded, whose document said nothing before the word
+    /// this page posts itself on that `load`, was served without the shim,
+    /// so this page says the load's `ready` (spec 2612.0002).
     func testTheReplacedDocumentsReadyCannotTakeTheStamp() {
         load(sourceA, number: 3)
         hear("{ tarmac: 'started', source: '\(sourceA)' }")
@@ -650,57 +669,9 @@ final class CardHostScriptTests: XCTestCase {
             [.ready(meta: nil, data: nil, load: 3, bare: true), .loaded(load: 3)])
     }
 
-    /// A frame `load` owed to the old document when the new source is given
-    /// can come after it: it is the old document's, and takes nothing from
-    /// the new load, whose own `ready` then names its load and data.
-    func testALateFrameLoadOfTheOldDocumentTakesNothing() {
-        load(sourceA, number: 3)
-        hear("{ tarmac: 'started', source: '\(sourceA)' }")
-        XCTAssertEqual(ready("source: '\(sourceA)'"), [stamped(3)])
-        load(sourceB, number: 4)
-        context.evaluateScript("posted = []")
-        frameLoaded()
-        XCTAssertEqual(
-            (context.evaluateScript("posted").toArray() as? [NSDictionary])?.filter {
-                $0["tarmac"] as? String != "shown"
-            }, [])
-        XCTAssertEqual(carried("{ tarmac: 'loaded', source: '\(sourceA)' }").count, 0)
-        hear("{ tarmac: 'started', source: '\(sourceB)' }")
-        XCTAssertEqual(ready("source: '\(sourceB)'"), [stamped(4)])
-    }
-
-    /// After the old document's late frame `load`, the next frame `load` is
-    /// the new document's: one with no shim settles on it.
-    func testAFrameLoadAfterTheOldDocumentsLateOneIsTheNewOnes() {
-        load(sourceA, number: 3)
-        hear("{ tarmac: 'started', source: '\(sourceA)' }")
-        load(sourceB, number: 4)
-        frameLoaded()
-        context.evaluateScript("posted = []")
-        frameLoaded()
-        XCTAssertEqual(
-            (context.evaluateScript("posted").toArray() as? [NSDictionary])?.filter {
-                $0["tarmac"] as? String != "shown"
-            },
-            [
-                ["tarmac": "ready", "meta": NSNull(), "data": NSNull(), "bare": true, "load": 4],
-                ["tarmac": "loaded", "load": 4],
-            ])
-    }
-
-    /// The old document's late frame `load` still shows the card: the load
-    /// may instead be a document with no shim whose old one never loaded.
-    func testALateFrameLoadStillShowsTheCard() {
-        load(sourceA, number: 3)
-        hear("{ tarmac: 'started', source: '\(sourceA)' }")
-        load(sourceB, number: 4)
-        frameLoaded()
-        XCTAssertEqual(shownWords(frames(2)), [Self.shown(4)])
-    }
-
-    /// A frame `load` taken for the old document's after the new one started
-    /// tells of no source again.
-    func testAFrameLoadInDoubtAfterTheNewStartTellsOfNoSourceAgain() {
+    /// A frame `load` after the new document said that it started tells of
+    /// no source again.
+    func testAFrameLoadAfterTheNewStartTellsOfNoSourceAgain() {
         load(sourceA, number: 3)
         hear("{ tarmac: 'started', source: '\(sourceA)' }")
         frames(2)
@@ -709,16 +680,6 @@ final class CardHostScriptTests: XCTestCase {
         frames(2)
         frameLoaded()
         XCTAssertEqual(shownWords(frames(3)), [Self.shown(3), Self.shown(4)])
-    }
-
-    /// The same address loaded again: the old document's end of load that
-    /// follows its late frame `load` does not name the new load.
-    func testALateFrameLoadAtTheSameAddressLeavesTheOldDocumentItsLoad() {
-        load(sourceA, number: 3)
-        hear("{ tarmac: 'started', source: '\(sourceA)' }")
-        load(sourceA, number: 4)
-        frameLoaded()
-        XCTAssertNotEqual(loadOf(words(from: sourceA)[2]), 4)
     }
 
     /// A document whose shim spoke ends its own load: the frame's `load`
@@ -731,5 +692,93 @@ final class CardHostScriptTests: XCTestCase {
             (context.evaluateScript("posted").toArray() as? [NSDictionary])?.filter {
                 $0["tarmac"] as? String != "shown"
             }, [])
+    }
+
+    // MARK: - the frame's load event, as WebKit fires it (spec 2612.0002)
+
+    /// What the page has posted to the app, but the word that the document
+    /// is on screen.
+    private func postedWords() -> [NSDictionary] {
+        (context.evaluateScript("posted").toArray() as? [NSDictionary] ?? []).filter {
+            $0["tarmac"] as? String != "shown"
+        }
+    }
+
+    private func bare(_ load: Int) -> [NSDictionary] {
+        [
+            ["tarmac": "ready", "meta": NSNull(), "data": NSNull(), "bare": true, "load": load],
+            ["tarmac": "loaded", "load": load],
+        ]
+    }
+
+    /// A document whose load ends in the task that parsed it: the frame's
+    /// `load` event comes before its shim's `started` and `ready`
+    /// (measured). The load is the shim's to end, and its `ready` names its
+    /// data file.
+    func testAFrameLoadBeforeTheShimsWordsLeavesTheLoadToTheShim() {
+        load(sourceA, number: 3)
+        frameLoadEvent()
+        XCTAssertEqual(postedWords(), [])
+        hear("{ tarmac: 'started', source: '\(sourceA)' }")
+        XCTAssertEqual(ready("source: '\(sourceA)'"), [stamped(3)])
+        context.evaluateScript("posted = []")
+        deliverOwnPosts()
+        XCTAssertEqual(postedWords(), [])
+        XCTAssertEqual(loadOf(words(from: sourceA)[2]), 3)
+    }
+
+    /// A new source stops the old document's load, so a frame `load` is the
+    /// document's of the source last given (measured): the review's three
+    /// loads, each frame `load` after its own source.
+    func testEachFrameLoadIsOfTheSourceLastGiven() {
+        load(sourceA, number: 3)
+        hear("{ tarmac: 'started', source: '\(sourceA)' }")
+        load(sourceB, number: 4)
+        context.evaluateScript("posted = []")
+        frameLoaded()
+        XCTAssertEqual(postedWords(), bare(4))
+        load(sourceC, number: 5)
+        frameLoadEvent()
+        hear("{ tarmac: 'started', source: '\(sourceC)' }")
+        XCTAssertEqual(ready("source: '\(sourceC)'"), [stamped(5)])
+        context.evaluateScript("posted = []")
+        deliverOwnPosts()
+        XCTAssertEqual(postedWords(), [])
+        XCTAssertEqual(loadOf(words(from: sourceC)[2]), 5)
+    }
+
+    /// Two new sources before a frame `load`: the one `load` that comes is
+    /// the newest document's, with no shim or with one.
+    func testAFrameLoadAfterTwoNewSourcesIsTheNewestOnes() throws {
+        for shim in [false, true] {
+            try setUpContext()
+            load(sourceA, number: 3)
+            hear("{ tarmac: 'started', source: '\(sourceA)' }")
+            load(sourceB, number: 4)
+            load(sourceC, number: 5)
+            context.evaluateScript("posted = []")
+            frameLoadEvent()
+            if shim {
+                hear("{ tarmac: 'started', source: '\(sourceC)' }")
+                XCTAssertEqual(ready("source: '\(sourceC)'"), [stamped(5)])
+                context.evaluateScript("posted = []")
+            }
+            deliverOwnPosts()
+            XCTAssertEqual(postedWords(), shim ? [] : bare(5), "shim: \(shim)")
+            XCTAssertEqual(shownWords(frames(2)), [Self.shown(5)], "shim: \(shim)")
+        }
+    }
+
+    /// A frame `load` whose source was replaced before the page heard its
+    /// document's words says nothing for either load.
+    func testAFrameLoadOfASourceReplacedBeforeItsWordsAreInSaysNothing() {
+        load(sourceA, number: 3)
+        frameLoadEvent()
+        load(sourceB, number: 4)
+        deliverOwnPosts()
+        XCTAssertEqual(postedWords(), [])
+        XCTAssertEqual(shownWords(frames(2)), [])
+        hear("{ tarmac: 'started', source: '\(sourceB)' }")
+        XCTAssertEqual(ready("source: '\(sourceB)'"), [stamped(4)])
     }
 }

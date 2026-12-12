@@ -80,12 +80,6 @@
   // the first `ready` of a load names its data file, and only this page can
   // say which load a `ready` is of.
   let stamp = null;
-  // `owed`: the frame has not loaded since it was last given a source.
-  // `stale`: a source was given while a load was owed, so the next frame
-  // `load` can be the old document's, queued before it was replaced; a frame
-  // `load` names no document.
-  let owed = false;
-  let stale = false;
 
   // Two frames, measured: the first is drawn with the document in it, and a
   // word posted in the second reaches the app after that drawing has. Told
@@ -114,24 +108,23 @@
   // says its `ready` and the end of its load (spec 2612.0002). A document
   // whose shim spoke says both itself; it stops its own load or not.
   //
-  // A frame `load` that can be the old document's takes nothing: no start,
-  // stamp, `ready` or `loaded`. It still shows the card, since it can be
-  // the load of a document with no shim whose old one never loaded.
+  // Measured: a new source stops the old document's load, so a frame `load`
+  // is the document's of the source last given. But it comes before what
+  // that document posted while it loaded, when its load ends in the task
+  // that parsed it. A word this page posts to itself is heard after those:
+  // the load is decided then, for the source it was of.
   card.addEventListener("load", function () {
-    if (asked === 0) return;
-    owed = false;
-    if (stale) {
-      stale = false;
-      if (started !== asked) tellShown(asked);
-      return;
-    }
-    if (started === asked) return;
+    window.postMessage(asked, "*");
+  });
+
+  function frameLoaded(of) {
+    if (of !== asked || started === asked) return;
     documentStarted();
     const load = stamp;
     stamp = null;
     webkit.messageHandlers.card.postMessage({ tarmac: "ready", meta: null, data: null, bare: true, load: load });
     webkit.messageHandlers.card.postMessage({ tarmac: "loaded", load: started });
-  });
+  }
 
   // A document that the frame had before can still speak after the frame
   // was given the next one: its source is this load's no more.
@@ -167,6 +160,8 @@
   }
 
   window.addEventListener("message", function (event) {
+    // Only this page posts from its own window: the word of a frame `load`.
+    if (event.source === window) return frameLoaded(event.data);
     // Only this card's own document is heard.
     if (event.source !== card.contentWindow) return;
     try {
@@ -189,8 +184,6 @@
     load(src, number) {
       asked = number;
       stamp = null;
-      stale = owed;
-      owed = true;
       // The same address again: its start cannot be told from the old one's.
       if (source !== null) replaced.add(source);
       replaced.delete(src);
