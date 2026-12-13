@@ -307,6 +307,10 @@ Hazards:
   while the capture runs. A file that is gone, or a folder that cannot be
   searched, when the capture starts refuses: `<path> is gone`. Read the
   picture when the file may be unreadable.
+- **A change that keeps the file's mtime is not picked up.** The capture
+  compares the mtime: a file made readable again, or rewritten, with its
+  old mtime is captured as the card last loaded it (for example its error
+  page), with exit 0. Give the file a new mtime (`touch` it) first.
 - An older Tarmac does not answer: the verb exits 1 after 10 s.
 
 ## What renders how
