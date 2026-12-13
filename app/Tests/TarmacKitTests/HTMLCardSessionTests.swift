@@ -843,6 +843,9 @@ final class HTMLCardSessionTests: XCTestCase {
             session.handle(.report(report, ask: nil, load: load), borrowed: false), [.reported(report, ask: nil)])
         XCTAssertEqual(
             session.handle(.report(report, ask: 4, load: load), borrowed: false), [.reported(report, ask: 4)])
+        XCTAssertEqual(
+            session.handle(.report(report, ask: nil, round: 9, load: load), borrowed: false),
+            [.reported(report, ask: nil, round: 9)], "the round it reports after")
         XCTAssertEqual(session.handle(.report(report, ask: 4, load: old), borrowed: false), [], "an old load")
 
         _ = session.closeCapture()

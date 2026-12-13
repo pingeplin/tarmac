@@ -59,9 +59,9 @@ final class CaptureLoop {
         post(rounds.ask(capture, within: within))
     }
 
-    func reported(_ report: CaptureReport, ask: Int?) {
+    func reported(_ report: CaptureReport, ask: Int?, round: Int?) {
         guard let ask else {
-            rounds.reported(report, at: CaptureClock.now)
+            rounds.reported(report, round: round, at: CaptureClock.now)
             tellEnded()
             return
         }

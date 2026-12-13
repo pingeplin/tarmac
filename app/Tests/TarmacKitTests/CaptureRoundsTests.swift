@@ -11,11 +11,16 @@ final class CaptureRoundsTests: XCTestCase {
         var asked: [Double] = []
         for ms in range {
             let now = Double(ms)
-            guard rounds.tick(at: now) != nil else { continue }
+            guard let tick = rounds.tick(at: now) else { continue }
             asked.append(now)
-            if let answer = report(now) { rounds.reported(answer, at: now) }
+            if let answer = report(now) { rounds.reported(answer, round: round(tick), at: now) }
         }
         return asked
+    }
+
+    private func round(_ message: CardHostMessage) -> Int? {
+        guard case .tick(_, let round) = message else { return nil }
+        return round
     }
 
     /// 2612.0002 "Rounds tick every sixteen milliseconds".
@@ -75,8 +80,9 @@ final class CaptureRoundsTests: XCTestCase {
         let capture = rounds.open(at: 0)
         rounds.startWindow(capture, at: 0)
 
-        XCTAssertEqual(rounds.tick(at: 992), .tick(within: 8))
-        rounds.reported(CaptureReport(frame: true), at: 1001)
+        let tick = rounds.tick(at: 992)
+        XCTAssertEqual(tick, .tick(within: 8, round: 1))
+        rounds.reported(CaptureReport(frame: true), round: tick.flatMap(round), at: 1001)
 
         XCTAssertEqual(rounds.step4(capture), .ended(limit: true, animation: false))
     }
@@ -101,13 +107,13 @@ final class CaptureRoundsTests: XCTestCase {
         let capture = rounds.open(at: 0)
         rounds.startWindow(capture, at: 0)
 
-        XCTAssertEqual(rounds.tick(at: 0), .tick(within: 1000))
-        rounds.reported(CaptureReport(timer: true), at: 0)
-        XCTAssertEqual(rounds.tick(at: 96), .tick(within: 904))
-        rounds.reported(CaptureReport(timer: true), at: 96)
+        XCTAssertEqual(rounds.tick(at: 0), .tick(within: 1000, round: 1))
+        rounds.reported(CaptureReport(timer: true), round: 1, at: 0)
+        XCTAssertEqual(rounds.tick(at: 96), .tick(within: 904, round: 2))
+        rounds.reported(CaptureReport(timer: true), round: 2, at: 96)
         XCTAssertEqual(rounds.step4(capture), .running(end: 1000, animation: false), "a timer due in the window")
-        XCTAssertEqual(rounds.tick(at: 112), .tick(within: 888))
-        rounds.reported(CaptureReport(), at: 112)
+        XCTAssertEqual(rounds.tick(at: 112), .tick(within: 888, round: 3))
+        rounds.reported(CaptureReport(), round: 3, at: 112)
         XCTAssertEqual(rounds.step4(capture), .ended(limit: false, animation: false), "none due in the window")
     }
 
@@ -139,7 +145,7 @@ final class CaptureRoundsTests: XCTestCase {
         let second = rounds.open(at: 300)
         rounds.startWindow(second, at: 300)
 
-        XCTAssertEqual(rounds.tick(at: 304), .tick(within: 996))
+        XCTAssertEqual(rounds.tick(at: 304), .tick(within: 996, round: 20))
     }
 
     /// 2612.0002 "Last close stops the rounds".
@@ -219,7 +225,7 @@ final class CaptureRoundsTests: XCTestCase {
         rounds.startWindow(reported, at: 0)
         XCTAssertEqual(rounds.takeEnded(), [:], "running")
 
-        rounds.reported(CaptureReport(), at: 10)
+        rounds.reported(CaptureReport(), round: rounds.tick(at: 10).flatMap(round), at: 10)
         XCTAssertEqual(rounds.takeEnded(), [reported: .ended(limit: false, animation: false)])
         XCTAssertEqual(rounds.takeEnded(), [:], "taken")
 
@@ -255,5 +261,59 @@ final class CaptureRoundsTests: XCTestCase {
         _ = ticks(&rounds, 0...400) { _ in CaptureReport(frame: true) }
         rounds.startWindow(capture, at: 500)
         XCTAssertEqual(rounds.step4(capture), .running(end: 1500, animation: false))
+    }
+
+    /// 2612.0002 "Report of a tick before the window does not end it": the
+    /// ticks of the settle give no window (`within` 0), so a report of one
+    /// that comes after the window started says nothing of it; the report of
+    /// a tick sent after the start does.
+    func testAReportOfATickBeforeTheWindowDoesNotEndIt() throws {
+        var rounds = CaptureRounds()
+        let capture = rounds.open(at: 0)
+        XCTAssertEqual(rounds.tick(at: 0), .tick(within: 0, round: 1))
+        XCTAssertEqual(rounds.tick(at: 16), .tick(within: 0, round: 2))
+        rounds.startWindow(capture, at: 20)
+
+        rounds.reported(CaptureReport(), round: 1, at: 21)
+        rounds.reported(CaptureReport(), round: 2, at: 21)
+        rounds.reported(CaptureReport(), round: nil, at: 21)
+        XCTAssertEqual(rounds.step4(capture), .running(end: 1020, animation: false), "the settle's reports")
+
+        let tick = try XCTUnwrap(rounds.tick(at: 32))
+        XCTAssertEqual(tick, .tick(within: 988, round: 3))
+        rounds.reported(CaptureReport(), round: round(tick), at: 33)
+        XCTAssertEqual(rounds.step4(capture), .ended(limit: false, animation: false), "a tick after the start")
+    }
+
+    /// 2612.0002 "Report of a tick before the window does not end it", for a
+    /// second capture that starts during the first one's rounds.
+    func testAReportOfATickBeforeASecondWindowDoesNotEndIt() throws {
+        var rounds = CaptureRounds()
+        let first = rounds.open(at: 0)
+        let second = rounds.open(at: 0)
+        rounds.startWindow(first, at: 0)
+        let before = try XCTUnwrap(rounds.tick(at: 0).flatMap(round))
+        rounds.startWindow(second, at: 10)
+
+        rounds.reported(CaptureReport(), round: before, at: 11)
+
+        XCTAssertEqual(rounds.step4(first), .ended(limit: false, animation: false), "its tick was after its start")
+        XCTAssertEqual(rounds.step4(second), .running(end: 1010, animation: false))
+    }
+
+    /// 2612.0002 "Report of a tick before the window does not end it", for a
+    /// report of the rounds before the last close.
+    func testAReportFromBeforeTheLastCloseDoesNotEndANewWindow() throws {
+        var rounds = CaptureRounds()
+        let old = rounds.open(at: 0)
+        rounds.startWindow(old, at: 0)
+        let stale = try XCTUnwrap(rounds.tick(at: 0).flatMap(round))
+        rounds.close(old)
+        let capture = rounds.open(at: 100)
+        rounds.startWindow(capture, at: 100)
+
+        rounds.reported(CaptureReport(), round: stale, at: 101)
+
+        XCTAssertEqual(rounds.step4(capture), .running(end: 1100, animation: false))
     }
 }

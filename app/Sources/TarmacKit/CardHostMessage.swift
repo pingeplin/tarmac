@@ -14,8 +14,8 @@ public enum CardHostMessage: Equatable, Sendable {
     /// load has been on screen.
     case capture(open: Bool, drawn: Bool)
     /// One hand-run round; the report says whether a timer is due within
-    /// `within` ms.
-    case tick(within: Double)
+    /// `within` ms, and carries `round`.
+    case tick(within: Double, round: Int)
     /// A snapshot is next.
     case preSnapshot
     /// Report now, with a timer due within `within` ms counted; the report
@@ -35,8 +35,8 @@ public enum CardHostMessage: Equatable, Sendable {
             return #"{"tarmac":"fonts","vars":\#(fonts.json)}"#
         case .capture(let open, let drawn):
             return #"{"tarmac":"capture","open":\#(open),"drawn":\#(drawn)}"#
-        case .tick(let within):
-            return #"{"tarmac":"tick","within":\#(within.javaScriptString)}"#
+        case .tick(let within, let round):
+            return #"{"tarmac":"tick","within":\#(within.javaScriptString),"round":\#(round)}"#
         case .preSnapshot:
             return #"{"tarmac":"preSnapshot"}"#
         case .ask(let within, let id):

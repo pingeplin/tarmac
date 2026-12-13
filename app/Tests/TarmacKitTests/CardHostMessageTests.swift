@@ -38,12 +38,13 @@ final class CardHostMessageTests: XCTestCase {
             CardHostMessage.capture(open: true, drawn: false).json, #"{"tarmac":"capture","open":true,"drawn":false}"#)
         XCTAssertEqual(
             CardHostMessage.capture(open: false, drawn: true).json, #"{"tarmac":"capture","open":false,"drawn":true}"#)
-        XCTAssertEqual(CardHostMessage.tick(within: 984).json, #"{"tarmac":"tick","within":984}"#)
-        XCTAssertEqual(CardHostMessage.tick(within: 12.5).json, #"{"tarmac":"tick","within":12.5}"#)
+        XCTAssertEqual(CardHostMessage.tick(within: 984, round: 3).json, #"{"tarmac":"tick","within":984,"round":3}"#)
+        XCTAssertEqual(CardHostMessage.tick(within: 12.5, round: 4).json, #"{"tarmac":"tick","within":12.5,"round":4}"#)
         XCTAssertEqual(CardHostMessage.preSnapshot.json, #"{"tarmac":"preSnapshot"}"#)
         XCTAssertEqual(CardHostMessage.ask(within: 1000, id: 7).json, #"{"tarmac":"ask","within":1000,"id":7}"#)
         for message in [
-            CardHostMessage.capture(open: true, drawn: true), .tick(within: 1), .preSnapshot, .ask(within: 1, id: 1),
+            CardHostMessage.capture(open: true, drawn: true), .tick(within: 1, round: 1), .preSnapshot,
+            .ask(within: 1, id: 1),
         ] {
             let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(message.json.utf8)) as? [String: Any])
             XCTAssertNotNil(object["tarmac"] as? String, message.json)

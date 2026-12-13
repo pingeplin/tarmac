@@ -49,8 +49,9 @@ public enum CardConsole {
         /// host page says this itself, and carries no such word from the card.
         case shown(load: Int)
         /// A capture's report (spec 2612.0002) from the document of the
-        /// frame's load `load`: after a round, or the answer to the ask `ask`.
-        case report(CaptureReport, ask: Int?, load: Int)
+        /// frame's load `load`: after the round `round`, or the answer to the
+        /// ask `ask`.
+        case report(CaptureReport, ask: Int?, round: Int? = nil, load: Int)
         /// The document of the frame's load `load` has its images and fonts
         /// in, or failed (spec 2612.0002): its `load` event, then
         /// `document.fonts.ready`.
@@ -83,13 +84,16 @@ public enum CardConsole {
             guard let frame = flag(payload["frame"]), let timer = flag(payload["timer"]),
                 let animation = flag(payload["animation"]), let load = integer(payload["load"])
             else { return nil }
-            // A report after a round names no ask; one that names one names a whole number.
-            var ask: Int?
-            if let raw = payload["ask"] {
-                guard let id = integer(raw) else { return nil }
-                ask = id
+            // A report names an ask or a round, each a whole number, or neither.
+            var numbers: [String: Int] = [:]
+            for key in ["ask", "round"] {
+                guard let raw = payload[key] else { continue }
+                guard let number = integer(raw) else { return nil }
+                numbers[key] = number
             }
-            return .report(CaptureReport(frame: frame, timer: timer, animation: animation), ask: ask, load: load)
+            return .report(
+                CaptureReport(frame: frame, timer: timer, animation: animation), ask: numbers["ask"],
+                round: numbers["round"], load: load)
         case "loaded":
             return integer(payload["load"]).map(Message.loaded)
         case "console":

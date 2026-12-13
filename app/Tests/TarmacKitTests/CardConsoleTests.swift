@@ -61,6 +61,10 @@ final class CardConsoleTests: XCTestCase {
             parse(report(["frame": true, "timer": false, "animation": true]).filter { $0.key != "ask" }),
             .report(CaptureReport(frame: true, timer: false, animation: true), ask: nil, load: 3),
             "a report after a round answers no ask")
+        XCTAssertEqual(
+            parse(report(["round": 12]).filter { $0.key != "ask" }),
+            .report(CaptureReport(frame: false, timer: true, animation: false), ask: nil, round: 12, load: 3),
+            "a report after a round carries its number")
     }
 
     /// 2612.0002 "Console parser reads the capture report": a boolean crosses
@@ -74,7 +78,7 @@ final class CardConsoleTests: XCTestCase {
                 XCTAssertNil(parse(report([key: value])), "\(key) \(value)")
             }
         }
-        for key in ["load", "ask"] {
+        for key in ["load", "ask", "round"] {
             for value in [true, "3", 1.5, NSNull()] as [Any] {
                 XCTAssertNil(parse(report([key: value])), "\(key) \(value)")
             }

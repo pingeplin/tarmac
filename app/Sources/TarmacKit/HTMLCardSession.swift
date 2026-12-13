@@ -29,8 +29,8 @@ public struct HTMLCardSession: Equatable, Sendable {
         /// loop cannot fill the log (#331).
         case pendingOverLimit(Int)
         /// What the document says is pending in a capture (spec 2612.0002):
-        /// after a round, or in answer to the ask `ask`.
-        case reported(CaptureReport, ask: Int?)
+        /// after the round `round`, or in answer to the ask `ask`.
+        case reported(CaptureReport, ask: Int?, round: Int? = nil)
         /// Find the card's file's mtime off the main thread, then `statted(_:)`.
         case stat
         /// Give the host page `address` to load as load `number`.
@@ -150,10 +150,10 @@ public struct HTMLCardSession: Equatable, Sendable {
             let wasDrawn = drawn
             shownLoad = load
             return [.documentShown] + (captures > 0 && !wasDrawn ? [.post(captureState)] : [])
-        case .report(let report, let ask, let load):
+        case .report(let report, let ask, let round, let load):
             // A document can report unasked; only a capture of its load hears it.
             guard captures > 0, loads.isCurrent(load) else { return [] }
-            return [.reported(report, ask: ask)]
+            return [.reported(report, ask: ask, round: round)]
         case .loaded(let load):
             if loads.isCurrent(load) { loadedLoad = load }
             return []

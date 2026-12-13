@@ -463,8 +463,9 @@
   // What would still move: a frame asked for, a timer due within `within`
   // ms, a running animation. After a round a never-drawn page's finite
   // animations are not counted: they are finished before the next snapshot.
-  // The answer to an ask carries the ask's id, which the app matches.
-  function report(ask, within) {
+  // The answer to an ask carries the ask's id, which the app matches; the
+  // report after a round carries the round's number.
+  function report(ask, within, round) {
     var asked = ask !== undefined;
     var end = nativeNow() + (typeof within === "number" && isFinite(within) ? within : 0);
     var timer = false;
@@ -481,6 +482,7 @@
         source: location.href,
       };
       if (asked) message.ask = ask;
+      if (Number.isInteger(round)) message.round = round;
       window.parent.postMessage(message, "*");
     } catch (e) {
       // ignore
@@ -490,7 +492,7 @@
   // One round: each frame asked for and each timer due when it starts, once.
   // One that an earlier one of the round cancelled does not run, and one
   // armed in the round waits for the next.
-  function tick(within) {
+  function tick(within, round) {
     if (!capture.open) return;
     if (!capture.ticked) {
       capture.ticked = true;
@@ -522,7 +524,7 @@
       }
       runHeld(e.cb, e.args);
     });
-    report(undefined, within);
+    report(undefined, within, round);
   }
 
   // A state, as `cull` is: the host posts it again on every ready and when the
@@ -735,7 +737,7 @@
         return;
       }
       if (d.tarmac === "tick") {
-        tick(d.within);
+        tick(d.within, d.round);
         return;
       }
       if (d.tarmac === "preSnapshot") {

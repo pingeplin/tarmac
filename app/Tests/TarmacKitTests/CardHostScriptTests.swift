@@ -548,7 +548,7 @@ final class CardHostScriptTests: XCTestCase {
         load(sourceA, number: 3)
         hear("{ tarmac: 'started', source: '\(sourceA)' }")
         let messages: [CardHostMessage] = [
-            .capture(open: true, drawn: false), .tick(within: 984), .preSnapshot, .ask(within: 1000, id: 7),
+            .capture(open: true, drawn: false), .tick(within: 984, round: 2), .preSnapshot, .ask(within: 1000, id: 7),
         ]
         for message in messages { context.evaluateScript("window.tarmacCard.post(\(message.json))") }
         let expected = try messages.map {
@@ -567,6 +567,10 @@ final class CardHostScriptTests: XCTestCase {
             carried("{ \(report), ask: 7, source: '\(sourceA)' }") as? [NSDictionary],
             [["tarmac": "report", "ask": 7, "frame": true, "timer": false, "animation": false, "load": 3]],
             "Answer goes to the ask with its id: the host page carries it")
+        XCTAssertEqual(
+            carried("{ \(report), round: 12, source: '\(sourceA)' }") as? [NSDictionary],
+            [["tarmac": "report", "round": 12, "frame": true, "timer": false, "animation": false, "load": 3]],
+            "Report of a tick before the window does not end it: the host page carries the round")
     }
 
     /// 2612.0002 "Host relays capture messages to the frame": the document
@@ -602,7 +606,7 @@ final class CardHostScriptTests: XCTestCase {
 
     private func loadOf(_ message: CardConsole.Message?) -> Int? {
         switch message {
-        case .report(_, _, let load)?, .loaded(let load)?: load
+        case .report(_, _, _, let load)?, .loaded(let load)?: load
         case .ready(_, _, let load, _)?: load
         default: nil
         }

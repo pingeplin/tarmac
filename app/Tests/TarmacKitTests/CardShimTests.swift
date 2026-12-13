@@ -357,16 +357,18 @@ final class CardShimTests: XCTestCase {
         func send(_ message: CardHostMessage) { run("h.send(\(message.json))") }
         func capture(_ open: Bool, drawn: Bool = true) { send(.capture(open: open, drawn: drawn)) }
         /// One round at `clock` on the page's clock.
-        func tick(at clock: Double, within: Double = 1000) {
+        func tick(at clock: Double, within: Double = 1000, round: Int = 1) {
             run("h.clock = \(clock)")
-            send(.tick(within: within))
+            send(.tick(within: within, round: round))
         }
 
-        /// The capture reports posted so far, without their `source`.
+        /// The capture reports posted so far, without their `source` and
+        /// `round`.
         func reports() throws -> [NSDictionary] {
             try posted().filter { $0["tarmac"] as? String == "report" }.map {
                 let report = $0.mutableCopy() as! NSMutableDictionary
                 report.removeObject(forKey: "source")
+                report.removeObject(forKey: "round")
                 return report
             }
         }
@@ -2202,6 +2204,24 @@ final class CardShimTests: XCTestCase {
         XCTAssertEqual(
             try shim.reports(), [Self.report(animation: true), Self.report(ask: Self.askID, animation: true)],
             "Never drawn page finishes finite animations: reports")
+    }
+
+    /// 2612.0002 "Report of a tick before the window does not end it": the
+    /// report after a round carries the round's number, a whole one; the
+    /// answer to an ask carries none.
+    func testTheReportOfARoundCarriesItsNumber() throws {
+        let shim = try loadShim()
+        shim.capture(true)
+
+        shim.tick(at: 16, round: 7)
+        shim.send(.ask(within: 1000, id: Self.askID))
+        shim.run("h.send({ tarmac: 'tick', within: 1000, round: 'eight' })")
+        shim.run("h.send({ tarmac: 'tick', within: 1000, round: 8.5 })")
+
+        let rounds = try shim.posted().filter { $0["tarmac"] as? String == "report" }.map {
+            $0["round"].map { "\($0)" }
+        }
+        XCTAssertEqual(rounds, ["7", nil, nil, nil])
     }
 
     /// 2612.0002 "Animation started in rounds is finished".

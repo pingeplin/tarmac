@@ -45,6 +45,12 @@ public struct CaptureRounds: Equatable, Sendable {
     /// The captures whose ask is not answered yet, by the ask's id.
     private var asks: [Int: Capture] = [:]
     private var lastAsk = 0
+    /// The `tick` rounds are numbered like the asks, never again.
+    private var lastRound = 0
+    /// For each running step 4, the first round sent after it started: only
+    /// a report of that round or a later one gives the time left in its
+    /// window, so only such a report says what is due in it.
+    private var firstRounds: [Capture: Int] = [:]
 
     public init() {}
 
@@ -102,6 +108,7 @@ public struct CaptureRounds: Equatable, Sendable {
     public mutating func startWindow(_ capture: Capture, at now: Double) {
         guard captures[capture] != nil else { return }
         captures[capture] = .running(end: now + Self.window, animation: false)
+        firstRounds[capture] = lastRound + 1
         taken.remove(capture)
     }
 
@@ -119,14 +126,17 @@ public struct CaptureRounds: Equatable, Sendable {
         let ends = captures.values.compactMap { step -> Double? in
             if case .running(let end, _) = step { end } else { nil }
         }
-        return .tick(within: ends.max().map { $0 - now } ?? 0)
+        lastRound += 1
+        return .tick(within: ends.max().map { $0 - now } ?? 0, round: lastRound)
     }
 
-    /// The shim's report after a round: a step 4 with no frame and no timer
-    /// due in its window left ends.
-    public mutating func reported(_ report: CaptureReport, at now: Double) {
+    /// The shim's report after the round `round`: a step 4 with no frame and
+    /// no timer due in its window left ends. A report of a round sent before
+    /// the step started, or of none, says nothing of its window.
+    public mutating func reported(_ report: CaptureReport, round: Int?, at now: Double) {
         for (capture, step) in captures {
-            guard case .running(let end, _) = step else { continue }
+            guard case .running(let end, _) = step, let round, let first = firstRounds[capture], round >= first
+            else { continue }
             if now >= end {
                 captures[capture] = .ended(limit: true, animation: report.animation)
             } else if !report.frame && !report.timer {
