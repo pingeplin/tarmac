@@ -675,15 +675,48 @@ final class CaptureSettleTests: XCTestCase {
             capture.reported(CaptureReport(), at: 240), [.encode("B", width: 1196, height: 736, animating: false)])
     }
 
-    /// A reload while the capture waits for its ask's answer: the new
-    /// document never answers the old ask, and the capture settles again
-    /// rather than wait to its budget.
-    func testAReloadDuringTheAskSettlesAgain() {
+    /// 2612.0002 "New load before the snapshot starts over": a reload while
+    /// the capture waits for its ask's answer. The new document never
+    /// answers the old ask, so the capture settles again rather than wait
+    /// to its budget, and the new run's first snapshot is its own.
+    func testNewLoadBeforeTheSnapshotStartsOverReloadDuringTheAsk() {
         var capture = atFirstSnapshot()
         _ = take(["A", "A"], &capture)
         XCTAssertEqual(capture.cardChanged(card(load: 2, starting: true), at: 200), [])
         XCTAssertEqual(capture.reported(CaptureReport(), at: 210), [], "the old ask's answer")
         XCTAssertEqual(capture.cardChanged(card(load: 2), at: 220), [.startRounds])
+        XCTAssertEqual(
+            capture.roundsEnded(.ended(limit: false, animation: false), at: 300),
+            [.post(.preSnapshot), .snapshot(width: 598, at: 300)])
+        XCTAssertEqual(
+            capture.snapshot("B", width: 1196, height: 736, rect: view, at: 300),
+            [.post(.preSnapshot), .snapshot(width: 598, at: 320)], "the new run's first picture")
+        XCTAssertEqual(capture.snapshot("B", width: 1196, height: 736, rect: view, at: 320), [.ask(within: 1000)])
+        XCTAssertEqual(
+            capture.reported(CaptureReport(), at: 330), [.encode("B", width: 1196, height: 736, animating: false)])
+    }
+
+    /// 2612.0002 "New load before the snapshot starts over": a second new
+    /// load during the rounds of the first, while the snapshot asked before
+    /// both is still out. That snapshot is the only stale one, and the
+    /// newest run's first snapshot is its own.
+    func testNewLoadBeforeTheSnapshotStartsOverSecondLoadDuringTheRounds() {
+        var capture = atFirstSnapshot()
+        _ = capture.cardChanged(card(load: 2, ready: false, loaded: false), at: 110)
+        XCTAssertEqual(capture.cardChanged(card(load: 2), at: 130), [.startRounds])
+        XCTAssertEqual(capture.cardChanged(card(load: 3, ready: false, loaded: false), at: 140), [])
+        XCTAssertEqual(capture.cardChanged(card(load: 3), at: 150), [.startRounds])
+        XCTAssertEqual(
+            capture.roundsEnded(.ended(limit: false, animation: false), at: 200),
+            [.post(.preSnapshot), .snapshot(width: 598, at: 200)])
+        XCTAssertEqual(
+            capture.snapshot("A", width: 1196, height: 736, rect: view, at: 205), [], "a picture of the old load")
+        XCTAssertEqual(
+            capture.snapshot("B", width: 1196, height: 736, rect: view, at: 210),
+            [.post(.preSnapshot), .snapshot(width: 598, at: 230)], "the new run's first picture")
+        XCTAssertEqual(capture.snapshot("B", width: 1196, height: 736, rect: view, at: 230), [.ask(within: 1000)])
+        XCTAssertEqual(
+            capture.reported(CaptureReport(), at: 240), [.encode("B", width: 1196, height: 736, animating: false)])
     }
 
     /// 2612.0002 "Return to settle starts a new window".
