@@ -75,7 +75,8 @@ final class CaptureSizeTests: XCTestCase {
     /// 2612.0002 "Size bound is measured per view": the pictures stand-alone
     /// probes 4 and 5 measured, for the whole-point rect of the view: W ±1
     /// wide and d x floor(snapshotWidth x rect height / rect width) high, d
-    /// being 2 only in a 2x window.
+    /// being 2 in a 2x window. The probes' views out of a window were never
+    /// in one, so d is 1 there; in the app d follows the last window.
     func testMeasuredPicturesAreAccepted() {
         let rows: [(tile: CGFloat, rect: CGSize, snapshotWidth: Double, picture: (Int, Int), label: String)] = [
             (99, CGSize(width: 97, height: 69), 194, (194, 138), "1x, a 97.5 x 69.5 view"),
