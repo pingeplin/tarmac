@@ -78,10 +78,11 @@ public struct CaptureRounds: Equatable, Sendable {
     }
 
     /// The ask a capture posts to the document. Its id is never used again,
-    /// also not after the last close: a late answer is no later ask's.
+    /// also not after the last close: a late answer is no later ask's. The
+    /// ask of a capture that is not open is answered to none.
     public mutating func ask(_ capture: Capture, within: Double) -> CardHostMessage {
         lastAsk += 1
-        asks[lastAsk] = capture
+        if captures[capture] != nil { asks[lastAsk] = capture }
         return .ask(within: within, id: lastAsk)
     }
 

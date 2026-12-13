@@ -215,6 +215,20 @@ final class CaptureRoundsTests: XCTestCase {
         XCTAssertEqual(rounds.answered(asked), next)
     }
 
+    /// 2612.0002 "Stale or unknown answer is dropped": an ask of a capture
+    /// that closed before it asked is no ask of an open capture.
+    func testStaleOrUnknownAnswerIsDroppedAskAfterClose() throws {
+        var rounds = CaptureRounds()
+        let closed = rounds.open(at: 0)
+        let open = rounds.open(at: 0)
+        rounds.close(closed)
+        let late = try XCTUnwrap(id(rounds.ask(closed, within: 1000)))
+        let asked = try XCTUnwrap(id(rounds.ask(open, within: 1000)))
+        XCTAssertNotEqual(late, asked, "a new id")
+        XCTAssertNil(rounds.answered(late))
+        XCTAssertEqual(rounds.answered(asked), open)
+    }
+
     /// 2612.0002 "Ended step four is given once": by a report, or at its
     /// limit at a tick.
     func testAnEndedStepFourIsTakenOnce() {
