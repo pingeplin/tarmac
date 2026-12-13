@@ -2,40 +2,47 @@
 /// of the daemon's list that the app has built in this session and that has
 /// a card for the path.
 public enum CapturePlan {
-    public enum Outcome: Equatable, Sendable {
-        case card(boardID: String)
+    public enum Outcome<Card> {
+        case card(boardID: String, Card)
         case refuse(String)
     }
 
     /// A board of the daemon's list, as the app has it.
-    public enum Board: Equatable, Sendable {
+    public enum Board<Card> {
         /// Not built in this session.
         case notBuilt
         case withoutCard
-        case withCard
+        case withCard(Card)
 
-        /// `hasCard` is asked of a built board only.
-        public init(built: Bool, hasCard: @autoclosure () -> Bool) {
-            self = !built ? .notBuilt : hasCard() ? .withCard : .withoutCard
-        }
-
-        var hasCard: Bool? {
-            switch self {
-            case .notBuilt: nil
-            case .withoutCard: false
-            case .withCard: true
+        /// `card` is asked of a built board only.
+        public init(built: Bool, card: @autoclosure () -> Card?) {
+            guard built else {
+                self = .notBuilt
+                return
             }
+            self = card().map(Board.withCard) ?? .withoutCard
         }
     }
 
     /// The refusal for a path with no card on a built board of the list.
-    public static func notOpen(_ path: String) -> String { "not an open doc: \(path)" }
+    static func notOpen(_ path: String) -> String { "not an open doc: \(path)" }
 
-    public static func find(path: String, boardIDs: [String], board: (String) -> Board) -> Outcome {
-        let built = boardIDs.compactMap { id in board(id).hasCard.map { (id, $0) } }
-        if let found = built.first(where: { $0.1 }) { return .card(boardID: found.0) }
-        guard built.isEmpty, let first = boardIDs.first else { return .refuse(notOpen(path)) }
+    public static func find<Card>(path: String, boardIDs: [String], board: (String) -> Board<Card>) -> Outcome<Card> {
+        var built = false
+        for id in boardIDs {
+            switch board(id) {
+            case .notBuilt: continue
+            case .withoutCard: built = true
+            case .withCard(let card): return .card(boardID: id, card)
+            }
+        }
+        guard !built, let first = boardIDs.first else { return .refuse(notOpen(path)) }
         return .refuse(
             "\(path) is on board \(first), which has not been shown since Tarmac started; show it once, then retry")
     }
 }
+
+extension CapturePlan.Outcome: Equatable where Card: Equatable {}
+extension CapturePlan.Outcome: Sendable where Card: Sendable {}
+extension CapturePlan.Board: Equatable where Card: Equatable {}
+extension CapturePlan.Board: Sendable where Card: Sendable {}

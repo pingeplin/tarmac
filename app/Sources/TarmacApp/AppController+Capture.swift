@@ -10,16 +10,13 @@ extension AppController {
         let plan = CapturePlan.find(path: path, boardIDs: boardIDs) { boardID in
             let board = boards[boardID]
             return CapturePlan.Board(
-                built: board?.didInitialRestore == true, hasCard: board?.view.card(id)?.docBody != nil)
+                built: board?.didInitialRestore == true,
+                card: board?.view.card(id).flatMap { card in card.docBody.map { (card, $0) } })
         }
         switch plan {
         case .refuse(let message):
             client.send(.captureErr(reqID: reqID, msg: message))
-        case .card(let boardID):
-            guard let card = boards[boardID]?.view.card(id), let body = card.docBody else {
-                client.send(.captureErr(reqID: reqID, msg: CapturePlan.notOpen(path)))
-                return
-            }
+        case .card(let boardID, (let card, let body)):
             let capture = CardCapture(
                 reqID: reqID, boardID: boardID, path: path, body: body, tile: card.worldFrame.rect.size,
                 budgetMs: budgetMs,
