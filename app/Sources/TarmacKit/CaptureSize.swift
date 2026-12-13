@@ -62,7 +62,7 @@ public struct CaptureSize: Equatable, Sendable {
     /// it carries `req_id` as well as `board_id`, so it is the larger leg.
     /// The size is counted with no PNG in it, the PNG's own bytes and the
     /// head a `bin 32` gives them over an empty `bin 8`: exact for a PNG
-    /// near the limit, 3 bytes over for one of under 64 KiB.
+    /// near the limit, 2 or 3 bytes over for one of under 64 KiB.
     public static func reply(
         reqID: UInt64, boardID: String, png: Data, width: Int, height: Int, animating: Bool
     ) -> Reply {

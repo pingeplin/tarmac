@@ -43,8 +43,6 @@ final class HTMLCardView: NSView, DocCardBody, ThemeFollowing, FontFollowing, WK
     private var session: HTMLCardSession
     /// The hand-run rounds of this card's captures (spec 2612.0002).
     private(set) lazy var captureLoop = CaptureLoop { [weak self] message in self?.post(message) }
-    /// The settle the open captures were last told; none for a new capture.
-    private var toldSettle: HTMLCardSession.Settle?
     private var consoleUpdate = CoalescedUpdate()
     private var pageLoaded = false
     /// The theme whose backdrop the host page holds: the one it was loaded
@@ -184,7 +182,6 @@ final class HTMLCardView: NSView, DocCardBody, ThemeFollowing, FontFollowing, WK
 
     func openCapture(_ listener: CaptureLoop.Listener) -> CaptureRounds.Capture {
         let capture = captureLoop.open(listener)
-        toldSettle = nil
         take(session.openCapture())
         return capture
     }
@@ -355,14 +352,10 @@ final class HTMLCardView: NSView, DocCardBody, ThemeFollowing, FontFollowing, WK
         take(session.handle(parsed, borrowed: shield.isHidden))
     }
 
-    /// Every change of the session's settle is told to the card's open captures.
+    /// Every change of the session is told to the card's open captures.
     private func take(_ effects: [HTMLCardSession.Effect]) {
         effects.forEach(apply)
-        guard session.captures > 0 else { return }
-        let settle = session.settle
-        guard settle != toldSettle else { return }
-        toldSettle = settle
-        captureLoop.cardChanged(settle)
+        if session.captures > 0 { captureLoop.cardChanged(session.settle) }
     }
 
     private func apply(_ effect: HTMLCardSession.Effect) {
