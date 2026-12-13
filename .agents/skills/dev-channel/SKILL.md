@@ -112,6 +112,7 @@ socket.
 ```sh
 tarmac dev snapshot [--until <expr>] [--timeout <ms>]
 tarmac dev zoom <z>
+tarmac dev pan <dx> <dy>
 tarmac dev resize <card> <w>x<h> [--handle <handle>]
 tarmac dev focus <card>|board
 tarmac dev type <card> "<text>"
@@ -257,7 +258,8 @@ says `activated: true`. So **do not type in other apps while a run is in
 progress** — those keys land in the dev app's focused terminal. If activation is
 refused (a **locked screen** refuses every activation call) the verb answers
 `not_key` after 1 s and nothing is injected: the suites need an unlocked
-session. `snapshot`, `zoom`, `board` and `key <term> contextmenu` never activate.
+session. `snapshot`, `zoom`, `pan`, `board` and `key <term> contextmenu` never
+activate.
 
 ### Typing and keying
 
@@ -333,7 +335,7 @@ tarmac dev key t-1 ctrl+c
   already borrowed has no shield left, so it is handed the keys with no click
   (`delivery: handling`). Two things to know:
   - a **culled** HTML card is refused with `card_hidden` — its web view is
-    hidden and cannot take focus. `zoom` out, or pan by hand; no verb pans;
+    hidden and cannot take focus. `zoom` out, or bring it into view with `pan`;
   - a borrowed card **stays borrowed** after focus moves away, and the next Esc
     that no toast or fly-back claims is spent un-borrowing it (it never reaches
     the terminal). Send `key <term> escape` while `borrowed` reads true to undo
@@ -397,6 +399,14 @@ tarmac dev snapshot --until 'quit_guard.last_press.press_ms ~= <press_ms>' --tim
 - The chord's characters are supplied, so the input source and IME play no
   part, and a shifted digit carries the digit, not its layout's symbol.
 
+### Panning
+
+`pan <dx> <dy>` calls the board's own pan, the function a wheel pan ends in,
+not `setViewport`. `dx` and `dy` are screen points the content travels: a
+positive `dx` moves the content right, a positive `dy` moves it down, so the
+viewport's centre moves by `-dx/zoom`, `-dy/zoom`. It answers the viewport it
+settled at under the snapshot's names, `{"zoom": …, "cx": …, "cy": …}`.
+
 ### Waiting for something to become true
 
 Effects are asynchronous, so assert with `--until` rather than sleeping:
@@ -427,8 +437,8 @@ wait whose deadline passes then, answer `app_not_ready`.
 - `focus <term>` is a real mouse press unless its `delivery` reads `handling`,
   so a program with mouse reporting on (Claude Code, vim) also receives a
   button-press report.
-- No verb pans or creates a card. `board` switches boards and makes one; it
-  cannot delete one.
+- No verb creates a card. `board` switches boards and makes one; it cannot
+  delete one.
 - `click` names controls, not points: a press on a panel's command text, which
   is no control, stays hand QA. `key` always sends `isARepeat: false`; only
   `press --repeat` sends a held key's repeats.

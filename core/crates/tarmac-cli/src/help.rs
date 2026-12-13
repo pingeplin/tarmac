@@ -30,6 +30,11 @@ snapshot prints JSON on
 stdout; every other verb prints a small JSON object describing what it observed.
 A failing verb prints the app's JSON error on stderr and exits 1.
 
+dev pan moves the board as a wheel pan does, by <dx> <dy> screen points the
+content travels: a positive dx moves the content right, a positive dy moves it
+down, so the viewport's centre moves by -dx/zoom, -dy/zoom. It answers the
+viewport it ended at, {\"zoom\": ..., \"cx\": ..., \"cy\": ...}, named as in snapshot.
+
 `dev press` is the one verb that reaches AppKit: it posts a native ⌘ chord
 (cmd plus shift/alt/ctrl, then one lowercase letter or digit) to the cockpit
 window, activating the app if it is not key, and the snapshot's quit_guard
@@ -253,6 +258,11 @@ pub(crate) fn text() -> String {
 
 #[cfg(all(test, debug_assertions))]
 mod tests {
+    #[test]
+    fn the_help_says_which_way_a_pan_moves_the_board() {
+        assert!(super::text().contains("positive dx moves the content right"));
+    }
+
     #[test]
     fn the_help_lists_every_dev_form_as_the_usage_error_does() {
         let help = super::text();

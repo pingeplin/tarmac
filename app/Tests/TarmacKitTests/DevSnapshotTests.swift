@@ -922,6 +922,15 @@ final class DevSnapshotTests: XCTestCase {
         XCTAssertEqual(DevSnapshot.zoomReply(observed: 3).jsonString, #"{"zoom":3}"#)
     }
 
+    /// Named as the snapshot names its viewport, so a reply value can be fed to
+    /// `--until 'viewport.cx == …'` unchanged.
+    func testThePanReplyIsTheObservedViewportUnderTheSnapshotsNames() {
+        XCTAssertEqual(
+            DevSnapshot.panReply(observed: DevSnapshot.Viewport(zoom: 0.5, center: CGPoint(x: -240, y: 81))).jsonString,
+            #"{"cx":-240,"cy":81,"zoom":0.5}"#
+        )
+    }
+
     // MARK: - what is sent is what `--until` evaluates
 
     func testUntilExpressionsResolveAgainstTheBuiltTree() throws {

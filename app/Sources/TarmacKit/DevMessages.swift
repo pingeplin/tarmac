@@ -13,6 +13,8 @@ import Foundation
 public enum DevRequest: Equatable, Sendable {
     case snapshot(until: String?, timeoutMs: Int?)
     case zoom(z: Double)
+    /// Screen points the board's content travels, as a wheel pan moves it.
+    case pan(dx: Double, dy: Double)
     /// `card: nil` is the board background, which is what blurs a focused
     /// terminal. Card ids are term ids or absolute paths, never the literal
     /// "board", so absence carries the meaning with no sentinel.
@@ -87,6 +89,8 @@ extension DevRequest {
             )
         case "zoom":
             return .zoom(z: try fields.req("z", \.doubleValue))
+        case "pan":
+            return .pan(dx: try fields.req("dx", \.doubleValue), dy: try fields.req("dy", \.doubleValue))
         case "focus":
             return .focus(card: try fields.opt("card", \.stringValue))
         case "resize":
@@ -129,6 +133,10 @@ extension DevRequest {
         case .zoom(let z):
             fields.put("t", .string("zoom"))
             fields.put("z", .double(z))
+        case .pan(let dx, let dy):
+            fields.put("t", .string("pan"))
+            fields.put("dx", .double(dx))
+            fields.put("dy", .double(dy))
         case .focus(let card):
             fields.put("t", .string("focus"))
             fields.put("card", unlessNil: card.map(MsgPackValue.string))

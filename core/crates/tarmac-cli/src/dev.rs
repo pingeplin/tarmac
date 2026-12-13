@@ -36,6 +36,7 @@ macro_rules! forms {
 forms![
     "tarmac dev snapshot [--until <expr>] [--timeout <ms>]",
     "tarmac dev zoom <z>",
+    "tarmac dev pan <dx> <dy>",
     "tarmac dev resize <card> <w>x<h> [--handle <handle>]",
     "tarmac dev focus <card>|board",
     "tarmac dev type <card> \"<text>\"",
@@ -63,13 +64,20 @@ pub(crate) fn parse_verb(args: &[String]) -> Result<DevRequest, String> {
     match verb {
         "snapshot" => parse_snapshot(rest),
         "zoom" => match rest {
-            [z] => match z.parse::<f64>() {
+            [z] => match finite(z) {
                 // No range check: the board clamps and the reply reports what it
                 // settled on; a second definition of the limits could only drift.
-                Ok(z) if z.is_finite() => Ok(DevRequest::Zoom { z }),
-                _ => usage(&format!("tarmac dev zoom: not a number: {z}")),
+                Some(z) => Ok(DevRequest::Zoom { z }),
+                None => usage(&format!("tarmac dev zoom: not a number: {z}")),
             },
             _ => usage("tarmac dev zoom: expected exactly one argument"),
+        },
+        "pan" => match rest {
+            [dx, dy] => match (finite(dx), finite(dy)) {
+                (Some(dx), Some(dy)) => Ok(DevRequest::Pan { dx, dy }),
+                _ => usage(&format!("tarmac dev pan: not a finite number: {dx} {dy}")),
+            },
+            _ => usage("tarmac dev pan: expected exactly two arguments, <dx> <dy>"),
         },
         "focus" => match rest {
             [target] if target == "board" => Ok(DevRequest::Focus { card: None }),
@@ -194,10 +202,15 @@ fn parse_size(size: &str) -> Result<(f64, f64), String> {
     let Some((w, h)) = size.split_once('x') else {
         return usage(&bad());
     };
-    match (w.parse::<f64>(), h.parse::<f64>()) {
-        (Ok(w), Ok(h)) if w.is_finite() && h.is_finite() => Ok((w, h)),
+    match (finite(w), finite(h)) {
+        (Some(w), Some(h)) => Ok((w, h)),
         _ => usage(&bad()),
     }
+}
+
+/// `f64` parses `inf` and `NaN`; no verb takes either.
+fn finite(s: &str) -> Option<f64> {
+    s.parse::<f64>().ok().filter(|v| v.is_finite())
 }
 
 pub(crate) fn dev_socket_path() -> PathBuf {
@@ -302,6 +315,7 @@ mod tests {
     #[test]
     fn each_verb_parses_to_its_variant() {
         parses_to(&["zoom", "0.5"], &DevRequest::Zoom { z: 0.5 });
+        parses_to(&["pan", "120", "-40.5"], &DevRequest::Pan { dx: 120.0, dy: -40.5 });
         parses_to(&["focus", "board"], &DevRequest::Focus { card: None });
         parses_to(&["focus", "t-1"], &DevRequest::Focus { card: Some("t-1".into()) });
         parses_to(&["type", "t-1", "hi"], &DevRequest::Type { card: "t-1".into(), text: "hi".into() });
@@ -345,6 +359,26 @@ mod tests {
     fn zoom_rejects_a_number_that_is_not_finite() {
         for bad in ["inf", "-inf", "NaN"] {
             assert!(parse(&["zoom", bad]).is_err(), "expected a usage error for {bad:?}");
+        }
+    }
+
+    /// Each side is checked on its own, so one good side does not pass the other.
+    #[test]
+    fn pan_rejects_a_wrong_count_or_a_side_that_is_not_a_finite_number() {
+        for bad in [
+            vec!["pan"],
+            vec!["pan", "1"],
+            vec!["pan", "1", "2", "3"],
+            vec!["pan", "abc", "0"],
+            vec!["pan", "0", "abc"],
+            vec!["pan", "inf", "0"],
+            vec!["pan", "0", "-inf"],
+            vec!["pan", "NaN", "0"],
+            vec!["pan", "0", "NaN"],
+        ] {
+            let err = parse(&bad).expect_err(&format!("expected a usage error for {bad:?}"));
+            assert!(err.starts_with("tarmac dev pan:"), "{bad:?}: {err}");
+            assert!(err.contains("tarmac dev pan <dx> <dy>"), "usage lacks the pan line: {err}");
         }
     }
 
@@ -508,6 +542,7 @@ mod tests {
             USAGE,
             "usage: tarmac dev snapshot [--until <expr>] [--timeout <ms>]
        tarmac dev zoom <z>
+       tarmac dev pan <dx> <dy>
        tarmac dev resize <card> <w>x<h> [--handle <handle>]
        tarmac dev focus <card>|board
        tarmac dev type <card> \"<text>\"

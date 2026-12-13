@@ -12,6 +12,7 @@
     /// go through the application's event path. The rest reach the app another
     /// way, and each says so where it does it:
     ///   - `zoom` goes through the board's own viewport commit;
+    ///   - `pan` goes through the board's own pan, not a wheel event;
     ///   - a press on a target the hit test cannot reach, and a press where a
     ///     click is unsafe — a markdown doc, a borrowed HTML card, a culled
     ///     terminal — is delivered around the event path (`DevInput.deliver`);
@@ -78,6 +79,8 @@
                 return ok(try await press(combo: combo, holdMs: holdMs, ageMs: ageMs, busyMs: busyMs, repeats: repeats))
             case .zoom(let z):
                 return ok(await zoom(to: z))
+            case .pan(let travel):
+                return ok(await pan(by: travel))
             case .focusBoard:
                 return ok(try await focusBoard())
             case .focusTerminal(let card, let takesKeys):
@@ -157,6 +160,15 @@
             board.setViewport(viewport, commit: true)
             await input.settle()
             return DevSnapshot.zoomReply(observed: board.viewport.zoom)
+        }
+
+        // MARK: - pan
+
+        private func pan(by travel: CGVector) async -> JSONValue {
+            board.pan(by: travel)
+            await input.settle()
+            return DevSnapshot.panReply(
+                observed: DevSnapshot.Viewport(zoom: board.viewport.zoom, center: board.viewport.center))
         }
 
         // MARK: - focus

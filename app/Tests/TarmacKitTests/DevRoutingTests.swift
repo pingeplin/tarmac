@@ -64,6 +64,12 @@ final class DevRoutingTests: XCTestCase {
         XCTAssertEqual(route(.zoom(z: 99), context(cards: [])), .zoom(99))
     }
 
+    /// `pan` needs no card; the board's own pan takes the travel as it is.
+    func testPanIsTheBoardsOwnPanWithNoTarget() {
+        XCTAssertEqual(route(.pan(dx: 120, dy: -40.5)), .pan(CGVector(dx: 120, dy: -40.5)))
+        XCTAssertEqual(route(.pan(dx: 0, dy: 3), context(cards: [])), .pan(CGVector(dx: 0, dy: 3)))
+    }
+
     /// "Focus board plans one pointerdown".
     func testFocusWithNoCardIsThePressOnTheEmptyBoard() {
         XCTAssertEqual(route(.focus(card: nil)), .focusBoard)
@@ -87,10 +93,11 @@ final class DevRoutingTests: XCTestCase {
     /// A newer CLI meeting this app: saying which verbs exist is more use than a
     /// routing error that blames the spelling of a card.
     func testAVerbThisBuildDoesNotKnowIsUnsupportedVerb() {
-        let error = refusal(.unknown(type: "pan"))
+        let error = refusal(.unknown(type: "teleport"))
         XCTAssertEqual(error?.code, .unsupportedVerb)
-        XCTAssertEqual(error?.message.contains("`pan`"), true)
-        XCTAssertEqual(error?.message.contains("snapshot, zoom, focus, resize, type, key, press, board, click"), true)
+        XCTAssertEqual(error?.message.contains("`teleport`"), true)
+        XCTAssertEqual(
+            error?.message.contains("snapshot, zoom, pan, focus, resize, type, key, press, board, click"), true)
     }
 
     // MARK: - board
@@ -568,7 +575,9 @@ final class DevRoutingTests: XCTestCase {
             "doc cards take `focus`, but cannot be typed into or keyed"
         )
         let far = CGRect(x: 10_000, y: 0, width: 400, height: 300)
-        XCTAssertEqual(refusal(.focus(card: "/a/c.html"), docs(html: far))?.message.contains("zoom out"), true)
+        let hidden = refusal(.focus(card: "/a/c.html"), docs(html: far))?.message
+        XCTAssertEqual(hidden?.contains("zoom out"), true)
+        XCTAssertEqual(hidden?.contains("`tarmac dev pan <dx> <dy>`"), true, hidden ?? "")
     }
 
     // MARK: - two forms of one name (spec 2611.0034)

@@ -79,6 +79,8 @@ public enum DevRouting {
         case press(combo: String, holdMs: Int?, ageMs: Int?, busyMs: Int?, repeats: Int?)
         /// Committed through the board's own viewport commit, not an event.
         case zoom(Double)
+        /// Moved by the board's own pan, the one a wheel pan ends in.
+        case pan(CGVector)
         /// A press on the empty board, which clears selection and keyboard focus.
         case focusBoard
         /// A press on the card's body: select, prime, keyboard focus. A culled
@@ -112,7 +114,7 @@ public enum DevRouting {
 
     /// The verbs this build answers, for a newer CLI that sends another.
     public static let implementedVerbs = [
-        "snapshot", "zoom", "focus", "resize", "type", "key", "press", "board", "click",
+        "snapshot", "zoom", "pan", "focus", "resize", "type", "key", "press", "board", "click",
     ]
 
     /// Saying which verbs exist is more use to a newer CLI than naming the verb
@@ -148,6 +150,8 @@ public enum DevRouting {
             return .switchBoard(to: id)
         case .zoom(let z):
             return .zoom(z)
+        case .pan(let dx, let dy):
+            return .pan(CGVector(dx: dx, dy: dy))
         case .focus(nil):
             return .focusBoard
         case .focus(let id?):
@@ -258,7 +262,7 @@ public enum DevRouting {
             return refused(
                 .cardHidden,
                 "that HTML card is culled off-screen and its document cannot take focus; "
-                    + "zoom out (or pan by hand — no verb pans)",
+                    + "zoom out, or bring it into view with `tarmac dev pan <dx> <dy>`",
                 card: card.id
             )
         }

@@ -54,8 +54,8 @@ the binary's.
 Another family, `tarmac dev <verb>`, talks to the **app** rather than the daemon,
 over a second socket the app owns (`tarmac-dev.sock`, beside the daemon's in the
 same per-channel dir; override `TARMAC_DEV_SOCKET`). It is the in-app QA driver
-from issue #166 — `snapshot`, `zoom`, `resize`, `focus`, `type`, `key`,
-`press` and `board` — so an agent or a script can drive and read the cockpit
+from issue #166 — `snapshot`, `zoom`, `pan`, `resize`, `focus`, `type`, `key`,
+`press`, `board` and `click` — so an agent or a script can drive and read the cockpit
 without a keyboard ([§4](#the-qa-driver-tarmac-dev)). It is compiled out of release builds
 at two gates: `#[cfg(debug_assertions)]` on the CLI verb
 (`core/crates/tarmac-cli/src/main.rs`) and `#if DEBUG` on the app's endpoint
@@ -2180,7 +2180,9 @@ then moves the keys itself, to the board or to the document), a culled terminal
 every point tried. Borrowing an HTML card is a real double-click on its shield.
 Two inputs go to the terminal view directly: `type`'s printables through
 `insertText`, and `key`'s `contextmenu` through the view's own menu request. `zoom`
-goes through the board's own viewport commit. A reply also says whether the app
+goes through the board's own viewport commit, and `pan` through the board's own
+pan (`BoardView.pan(by:)`, where a wheel pan ends); `pan` answers the viewport it
+settled at as `zoom`, `cx` and `cy`, the snapshot's names. A reply also says whether the app
 had to be activated to take the input (`activated`). If `accept` fails the
 driver closes the socket and removes its file, so callers fail at once. `press`
 posts a native `⌘` chord to the application's event queue, with a debug-only
