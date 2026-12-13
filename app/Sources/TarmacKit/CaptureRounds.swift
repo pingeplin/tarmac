@@ -88,8 +88,7 @@ public struct CaptureRounds: Equatable, Sendable {
     /// The open capture whose ask a report with `ask` answers, once. An ask
     /// whose answer is dropped moves no other answer.
     public mutating func answered(_ ask: Int) -> Capture? {
-        guard let capture = asks.removeValue(forKey: ask) else { return nil }
-        return captures[capture] == nil ? nil : capture
+        asks.removeValue(forKey: ask)
     }
 
     /// A capture closed: the last one stops the loop.
