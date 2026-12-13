@@ -113,6 +113,18 @@ fn exactly_one_request_frame_is_sent() {
     assert_eq!(dev::decode_request(&frames[0]).unwrap(), dev::DevRequest::Focus { card: Some("t-1".into()) },);
 }
 
+/// A leftward pan starts with `-`: the real binary must send it as travel, not
+/// read it as a flag.
+#[test]
+fn a_negative_pan_is_sent_as_travel() {
+    let fake = Fake::start(Reply::Now(ok_reply("{}")));
+    let out = fake.run(&["pan", "-120", "40.5"]);
+    assert_eq!(out.code(), Some(0), "stderr: {}", out.stderr);
+    let frames = fake.0.frames();
+    assert_eq!(frames.len(), 1);
+    assert_eq!(dev::decode_request(&frames[0]).unwrap(), dev::DevRequest::Pan { dx: -120.0, dy: 40.5 });
+}
+
 /// "Overlong socket path exits 1" — an over-long socket path is refused before anything is dialled.
 #[test]
 fn an_over_long_socket_path_is_refused_before_dialling() {
@@ -134,6 +146,7 @@ fn a_usage_error_exits_two_before_dialling() {
     for (args, reason) in [
         (&["teleport"][..], "tarmac dev: unknown verb 'teleport'"),
         (&["zoom"][..], "tarmac dev zoom: expected exactly one argument"),
+        (&["pan", "1"][..], "tarmac dev pan: expected exactly two arguments, <dx> <dy>"),
         (&["click"][..], "tarmac dev click: expected <card>|restore_card <control>"),
         (&["click", "t-1"][..], "tarmac dev click: expected <card>|restore_card <control>"),
         (&["click", "t-1", "resume", "extra"][..], "tarmac dev click: expected <card>|restore_card <control>"),
