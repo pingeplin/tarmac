@@ -60,6 +60,11 @@ final class DevMessagesTests: XCTestCase {
     func testBoardVerbs() {
         // DevRequest::Zoom { z: 0.5 }
         assertParity(.zoom(z: 0.5), "82 a1 74 a4 7a 6f 6f 6d a1 7a cb 3f e0 00 00 00 00 00 00")
+        // DevRequest::Pan { dx: 120.0, dy: -40.5 }
+        assertParity(
+            .pan(dx: 120, dy: -40.5),
+            "83 a1 74 a3 70 61 6e a2 64 78 cb 40 5e 00 00 00 00 00 00 a2 64 79 cb c0 44 40 00 00 00 00 00"
+        )
         // DevRequest::Focus { card: Some("t-1") }
         assertParity(.focus(card: "t-1"), "82 a1 74 a5 66 6f 63 75 73 a4 63 61 72 64 a3 74 2d 31")
         // DevRequest::Focus { card: None } — the board background; no sentinel.
@@ -201,6 +206,11 @@ final class DevMessagesTests: XCTestCase {
         )
         XCTAssertEqual(
             try DevRequest.decode(
+                .map(["t": .string("pan"), "dx": .double(1), "dy": .double(2), "anchor": .string("pointer")])),
+            .pan(dx: 1, dy: 2)
+        )
+        XCTAssertEqual(
+            try DevRequest.decode(
                 .map([
                     "t": .string("press"), "combo": .string("cmd+q"), "hold_ms": .int(1), "pressure": .int(5),
                 ])),
@@ -266,6 +276,10 @@ final class DevMessagesTests: XCTestCase {
         refused(["t": .int(1)], .badField("t"))
         refused(["t": .string("zoom"), "z": .nil], .missingField("z"))
         refused(["t": .string("zoom"), "z": .string("1")], .badField("z"))
+        refused(["t": .string("pan"), "dy": .double(1)], .missingField("dx"))
+        refused(["t": .string("pan"), "dx": .double(1)], .missingField("dy"))
+        refused(["t": .string("pan"), "dx": .string("1"), "dy": .double(1)], .badField("dx"))
+        refused(["t": .string("pan"), "dx": .double(1), "dy": .string("1")], .badField("dy"))
         refused(["t": .string("focus"), "card": .int(1)], .badField("card"))
         refused(["t": .string("snapshot"), "timeout_ms": .string("1")], .badField("timeout_ms"))
         refused(["t": .string("press"), "combo": .string("cmd+q"), "hold_ms": .double(1)], .badField("hold_ms"))
@@ -287,6 +301,7 @@ final class DevMessagesTests: XCTestCase {
         XCTAssertEqual(DevRequest.board(boardID: nil).timeoutMs, 5_000)
         XCTAssertEqual(DevRequest.board(boardID: "board-1").timeoutMs, 5_000)
         XCTAssertNil(DevRequest.zoom(z: 1).timeoutMs)
+        XCTAssertNil(DevRequest.pan(dx: 1, dy: 1).timeoutMs)
         XCTAssertNil(DevRequest.key(card: "t-1", combo: "ctrl+c").timeoutMs)
     }
 

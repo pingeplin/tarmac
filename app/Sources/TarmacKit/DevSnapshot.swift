@@ -531,6 +531,12 @@ public enum DevSnapshot {
         ["zoom": .number(zoom)]
     }
 
+    /// `pan`'s reply: the viewport the board ended at, under the names the
+    /// snapshot gives it.
+    public static func panReply(observed viewport: Viewport) -> JSONValue {
+        ["zoom": .number(viewport.zoom), "cx": .number(viewport.center.x), "cy": .number(viewport.center.y)]
+    }
+
     /// World units → window points. Never used for `screen_rect` itself; it is
     /// the transform a measured rect is compared against.
     public static func screenRect(of boardRect: CGRect, viewport: Viewport, viewRect: CGRect) -> CGRect {
