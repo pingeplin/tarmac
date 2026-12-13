@@ -21,6 +21,12 @@ pub enum DevRequest {
     Zoom {
         z: f64,
     },
+    /// Screen points the board's content travels, as a wheel pan moves it: the
+    /// viewport centre moves by `-dx / zoom`, `-dy / zoom`.
+    Pan {
+        dx: f64,
+        dy: f64,
+    },
     /// `card: None` is the board background, which is what blurs a focused
     /// terminal. Card ids are never the literal "board" (they are term ids or
     /// absolute paths), so the absence carries the meaning with no sentinel.
@@ -158,6 +164,7 @@ mod tests {
             DevRequest::Snapshot { until: None, timeout_ms: None },
             DevRequest::Snapshot { until: Some("cards[t-1].term.cols != 80".into()), timeout_ms: Some(1500) },
             DevRequest::Zoom { z: 0.5 },
+            DevRequest::Pan { dx: 120.0, dy: -40.5 },
             DevRequest::Focus { card: Some("t-1".into()) },
             DevRequest::Focus { card: None },
             DevRequest::Resize { card: "t-1".into(), w: 800.0, h: 600.0, handle: None },
@@ -222,6 +229,17 @@ mod tests {
                 .collect::<Vec<_>>()
                 .join(" ")
         );
+    }
+
+    /// The bytes `DevMessagesTests` pins the Swift codec to. The sides differ and
+    /// one is negative, so a swapped or sign-dropped side cannot match.
+    #[test]
+    fn pan_bytes_are_what_the_swift_codec_is_pinned_to() {
+        let bytes = "83 a1 74 a3 70 61 6e a2 64 78 cb 40 5e 00 00 00 00 00 00 a2 64 79 cb c0 44 40 00 00 00 00 00";
+        assert_eq!(hex(&encode_request(&DevRequest::Pan { dx: 120.0, dy: -40.5 }).unwrap()), bytes);
+        let wire: Vec<u8> = bytes.split(' ').map(|b| u8::from_str_radix(b, 16).unwrap()).collect();
+        assert_eq!(decode_request(&wire).unwrap(), DevRequest::Pan { dx: 120.0, dy: -40.5 });
+        assert_eq!(DevRequest::Pan { dx: 1.0, dy: 1.0 }.timeout_ms(), None);
     }
 
     /// The encoding is a msgpack MAP, not an array. This is the one

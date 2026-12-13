@@ -36,6 +36,7 @@ macro_rules! forms {
 forms![
     "tarmac dev snapshot [--until <expr>] [--timeout <ms>]",
     "tarmac dev zoom <z>",
+    "tarmac dev pan <dx> <dy>",
     "tarmac dev resize <card> <w>x<h> [--handle <handle>]",
     "tarmac dev focus <card>|board",
     "tarmac dev type <card> \"<text>\"",
@@ -70,6 +71,13 @@ pub(crate) fn parse_verb(args: &[String]) -> Result<DevRequest, String> {
                 _ => usage(&format!("tarmac dev zoom: not a number: {z}")),
             },
             _ => usage("tarmac dev zoom: expected exactly one argument"),
+        },
+        "pan" => match rest {
+            [dx, dy] => match (dx.parse::<f64>(), dy.parse::<f64>()) {
+                (Ok(dx), Ok(dy)) if dx.is_finite() && dy.is_finite() => Ok(DevRequest::Pan { dx, dy }),
+                _ => usage(&format!("tarmac dev pan: not a finite number: {dx} {dy}")),
+            },
+            _ => usage("tarmac dev pan: expected exactly two arguments, <dx> <dy>"),
         },
         "focus" => match rest {
             [target] if target == "board" => Ok(DevRequest::Focus { card: None }),
@@ -302,6 +310,7 @@ mod tests {
     #[test]
     fn each_verb_parses_to_its_variant() {
         parses_to(&["zoom", "0.5"], &DevRequest::Zoom { z: 0.5 });
+        parses_to(&["pan", "120", "-40.5"], &DevRequest::Pan { dx: 120.0, dy: -40.5 });
         parses_to(&["focus", "board"], &DevRequest::Focus { card: None });
         parses_to(&["focus", "t-1"], &DevRequest::Focus { card: Some("t-1".into()) });
         parses_to(&["type", "t-1", "hi"], &DevRequest::Type { card: "t-1".into(), text: "hi".into() });
@@ -345,6 +354,33 @@ mod tests {
     fn zoom_rejects_a_number_that_is_not_finite() {
         for bad in ["inf", "-inf", "NaN"] {
             assert!(parse(&["zoom", bad]).is_err(), "expected a usage error for {bad:?}");
+        }
+    }
+
+    /// A leftward or upward pan starts with `-`, which must not read as a flag.
+    #[test]
+    fn pan_takes_negative_travel() {
+        parses_to(&["pan", "-120", "0"], &DevRequest::Pan { dx: -120.0, dy: 0.0 });
+        parses_to(&["pan", "0", "-0.5"], &DevRequest::Pan { dx: 0.0, dy: -0.5 });
+    }
+
+    /// Each side is checked on its own, so one good side does not pass the other.
+    #[test]
+    fn pan_rejects_a_wrong_count_or_a_side_that_is_not_a_finite_number() {
+        for bad in [
+            vec!["pan"],
+            vec!["pan", "1"],
+            vec!["pan", "1", "2", "3"],
+            vec!["pan", "abc", "0"],
+            vec!["pan", "0", "abc"],
+            vec!["pan", "inf", "0"],
+            vec!["pan", "0", "-inf"],
+            vec!["pan", "NaN", "0"],
+            vec!["pan", "0", "NaN"],
+        ] {
+            let err = parse(&bad).expect_err(&format!("expected a usage error for {bad:?}"));
+            assert!(err.starts_with("tarmac dev pan:"), "{bad:?}: {err}");
+            assert!(err.contains("tarmac dev pan <dx> <dy>"), "usage lacks the pan line: {err}");
         }
     }
 
@@ -508,6 +544,7 @@ mod tests {
             USAGE,
             "usage: tarmac dev snapshot [--until <expr>] [--timeout <ms>]
        tarmac dev zoom <z>
+       tarmac dev pan <dx> <dy>
        tarmac dev resize <card> <w>x<h> [--handle <handle>]
        tarmac dev focus <card>|board
        tarmac dev type <card> \"<text>\"
