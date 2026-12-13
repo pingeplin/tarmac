@@ -657,6 +657,24 @@ final class CaptureSettleTests: XCTestCase {
         XCTAssertEqual(markdown.readsChanged(next, at: 60), [.snapshot(width: 598, at: 60)])
     }
 
+    /// 2612.0002 "New load before the snapshot starts over": a snapshot
+    /// asked before the return to the settle comes back after the new run
+    /// asked for its own, and is not the new run's first picture.
+    func testNewLoadBeforeTheSnapshotStartsOverOldSnapshotBackInTheNewRun() {
+        var capture = atFirstSnapshot()
+        _ = capture.cardChanged(card(load: 2, ready: false, loaded: false), at: 110)
+        XCTAssertEqual(capture.cardChanged(card(load: 2), at: 130), [.startRounds])
+        XCTAssertEqual(
+            capture.roundsEnded(.ended(limit: false, animation: false), at: 200),
+            [.post(.preSnapshot), .snapshot(width: 598, at: 200)])
+        XCTAssertEqual(
+            capture.snapshot("A", width: 1196, height: 736, rect: view, at: 205), [], "a picture of the old load")
+        _ = capture.snapshot("B", width: 1196, height: 736, rect: view, at: 210)
+        _ = capture.snapshot("B", width: 1196, height: 736, rect: view, at: 230)
+        XCTAssertEqual(
+            capture.reported(CaptureReport(), at: 240), [.encode("B", width: 1196, height: 736, animating: false)])
+    }
+
     /// A reload while the capture waits for its ask's answer: the new
     /// document never answers the old ask, and the capture settles again
     /// rather than wait to its budget.
