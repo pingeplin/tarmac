@@ -28,10 +28,13 @@ public enum CapturePlan {
         }
     }
 
+    /// The refusal for a path with no card on a built board of the list.
+    public static func notOpen(_ path: String) -> String { "not an open doc: \(path)" }
+
     public static func find(path: String, boardIDs: [String], board: (String) -> Board) -> Outcome {
         let built = boardIDs.compactMap { id in board(id).hasCard.map { (id, $0) } }
         if let found = built.first(where: { $0.1 }) { return .card(boardID: found.0) }
-        guard built.isEmpty, let first = boardIDs.first else { return .refuse("not an open doc: \(path)") }
+        guard built.isEmpty, let first = boardIDs.first else { return .refuse(notOpen(path)) }
         return .refuse(
             "\(path) is on board \(first), which has not been shown since Tarmac started; show it once, then retry")
     }

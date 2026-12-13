@@ -16,7 +16,10 @@ extension AppController {
         case .refuse(let message):
             client.send(.captureErr(reqID: reqID, msg: message))
         case .card(let boardID):
-            guard let card = boards[boardID]?.view.card(id), let body = card.docBody else { return }
+            guard let card = boards[boardID]?.view.card(id), let body = card.docBody else {
+                client.send(.captureErr(reqID: reqID, msg: CapturePlan.notOpen(path)))
+                return
+            }
             let capture = CardCapture(
                 reqID: reqID, boardID: boardID, path: path, body: body, tile: card.worldFrame.rect.size,
                 budgetMs: budgetMs,
