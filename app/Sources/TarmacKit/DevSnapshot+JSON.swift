@@ -7,12 +7,7 @@ extension DevSnapshot {
             "v": 1,
             "board_id": .string(input.boardID),
             "visibility": .string(input.visibility.rawValue),
-            "viewport": [
-                "zoom": .number(input.viewport.zoom),
-                "cx": .number(input.viewport.center.x),
-                "cy": .number(input.viewport.center.y),
-                "view_rect": rect(input.viewRect),
-            ],
+            "viewport": .object(viewportFields(input.viewport).merging(["view_rect": rect(input.viewRect)]) { $1 }),
             "cards": .array(input.cards.map { card(for: $0, in: input) }),
             "content_origin": input.contentOrigin.map { ["x": .number($0.x), "y": .number($0.y)] } ?? .null,
             "focused_card": optional(input.selectedCard),

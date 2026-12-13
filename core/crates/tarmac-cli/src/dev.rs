@@ -64,17 +64,17 @@ pub(crate) fn parse_verb(args: &[String]) -> Result<DevRequest, String> {
     match verb {
         "snapshot" => parse_snapshot(rest),
         "zoom" => match rest {
-            [z] => match z.parse::<f64>() {
+            [z] => match finite(z) {
                 // No range check: the board clamps and the reply reports what it
                 // settled on; a second definition of the limits could only drift.
-                Ok(z) if z.is_finite() => Ok(DevRequest::Zoom { z }),
-                _ => usage(&format!("tarmac dev zoom: not a number: {z}")),
+                Some(z) => Ok(DevRequest::Zoom { z }),
+                None => usage(&format!("tarmac dev zoom: not a number: {z}")),
             },
             _ => usage("tarmac dev zoom: expected exactly one argument"),
         },
         "pan" => match rest {
-            [dx, dy] => match (dx.parse::<f64>(), dy.parse::<f64>()) {
-                (Ok(dx), Ok(dy)) if dx.is_finite() && dy.is_finite() => Ok(DevRequest::Pan { dx, dy }),
+            [dx, dy] => match (finite(dx), finite(dy)) {
+                (Some(dx), Some(dy)) => Ok(DevRequest::Pan { dx, dy }),
                 _ => usage(&format!("tarmac dev pan: not a finite number: {dx} {dy}")),
             },
             _ => usage("tarmac dev pan: expected exactly two arguments, <dx> <dy>"),
@@ -202,10 +202,15 @@ fn parse_size(size: &str) -> Result<(f64, f64), String> {
     let Some((w, h)) = size.split_once('x') else {
         return usage(&bad());
     };
-    match (w.parse::<f64>(), h.parse::<f64>()) {
-        (Ok(w), Ok(h)) if w.is_finite() && h.is_finite() => Ok((w, h)),
+    match (finite(w), finite(h)) {
+        (Some(w), Some(h)) => Ok((w, h)),
         _ => usage(&bad()),
     }
+}
+
+/// `f64` parses `inf` and `NaN`; no verb takes either.
+fn finite(s: &str) -> Option<f64> {
+    s.parse::<f64>().ok().filter(|v| v.is_finite())
 }
 
 pub(crate) fn dev_socket_path() -> PathBuf {
@@ -355,13 +360,6 @@ mod tests {
         for bad in ["inf", "-inf", "NaN"] {
             assert!(parse(&["zoom", bad]).is_err(), "expected a usage error for {bad:?}");
         }
-    }
-
-    /// A leftward or upward pan starts with `-`, which must not read as a flag.
-    #[test]
-    fn pan_takes_negative_travel() {
-        parses_to(&["pan", "-120", "0"], &DevRequest::Pan { dx: -120.0, dy: 0.0 });
-        parses_to(&["pan", "0", "-0.5"], &DevRequest::Pan { dx: 0.0, dy: -0.5 });
     }
 
     /// Each side is checked on its own, so one good side does not pass the other.

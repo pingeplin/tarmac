@@ -534,6 +534,10 @@ public enum DevSnapshot {
     /// `pan`'s reply: the viewport the board ended at, under the names the
     /// snapshot gives it.
     public static func panReply(observed viewport: Viewport) -> JSONValue {
+        .object(viewportFields(viewport))
+    }
+
+    static func viewportFields(_ viewport: Viewport) -> [String: JSONValue] {
         ["zoom": .number(viewport.zoom), "cx": .number(viewport.center.x), "cy": .number(viewport.center.y)]
     }
 
