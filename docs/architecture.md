@@ -24,9 +24,10 @@ Unix socket:
 
 A third tiny binary, the **`tarmac` CLI**, is the universal doorbell: `tarmac
 open <path>` connects to the daemon, names a doc, and exits. `open`, `push`,
-`report`, `resume`, `term new`, `terms`, `events`, `wait`, `--version` and
+`report`, `resume`, `term new`, `capture`, `terms`, `events`, `wait`, `--version` and
 `hooks run` are its verbs that talk to the daemon (`tarmac term new` has the app
-open a terminal card that types a command, spec 2611.0016; `tarmac terms`, `events` and `wait` read the
+open a terminal card that types a command, spec 2611.0016; `tarmac capture` has
+the app take a PNG of an open doc card and writes it to a file, spec 2612.0002; `tarmac terms`, `events` and `wait` read the
 daemon's live terminals and its exits, bells, doc changes and reports, spec
 2611.0012, except `wait --changed`, which stats a path in a helper process of the CLI; `tarmac push` hands one JSON value, or one for each line of stdin, to the
 loaded HTML cards of an open doc; `tarmac report` sets or clears the calling
@@ -203,6 +204,9 @@ reports.
 | | `TermNew {req_id?, cmd, cwd, term_id?, board_id?}` | cli→D→app | a terminal card that types `cmd` into a login shell; the daemon numbers it and names the board |
 | | `TermNewOk {req_id?, term_id}` | app→D→cli | the new card's terminal; the cli leg has no `req_id` |
 | | `TermNewErr {req_id, msg}` | app→D | the app refused; the cli gets `Err {msg}` |
+| | `Capture {req_id?, board_ids?, path, budget_ms?}` | cli→D→app | a PNG of the doc card `path`; the daemon numbers it, names the boards that hold the doc and sets the app's budget |
+| | `CaptureOk {req_id?, board_id, png, width, height, scale, animating}` | app→D→cli | the picture and the board it came from; the cli leg has no `req_id` |
+| | `CaptureErr {req_id, msg}` | app→D | the app refused; the cli gets `Err {msg}` |
 | | `ScrollbackRequest {term_id}` | app→D | re-send one term's scrollback ring now |
 | | `Scrollback {term_id, bytes}` | D→app | that ring, one frame per request |
 | Layout | `Layout {dock, tiles, board?, board_id?}` | app→D | layout snapshot for a board |
@@ -325,6 +329,24 @@ dropped. The app sends `SpawnTerm`, the held `Input` and then `TermNewOk` on
 its one connection, and the daemon handles them in order, so the terminal is
 in `terms` before the cli gets its id.
 
+A cli `Capture` (spec 2612.0002) is answered by `Daemon::capture`
+(`state/captures.rs`), the same relay. The request map of both is
+`state/requests.rs`'s `Requests`, keyed by `req_id` and tied to the app slot's
+generation; `TermNews` and `Captures` are two of it, and `install_app` and
+`remove_app` end both. The daemon checks that the path is absolute, finds the
+doc as `push` does (`docs::open_doc_key`: the key as given, else as resolved
+on the gate), takes the boards that hold it (`Boards::holders`: the active
+board first when it does, then the board list order; a doc on none is
+`not an open doc`), checks that an app is connected, and forwards
+`Capture {req_id, board_ids, path: the registry key, budget_ms: 8000}`. One
+bound, `CAPTURE_DAEMON_WAIT` (9 s, below the cli's 10 s `CAPTURE_CLI_WAIT`),
+covers the request from its arrival, the forward's send on the bounded app
+channel included (`the app did not answer`). The app's `CaptureOk` loses its
+`req_id` on the way to the cli; `CaptureErr` becomes `Err {msg}`; an answer
+with no request waiting is dropped. `capture_reply` refuses a cli frame over
+`MAX_FRAME_LEN` (`the picture is too large (<w>x<h> px)`). The daemon reads no
+file for a capture: the app reads the doc and its data itself.
+
 ### State model
 
 ```
@@ -355,7 +377,7 @@ guards, and most are taken **one statement at a time, dropped before the
 next**. Where one lock is taken while another is held, the order is fixed and
 **never reversed**: `looking` → `boards`, and `reports` → `app` → `boards`. A
 `std::sync::Mutex` (`busy`, `resume_holder`, a terminal's `master`, `term_news`,
-`doc_counts`) is a leaf: taken last and released before any `.await`; the one
+`captures`, `doc_counts`) is a leaf: taken last and released before any `.await`; the one
 pair of them is `batch` → `busy` in the reader. A closure that runs under
 `boards` is synchronous, so it takes no other async lock. The clearest example
 of the first rule is `BoardDelete`: snapshot the board's term_ids under `term_boards` and
@@ -1505,7 +1527,10 @@ browser.
   `shown`, and `HTMLCardSession` obeys only the word for the current load.
   The shim's `started` names its document's address, and the page does not
   count a start that names the source the frame had before, when that was
-  another address. A culled card's
+  another address. A frame `load` names no document, but a new source stops
+  the old document's load, so it is the one of the source last given; it
+  can come before what that document posted while it loaded, so the page
+  decides it behind a word it posts to itself (spec 2612.0002). A culled card's
   page draws no frames, so its word comes when the card is in view again. A
   request that is never answered leaves the card at `bg1`. A markdown card's
   web view (`DocWebView`) is kept out of sight the same way, from the moment
@@ -2189,7 +2214,9 @@ world `board_rect` and measured `screen_rect`, `content_origin` — where those
 window-content coordinates start on the display — each card's `scroll`
 (`{offset, visible, total, shown, thumb}`, or `null` before its content has
 reported; `thumb` is the scroll thumb's rect beside `screen_rect`, or `null`
-when none is laid out), the selected card, keyboard
+when none is laid out), each doc card's `culled` and `loads` (the number of
+its current load: the document's for an HTML card, the page's for a markdown
+card), the selected card, keyboard
 focus (`active_element`: the card the keys reach; while the switcher, the
 restore card or the inbox holds them, `card` is null and `overlay` and
 `returns_to` name the overlay and the card it gives them back to),

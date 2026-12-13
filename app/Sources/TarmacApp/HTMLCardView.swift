@@ -41,15 +41,14 @@ final class HTMLCardView: NSView, DocCardBody, ThemeFollowing, FontFollowing, WK
     private let console = CardConsoleView()
 
     private var session: HTMLCardSession
+    /// The hand-run rounds of this card's captures (spec 2612.0002).
+    private(set) lazy var captureLoop = CaptureLoop { [weak self] message in self?.post(message) }
     private var consoleUpdate = CoalescedUpdate()
     private var pageLoaded = false
     /// The theme whose backdrop the host page holds: the one it was loaded
     /// with, or was given since.
     private var backdropGiven: PageTheme?
     private var loadingPage = false
-    /// The document's address; it changes, and the document reloads, only when
-    /// the file's change time does.
-    private var source: String?
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { false }
@@ -135,11 +134,10 @@ final class HTMLCardView: NSView, DocCardBody, ThemeFollowing, FontFollowing, WK
 
     // MARK: - DocCardBody
 
+    /// The document's address changes, and the document reloads, only when
+    /// the file's change time does.
     func refresh(lastChangedMs: UInt64?) {
-        let address = CardURL.src(path: path, mtimeMs: lastChangedMs)
-        guard address != source else { return }
-        source = address
-        loadDocument()
+        take(session.show(CardURL.src(path: path, mtimeMs: lastChangedMs)))
     }
 
     func setBoardZoom(_ zoom: CGFloat) {
@@ -173,14 +171,46 @@ final class HTMLCardView: NSView, DocCardBody, ThemeFollowing, FontFollowing, WK
     // MARK: - Cull
 
     func setCulled(_ culled: Bool) {
-        session.setCulled(culled).forEach(apply)
+        take(session.setCulled(culled))
+    }
+
+    // MARK: - Capture
+
+    var captureView: WKWebView { webView }
+
+    var loads: Int { session.settle.load }
+
+    func openCapture(_ listener: CaptureLoop.Listener) -> CaptureRounds.Capture {
+        let capture = captureLoop.open(listener)
+        take(session.openCapture())
+        return capture
+    }
+
+    func closeCapture(_ capture: CaptureRounds.Capture) {
+        captureLoop.close(capture)
+        take(session.closeCapture())
+    }
+
+    var captureSettle: HTMLCardSession.Settle { session.settle }
+
+    /// A capture brings the card up to its file: the document loads again
+    /// even at the address it has.
+    func bringUp(mtimeMs: UInt64) {
+        take(session.show(CardURL.src(path: path, mtimeMs: mtimeMs), force: true))
+    }
+
+    /// A capture's own read of the data file; the number of its ask.
+    func askCaptureRead() -> Int {
+        let (ask, effects) = session.askCaptureRead()
+        take(effects)
+        return ask
     }
 
     // MARK: - Data file
 
     /// The daemon saw the data file change.
     func dataChanged() {
-        session.dataChanged().forEach(apply)
+        take(session.dataChanged())
     }
 
     /// Reads off the main thread: a file can be large, or on a slow volume.
@@ -196,7 +226,7 @@ final class HTMLCardView: NSView, DocCardBody, ThemeFollowing, FontFollowing, WK
     }
 
     private func readEnded(_ read: HTMLCardSession.DataRead, _ outcome: CardDataRead.Outcome) {
-        session.readEnded(read, outcome).forEach(apply)
+        take(session.readEnded(read, outcome))
     }
 
     /// The text is an argument, never part of the script.
@@ -209,7 +239,7 @@ final class HTMLCardView: NSView, DocCardBody, ThemeFollowing, FontFollowing, WK
 
     /// A pushed value for this card's doc (spec 2611.0003).
     func event(_ text: String) {
-        session.event(text).forEach(apply)
+        take(session.event(text))
     }
 
     func takePendingPeak() -> HTMLCardSession.PendingPeak {
@@ -280,9 +310,15 @@ final class HTMLCardView: NSView, DocCardBody, ThemeFollowing, FontFollowing, WK
         webView.alphaValue = 0
     }
 
-    private func loadDocument() {
-        guard pageLoaded, let source else { return }
-        let load = session.reloaded()
+    /// The session has one stat of a card out at a time.
+    private func stat() {
+        FileStat.mtimeMs(ofFile: path) { [weak self] mtimeMs in
+            guard let self else { return }
+            take(session.statted(mtimeMs))
+        }
+    }
+
+    private func loadDocument(_ source: String, _ load: Int) {
         coverDocument()
         webView.resetWheel()
         onScrollChanged?(nil)
@@ -313,7 +349,13 @@ final class HTMLCardView: NSView, DocCardBody, ThemeFollowing, FontFollowing, WK
 
     private func received(_ message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, let parsed = CardConsole.parse(message.body) else { return }
-        session.handle(parsed, borrowed: shield.isHidden).forEach(apply)
+        take(session.handle(parsed, borrowed: shield.isHidden))
+    }
+
+    /// Every change of the session is told to the card's open captures.
+    private func take(_ effects: [HTMLCardSession.Effect]) {
+        effects.forEach(apply)
+        if session.captures > 0 { captureLoop.cardChanged(session.settle) }
     }
 
     private func apply(_ effect: HTMLCardSession.Effect) {
@@ -331,6 +373,9 @@ final class HTMLCardView: NSView, DocCardBody, ThemeFollowing, FontFollowing, WK
         // the flush is queued behind the frames already on the main queue.
         case .flushEvents: DispatchQueue.main.async { [weak self] in self?.flushEvents() }
         case .pendingOverLimit(let count): onPendingOverLimit?(count)
+        case .reported(let report, let ask, let round): captureLoop.reported(report, ask: ask, round: round)
+        case .stat: stat()
+        case .load(let source, let load): loadDocument(source, load)
         }
     }
 
@@ -346,10 +391,12 @@ final class HTMLCardView: NSView, DocCardBody, ThemeFollowing, FontFollowing, WK
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         pageLoaded = true
         themeChanged()
-        loadDocument()
+        take(session.pageLoaded())
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        captureLoop.pageEnded()
+        session.pageGone()
         onScrollChanged?(nil)
         loadPage()
     }

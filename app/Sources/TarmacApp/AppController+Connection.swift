@@ -103,6 +103,8 @@ extension AppController {
             handleTermResume(termID: termID, cmd: cmd)
         case .termNew(let reqID?, let cmd, let cwd, let termID, let boardID?):
             handleTermNew(TermNewPlan.Request(reqID: reqID, cmd: cmd, cwd: cwd, ownerTermID: termID, boardID: boardID))
+        case .capture(let reqID?, let boardIDs?, let path, let budgetMs?):
+            handleCapture(reqID: reqID, boardIDs: boardIDs, path: path, budgetMs: budgetMs)
         default:
             break
         }
@@ -112,6 +114,7 @@ extension AppController {
     /// this is only what the board owes the user meanwhile.
     private func handleDisconnect(_ reason: String?) {
         connected = false
+        for capture in captures.linkDropped() { capture.abandon() }
         terminalsLostConnection()
         rootView.toasts.show(title: "tarmacd connection lost", bodyLines: reason.map { [$0] } ?? [])
         // Every board's glyph goes faint (no live pty); refresh an open switcher.

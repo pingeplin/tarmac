@@ -57,6 +57,7 @@
     // This page's own word: a card cannot say that it is on screen.
     if (data.tarmac === "shown") return undefined;
     if (data.tarmac === "ready") return stamped(data);
+    if (data.tarmac === "report" || data.tarmac === "loaded") return ofStartedLoad(data);
     if (data.tarmac !== "console" || !Array.isArray(data.args)) return small(data) ? data : undefined;
     if (!small(data.level)) return undefined;
     return { tarmac: "console", level: data.level, ...cutArgs(data.args) };
@@ -68,11 +69,13 @@
   // for a frame or two before it is first drawn, then the frame with no
   // document in it. `asked` is the app's number for the source the frame
   // was last given, `started` the last one whose document has started, and
-  // `replaced` the source the frame had before this one.
+  // `replaced` the sources the frame was given before this one whose
+  // documents can still speak: every one since the current document last
+  // said that it started.
   let asked = 0;
   let started = 0;
   let source = null;
-  let replaced = null;
+  const replaced = new Set();
   // The load the next `ready` names, until one does (spec 2611.0002): only
   // the first `ready` of a load names its data file, and only this page can
   // say which load a `ready` is of.
@@ -89,7 +92,10 @@
     if (started === asked) return;
     started = asked;
     stamp = asked;
-    const load = asked;
+    tellShown(asked);
+  }
+
+  function tellShown(load) {
     requestAnimationFrame(function () {
       requestAnimationFrame(function () {
         if (load === asked) webkit.messageHandlers.card.postMessage({ tarmac: "shown", load: load });
@@ -98,23 +104,42 @@
   }
 
   // What is served for a file that cannot be read carries no shim and says
-  // nothing, so a frame that has loaded counts as started. A document that
-  // stops its own load never fires this, and its shim has spoken.
-  card.addEventListener("load", documentStarted);
+  // nothing, so a frame that has loaded counts as started, and this page
+  // says its `ready` and the end of its load (spec 2612.0002). A document
+  // whose shim spoke says both itself; it stops its own load or not.
+  //
+  // Measured: a new source stops the old document's load, so a frame `load`
+  // is the document's of the source last given. But it comes before what
+  // that document posted while it loaded, when its load ends in the task
+  // that parsed it. A word this page posts to itself is heard after those:
+  // the load is decided then, for the source it was of.
+  card.addEventListener("load", function () {
+    window.postMessage(asked, "*");
+  });
 
-  // The document that the frame had before can still speak after the frame
-  // was given the next one: its source is this load's no more.
-  function ofThisLoad(from) {
-    return replaced === null || from !== replaced;
+  function frameLoaded(of) {
+    if (of !== asked || started === asked) return;
+    documentStarted();
+    const load = stamp;
+    stamp = null;
+    webkit.messageHandlers.card.postMessage({ tarmac: "ready", meta: null, data: null, bare: true, load: load });
+    webkit.messageHandlers.card.postMessage({ tarmac: "loaded", load: started });
   }
 
-  // A `ready` with its `source` and any `load` of the card's taken off, and
+  // A document that the frame had before can still speak after the frame
+  // was given the next one: its source is this load's no more.
+  function ofThisLoad(from) {
+    return !replaced.has(from);
+  }
+
+  // A `ready` with its `source`, any `load` and any `bare` of the card's
+  // taken off (only this page says a document has no shim), and
   // the load's number when it is the first of the load. The document that
   // was replaced can still speak once the frame has loaded the next one, so
   // its source is refused the stamp as it is refused the start. The size is
   // measured first: a `ready` that is dropped leaves the stamp.
   function stamped(data) {
-    const { source: from, load: _, ...ready } = data;
+    const { source: from, load: _, bare: __, ...ready } = data;
     if (!small(ready)) return undefined;
     if (stamp !== null && ofThisLoad(from)) {
       ready.load = stamp;
@@ -123,13 +148,30 @@
     return ready;
   }
 
+  // A capture's report, or the end of a load (spec 2612.0002), with the
+  // number of the load whose document made it, as only this page can say:
+  // the last one that started. A document being replaced speaks before the
+  // next one starts, at the same address too, so it never names the new
+  // load; a document that was replaced speaks for no load.
+  function ofStartedLoad(data) {
+    const { source: from, load: _, ...word } = data;
+    if (started === 0 || !ofThisLoad(from) || !small(word)) return undefined;
+    word.load = started;
+    return word;
+  }
+
   window.addEventListener("message", function (event) {
+    // Only this page posts from its own window: the word of a frame `load`.
+    if (event.source === window) return frameLoaded(event.data);
     // Only this card's own document is heard.
     if (event.source !== card.contentWindow) return;
     try {
       // The shim's first word is for this page alone.
       if (event.data !== null && typeof event.data === "object" && event.data.tarmac === "started") {
-        if (ofThisLoad(event.data.source)) documentStarted();
+        if (!ofThisLoad(event.data.source)) return;
+        documentStarted();
+        // What came before this word was sent before it.
+        if (event.data.source === source) replaced.clear();
         return;
       }
       const message = carried(event.data);
@@ -144,7 +186,8 @@
       asked = number;
       stamp = null;
       // The same address again: its start cannot be told from the old one's.
-      replaced = source === src ? null : source;
+      if (source !== null) replaced.add(source);
+      replaced.delete(src);
       source = src;
       card.src = src;
     },

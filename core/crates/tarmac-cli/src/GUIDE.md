@@ -259,6 +259,60 @@ Hazards:
   terminal. It does not move when your card moves.
 - **There is no limit on cards.** A loop that calls it fills the board.
 
+## Seeing a card
+
+```sh
+tarmac capture <path> [-o <file>]
+```
+
+Writes a PNG of the card of an open markdown or HTML doc, as the app draws
+it, so you can check your own card: many HTML failures are silent. The file is
+`<doc file name>.png` in your folder, or `-o <file>`. It prints one line:
+
+```
+{"file":"/w/doc.html.png","board":"board-1","width":1196,"height":736,"scale":2,"animating":false}
+```
+
+The picture is the card's body at 2 px per board point (`scale`) across,
+whatever the board's zoom; its height follows the card's view on screen and
+can be a few pixels off the body's at a small zoom, so read `width` and
+`height` from the line. The card is not shown, moved or focused: a card out of view, on
+a board in the background, or in a covered or minimized window is captured as
+it is. The capture first brings the card up to its files, so a write just
+before it is in the picture.
+
+`"animating":true` means the page still moved when the picture was taken (a
+frame loop, a timer due within a second, or a CSS animation that runs). The
+picture is a moment of that motion, not its end. A page that draws once and
+stops gives `false`.
+
+Exit status: `0` written, `1` a refusal or a failure (the line on stderr says
+which; no file is written), `2` usage.
+
+Hazards:
+
+- **A board must have been shown once since Tarmac started.** Else:
+  `<path> is on board <id>, which has not been shown since Tarmac started;
+  show it once, then retry`.
+- **Do not gate drawing on `document.hidden`** or on a `visibilitychange`. A
+  card out of view is hidden to its page; a capture reads as visible, but a
+  page that checked before it, or waits for the event, can be captured blank
+  with `"animating":false`.
+- **Do not show content only from `animationend` or `transitionend`.** A card
+  that has never been on screen does not get these events: a capture ends
+  its animations, and the picture shows the page before the handler ran,
+  with `"animating":false`.
+- **An HTML file that cannot be read is captured as its card shows it**:
+  exit 0, a picture of the error text the card shows; so is one removed
+  while the capture runs. A file that is gone, or a folder that cannot be
+  searched, when the capture starts refuses: `<path> is gone`. Read the
+  picture when the file may be unreadable.
+- **A change that keeps the file's mtime is not picked up.** The capture
+  compares the mtime: a file made readable again, or rewritten, with its
+  old mtime is captured as the card last loaded it (for example its error
+  page), with exit 0. Give the file a new mtime (`touch` it) first.
+- An older Tarmac does not answer: the verb exits 1 after 10 s.
+
 ## What renders how
 
 | File | Rendered as |
@@ -317,6 +371,9 @@ Everything below fails **silently** — no error, just a blank or broken card.
   put it in a JSON data file in the card's directory (below).
 - **No storage.** `localStorage`, `sessionStorage`, cookies, and IndexedDB are
   unavailable at an opaque origin.
+- **Do not gate drawing on `document.hidden`.** Draw at load whatever the
+  page's visibility, so that `tarmac capture` and a card that comes into view
+  both find it drawn.
 - **Images and media must be `data:` or `blob:`.** A remote image URL, or even a
   local file path, will not load. Inline small images as `data:` URIs; prefer
   drawing with SVG.
@@ -624,6 +681,9 @@ producer | tarmac push dash.html -                    # one value per line of st
       `color-scheme` if the card must keep one look.
 - [ ] Layout does not depend on resize events (or you set `reveal` deliberately).
 - [ ] Animation reads the frame timestamp rather than counting frames.
+- [ ] Drawing does not wait for `document.hidden` to be false.
+- [ ] No content shows only from an `animationend` or `transitionend` handler.
+- [ ] After `tarmac open`, `tarmac capture` shows the card as you meant it.
 
 ## A minimal card
 

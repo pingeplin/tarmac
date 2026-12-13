@@ -2,7 +2,8 @@
 /// later and names its number; by then the page can have been loaded again,
 /// and only the word for the current load is obeyed.
 public struct LoadCount: Equatable, Sendable {
-    private var current = 0
+    /// The current load's number, 0 before the first load.
+    public private(set) var current = 0
 
     public init() {}
 

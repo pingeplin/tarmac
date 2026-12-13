@@ -38,9 +38,12 @@ final class DevSnapshotTests: XCTestCase {
         )
     }
 
-    private func doc(_ id: String = "/Users/e/a.b.md", scroll: DevSnapshot.Scroll? = nil) -> Card {
+    private func doc(
+        _ id: String = "/Users/e/a.b.md", culled: Bool = false, loads: Int = 1, scroll: DevSnapshot.Scroll? = nil
+    ) -> Card {
         Card(
-            id: id, content: .doc, frame: CGRect(x: 500, y: 20, width: 300, height: 200), screenRect: nil,
+            id: id, content: .doc(culled: culled, loads: loads), frame: CGRect(x: 500, y: 20, width: 300, height: 200),
+            screenRect: nil,
             scroll: scroll)
     }
 
@@ -183,7 +186,7 @@ final class DevSnapshotTests: XCTestCase {
         )
         XCTAssertEqual(
             card(snapshot, "/Users/e/a.b.md").keys.sorted(),
-            ["board_rect", "borrowed", "focused", "id", "kind", "screen_rect", "scroll"]
+            ["board_rect", "borrowed", "culled", "focused", "id", "kind", "loads", "screen_rect", "scroll"]
         )
     }
 
@@ -662,6 +665,27 @@ final class DevSnapshotTests: XCTestCase {
         XCTAssertEqual(card(snapshot, "/a/b.md")["borrowed"], false)
     }
 
+    /// 2612.0002 "Dev snapshot reports cull state and loads", its `culled` half.
+    func testADocCardSaysWhetherItIsCulledAndATerminalHasNoKey() {
+        let cards = [doc("/a/c.html", culled: true), doc("/a/b.md", culled: false), term()]
+        let snapshot = DevSnapshot.build(input(cards: cards))
+        XCTAssertEqual(card(snapshot, "/a/c.html")["culled"], true)
+        XCTAssertEqual(card(snapshot, "/a/b.md")["culled"], false)
+        XCTAssertNil(card(snapshot, "t-1")["culled"])
+    }
+
+    /// 2612.0002 "Dev snapshot reports cull state and loads", its `loads`
+    /// half: a culled card whose page loaded twice.
+    func testDevSnapshotReportsCullStateAndLoads() {
+        let cards = [doc("/a/c.html", culled: true, loads: 2), doc("/a/b.md", loads: 1), term()]
+        let snapshot = DevSnapshot.build(input(cards: cards))
+        XCTAssertEqual(card(snapshot, "/a/c.html")["culled"], true)
+        XCTAssertEqual(card(snapshot, "/a/c.html")["loads"], 2)
+        XCTAssertEqual(card(snapshot, "/a/b.md")["culled"], false)
+        XCTAssertEqual(card(snapshot, "/a/b.md")["loads"], 1)
+        XCTAssertNil(card(snapshot, "t-1")["loads"])
+    }
+
     // MARK: - active_element: native focus in the suite's DOM vocabulary
 
     private func activeElement(_ focus: DevSnapshot.KeyboardFocus) -> JSONValue? {
@@ -1017,8 +1041,8 @@ final class DevSnapshotTests: XCTestCase {
             snapshot.jsonString,
             #"{"active_element":{"card":null,"classes":[],"selection_type":"None","tag":"BODY"},"#
                 + #""board_id":"board-0","#
-                + #""cards":[{"board_rect":{"h":200,"w":300,"x":500,"y":20},"borrowed":false,"focused":false,"#
-                + #""id":"/a/b.md","kind":"doc","screen_rect":null,"scroll":null}],"#
+                + #""cards":[{"board_rect":{"h":200,"w":300,"x":500,"y":20},"borrowed":false,"culled":false,"focused":false,"#
+                + #""id":"/a/b.md","kind":"doc","loads":1,"screen_rect":null,"scroll":null}],"#
                 + #""content_origin":null,"focused_card":null,"#
                 + #""fonts":{"document":{"css":"system-ui","saved":null,"size":14},"#
                 + #""interface":{"face":"SystemMono-Regular","saved":null},"#

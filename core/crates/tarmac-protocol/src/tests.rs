@@ -1536,3 +1536,71 @@ fn hello_ok_app_keys_additive() {
     let absent_app = hello_ok(Some("0.1.0"), Some(4242), None, Some(false));
     assert_eq!(roundtrip(&absent_app), absent_app);
 }
+
+// 2612.0002 "Capture frames round trip in both codecs": V45 to V49.
+const PNG: [u8; 4] = [0x89, 0x50, 0x4e, 0x47];
+
+fn capture_ok(req_id: Option<u64>, animating: bool) -> Msg {
+    Msg::CaptureOk {
+        req_id,
+        board_id: "board-1".into(),
+        png: PNG.to_vec(),
+        width: 1196,
+        height: 736,
+        scale: 2,
+        animating,
+    }
+}
+
+#[test]
+fn conformance_vector_45_capture_from_the_cli() {
+    assert_frame(
+        "82 a1 74 a7 63 61 70 74 75 72 65 a4 70 61 74 68 a9 2f 77 2f 61 2e 68 74 6d 6c",
+        &Msg::Capture { req_id: None, board_ids: None, path: "/w/a.html".into(), budget_ms: None },
+    );
+}
+
+#[test]
+fn conformance_vector_46_capture_to_the_app_with_two_boards() {
+    assert_frame(
+        "85 a1 74 a7 63 61 70 74 75 72 65 a6 72 65 71 5f 69 64 01 \
+         a9 62 6f 61 72 64 5f 69 64 73 92 a7 62 6f 61 72 64 2d 30 a7 62 6f 61 72 64 2d 31 \
+         a4 70 61 74 68 a9 2f 77 2f 61 2e 68 74 6d 6c a9 62 75 64 67 65 74 5f 6d 73 cd 1f 40",
+        &Msg::Capture {
+            req_id: Some(1),
+            board_ids: Some(vec!["board-0".into(), "board-1".into()]),
+            path: "/w/a.html".into(),
+            budget_ms: Some(8000),
+        },
+    );
+}
+
+#[test]
+fn conformance_vector_47_capture_ok_from_the_app() {
+    assert_frame(
+        "88 a1 74 aa 63 61 70 74 75 72 65 5f 6f 6b a6 72 65 71 5f 69 64 01 \
+         a8 62 6f 61 72 64 5f 69 64 a7 62 6f 61 72 64 2d 31 a3 70 6e 67 c4 04 89 50 4e 47 \
+         a5 77 69 64 74 68 cd 04 ac a6 68 65 69 67 68 74 cd 02 e0 a5 73 63 61 6c 65 02 \
+         a9 61 6e 69 6d 61 74 69 6e 67 c2",
+        &capture_ok(Some(1), false),
+    );
+}
+
+#[test]
+fn conformance_vector_48_capture_ok_to_the_cli() {
+    assert_frame(
+        "87 a1 74 aa 63 61 70 74 75 72 65 5f 6f 6b \
+         a8 62 6f 61 72 64 5f 69 64 a7 62 6f 61 72 64 2d 31 a3 70 6e 67 c4 04 89 50 4e 47 \
+         a5 77 69 64 74 68 cd 04 ac a6 68 65 69 67 68 74 cd 02 e0 a5 73 63 61 6c 65 02 \
+         a9 61 6e 69 6d 61 74 69 6e 67 c3",
+        &capture_ok(None, true),
+    );
+}
+
+#[test]
+fn conformance_vector_49_capture_err() {
+    assert_frame(
+        "83 a1 74 ab 63 61 70 74 75 72 65 5f 65 72 72 a6 72 65 71 5f 69 64 01 a3 6d 73 67 a1 6d",
+        &Msg::CaptureErr { req_id: 1, msg: "m".into() },
+    );
+}

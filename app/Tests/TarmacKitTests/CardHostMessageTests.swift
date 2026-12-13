@@ -31,10 +31,30 @@ final class CardHostMessageTests: XCTestCase {
         XCTAssertEqual(object["tarmac"] as? String, "fonts")
     }
 
+    /// 2612.0002 "Host messages for a capture encode", and the ask's id of
+    /// "Answer goes to the ask with its id".
+    func testHostMessagesForACaptureEncode() throws {
+        XCTAssertEqual(
+            CardHostMessage.capture(open: true, drawn: false).json, #"{"tarmac":"capture","open":true,"drawn":false}"#)
+        XCTAssertEqual(
+            CardHostMessage.capture(open: false, drawn: true).json, #"{"tarmac":"capture","open":false,"drawn":true}"#)
+        XCTAssertEqual(CardHostMessage.tick(within: 984, round: 3).json, #"{"tarmac":"tick","within":984,"round":3}"#)
+        XCTAssertEqual(CardHostMessage.tick(within: 12.5, round: 4).json, #"{"tarmac":"tick","within":12.5,"round":4}"#)
+        XCTAssertEqual(CardHostMessage.preSnapshot.json, #"{"tarmac":"preSnapshot"}"#)
+        XCTAssertEqual(CardHostMessage.ask(within: 1000, id: 7).json, #"{"tarmac":"ask","within":1000,"id":7}"#)
+        for message in [
+            CardHostMessage.capture(open: true, drawn: true), .tick(within: 1, round: 1), .preSnapshot,
+            .ask(within: 1, id: 1),
+        ] {
+            let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(message.json.utf8)) as? [String: Any])
+            XCTAssertNotNil(object["tarmac"] as? String, message.json)
+        }
+    }
+
     /// 2610.0004 "ScrollTo host message encodes y".
     /// 2610.0002 "Card host message has only zoom and cull", as 2610.0004 and 2610.0010 leave it: the wheel is the
     /// web view's, not a message, and a held thumb says where the root goes.
-    /// A fifth case does not compile here.
+    /// 2612.0002 adds the four capture messages. Another case does not compile here.
     func test2610_0004S10TheHostSaysAZoomACullOrAScrollTo() {
         func names(_ message: CardHostMessage) -> String {
             switch message {
@@ -42,6 +62,10 @@ final class CardHostMessageTests: XCTestCase {
             case .cull: "cull"
             case .scrollTo: "scrollTo"
             case .fonts: "fonts"
+            case .capture: "capture"
+            case .tick: "tick"
+            case .preSnapshot: "preSnapshot"
+            case .ask: "ask"
             }
         }
         XCTAssertEqual(names(.zoom(3)), "zoom")

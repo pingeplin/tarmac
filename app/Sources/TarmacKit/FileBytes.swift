@@ -14,6 +14,11 @@ public enum FileBytes {
         }
     }
 
+    /// The file is not there: no entry at its path, or a link that leads to none.
+    public static func isGone(_ error: any Error) -> Bool {
+        (error as? ReadError)?.code == ENOENT
+    }
+
     /// The path names something with no end to read to: a device, a pipe, a
     /// socket. `std::fs::read` would read it; a card that sends itself to
     /// `/dev/zero` must not be able to make the app do so.

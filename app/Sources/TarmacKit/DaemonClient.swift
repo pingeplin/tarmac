@@ -10,8 +10,8 @@ import Foundation
 ///
 /// Requests are fire-and-forget (the protocol has no request ids). While no
 /// handshake has completed they are queued, unbounded and in order, and go out
-/// after the next one does; once the client has given up or been closed they
-/// are dropped.
+/// after the next one does, except a capture's answer, which is dropped; once
+/// the client has given up or been closed they are dropped.
 public final class DaemonClient: @unchecked Sendable {
     /// Every wait the connection loop makes. `standard` is the app's; tests
     /// shorten them.
@@ -188,10 +188,11 @@ public final class DaemonClient: @unchecked Sendable {
 
     public func send(_ message: Message) {
         guard let framed = try? Framing.frame(message.encodedPayload()) else { return }
+        let queues = !message.isLinkBound
         writeQueue.async { [self] in
             guard !isFinished else { return }
             guard link >= 0 else {
-                pending.append(framed)
+                if queues { pending.append(framed) }
                 return
             }
             if !DaemonSocket.write(framed, to: link) { dropLink() }

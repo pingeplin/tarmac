@@ -414,11 +414,35 @@
   document.addEventListener("focusin", focusMoved);
   document.addEventListener("focusout", focusMoved);
 
+  // An image that is not in the view and loads lazily may never load in a
+  // view that cannot draw; every other image is in the picture, or moves
+  // what is.
+  function awaited(image) {
+    if (String(attribute(image, "loading")).toLowerCase() !== "lazy") return true;
+    const box = image.getBoundingClientRect();
+    return box.bottom > 0 && box.top < window.innerHeight && box.right > 0 && box.left < window.innerWidth;
+  }
+
+  function imagesLoaded() {
+    const waits = [];
+    prose.querySelectorAll("img").forEach(function (image) {
+      if (image.complete || !awaited(image)) return;
+      waits.push(new Promise(function (loaded) {
+        image.addEventListener("load", loaded, { once: true });
+        image.addEventListener("error", loaded, { once: true });
+      }));
+    });
+    return Promise.all(waits);
+  }
+
   window.tarmacDoc = {
     // `fields` are [key, value] pairs, a value a string or an array of
     // strings. The new content is laid out by the last state: the page alone
-    // decides that one with no fields and no outline shows no sidebar.
-    async render(markdown, fields) {
+    // decides that one with no fields and no outline shows no sidebar. It
+    // gives `read`, the app's number for the text, once each image in it has
+    // loaded or failed (spec 2612.0002), or null when a later render
+    // replaced it.
+    async render(markdown, fields, read) {
       const render = ++renders;
       const mark = "m" + Math.random().toString(36).slice(2);
       const parsed = rules.parse(markdown, mark);
@@ -442,7 +466,7 @@
             return [source[1], source[0].getAttribute(source[1]) || ""];
           }),
         );
-        if (render !== renders) return;
+        if (render !== renders) return null;
         sources.forEach(function (source, index) {
           source[0].setAttribute(source[1], addressed[index]);
         });
@@ -458,6 +482,8 @@
       // event to say so.
       focusMoved();
       pointerIs(false);
+      await imagesLoaded();
+      return render === renders ? read : null;
     },
 
     // Called before the web view takes its new size.

@@ -1,5 +1,6 @@
 import AppKit
 import TarmacKit
+import WebKit
 
 /// The body of a doc card: a markdown doc or an HTML card, by the doc's path.
 @MainActor
@@ -28,6 +29,13 @@ protocol DocCardBody: NSView {
     /// The pid of the web content process that draws the doc, nil when it is
     /// not known (`WKWebView.webProcessID`).
     var webProcessID: Int32? { get }
+
+    /// The web view whose picture a capture takes (spec 2612.0002).
+    var captureView: WKWebView { get }
+
+    /// The number of the current load: the card document's for an HTML
+    /// card, its page's for a markdown card (spec 2612.0002).
+    var loads: Int { get }
 }
 
 @MainActor

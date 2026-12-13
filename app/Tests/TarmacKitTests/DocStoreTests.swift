@@ -163,4 +163,36 @@ final class DocStoreTests: XCTestCase {
         store.remove(nfd)
         XCTAssertEqual(store.docs.map { Array($0.path.utf8) }, [Array(nfc.utf8)])
     }
+
+    // MARK: - A capture's bring-up (spec 2612.0002)
+
+    private func address(_ store: DocStore, _ path: String) -> String {
+        CardURL.src(path: path, mtimeMs: store.doc(for: path)?.lastChangedMs)
+    }
+
+    /// 2612.0002 "HTML card that missed a change reloads once": the store's
+    /// half. The capture takes M2 as a `file_event` would; the `file_event`
+    /// with M2 that comes later gives the same address, so no new load.
+    func testACaptureBringUpAndTheLaterFileEventGiveOneAddress() {
+        let store = DocStore()
+        store.applyRestore([doc("/r/a.html", lastChangedMs: 1)])
+        store.applyFileEvent(path: "/r/a.html", mtimeMs: 2)
+        let broughtUp = address(store, "/r/a.html")
+        store.applyFileEvent(path: "/r/a.html", mtimeMs: 2)
+        XCTAssertEqual(address(store, "/r/a.html"), broughtUp)
+        XCTAssertEqual(broughtUp, CardURL.src(path: "/r/a.html", mtimeMs: 2))
+    }
+
+    /// 2612.0002 "Re-open with an older mtime reloads".
+    func testReopenWithAnOlderMtimeReloads() {
+        let store = DocStore()
+        store.applyRestore([doc("/r/a.html", lastChangedMs: 1)])
+        store.applyFileEvent(path: "/r/a.html", mtimeMs: 2)
+        let captured = address(store, "/r/a.html")
+        store.applyDocOpened(doc("/r/a.html", lastChangedMs: 1))
+        let reopened = address(store, "/r/a.html")
+        XCTAssertNotEqual(reopened, captured, "one more load")
+        store.applyFileEvent(path: "/r/a.html", mtimeMs: 2)
+        XCTAssertNotEqual(address(store, "/r/a.html"), reopened, "and one more")
+    }
 }

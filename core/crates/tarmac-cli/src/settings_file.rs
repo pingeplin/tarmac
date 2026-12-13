@@ -96,7 +96,7 @@ fn probe(real: &Path) -> io::Result<u32> {
 /// O_EXCL and the rename replaces a symlink at `dest`, so nothing planted at
 /// either path is written through. With `mode` the file is never briefly
 /// wider than it; without, it gets the default mode.
-fn replace(tmp: &Path, dest: &Path, bytes: &[u8], mode: Option<u32>) -> io::Result<()> {
+pub(crate) fn replace(tmp: &Path, dest: &Path, bytes: &[u8], mode: Option<u32>) -> io::Result<()> {
     let _ = fs::remove_file(tmp);
     let mut file = OpenOptions::new().write(true).create_new(true).mode(mode.map_or(0o666, |_| 0o600)).open(tmp)?;
     let written = (|| {

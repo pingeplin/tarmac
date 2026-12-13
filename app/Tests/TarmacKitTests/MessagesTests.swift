@@ -223,4 +223,16 @@ final class MessagesTests: XCTestCase {
             .boardList(boards: [BoardMeta(boardID: "board-0")], active: "board-0")
         )
     }
+
+    /// A capture's answer names a `req_id` of the link it was asked on; other frames do not.
+    func testOnlyACapturesAnswerIsBoundToItsLink() {
+        XCTAssertTrue(Message.captureErr(reqID: 0, msg: "no").isLinkBound)
+        XCTAssertTrue(
+            Message.captureOK(
+                reqID: 1, boardID: "board-0", png: Data([1]), width: 1, height: 1, scale: 2, animating: false
+            )
+            .isLinkBound)
+        XCTAssertFalse(Message.ack.isLinkBound)
+        XCTAssertFalse(Message.termsList.isLinkBound)
+    }
 }

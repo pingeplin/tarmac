@@ -148,6 +148,23 @@ final class CardDataReadTests: XCTestCase {
         XCTAssertEqual(hiddenCard.opened, ["/a/.b/sub/x.json"])
     }
 
+    /// 2612.0002 "Gone data file after a value refuses": a data file that is
+    /// not there is told from every other refusal, with the same reason.
+    func testADataFileThatIsNotThereIsGone() {
+        let none = FileBytes.ReadError(code: ENOENT)
+        let gone = CardDataRead.read(
+            file: file, html: html, resolve: { $0 == self.file ? .failure(none) : .success($0) },
+            read: { _ in .success(Data()) })
+        XCTAssertEqual(gone, .gone(none.localizedDescription))
+        let readGone = CardDataRead.read(
+            file: file, html: html, resolve: { .success($0) }, read: { _ in .failure(none) })
+        XCTAssertEqual(readGone, .gone(none.localizedDescription), "gone between the resolve and the read")
+        let denied = FileBytes.ReadError(code: EACCES)
+        let refused = CardDataRead.read(
+            file: file, html: html, resolve: { .success($0) }, read: { _ in .failure(denied) })
+        XCTAssertEqual(refused, .refused(denied.localizedDescription))
+    }
+
     /// 2611.0002 "Read checks the resolved directory".
     func testAResolveThatFailsForEitherFileIsARefusalAndNoRead() {
         let dataGone = Disk([html: Data()])

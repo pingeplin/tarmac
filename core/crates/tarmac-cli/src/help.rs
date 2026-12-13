@@ -95,6 +95,8 @@ USAGE:
     tarmac terms            list the live terminals, one JSON line each
     tarmac term new [--cwd DIR] \"<command>\"
                             open a terminal card that types the command
+    tarmac capture <path> [-o <file>]
+                            write a PNG of an open doc card, as the app draws it
     tarmac events [--term ID] [--kind exit,bell,changed,report]
                             print the daemon's facts as JSON lines
     tarmac wait --exit ID | --bell ID | --report blocked|done --term ID
@@ -150,6 +152,15 @@ most 4096 characters, with no control or invisible characters. The folder is
 this one, or --cwd DIR, which a relative DIR is taken from. It prints
 {\"term\":\"t9\"}. After \"the app did not answer\" the card can still open:
 check `tarmac terms` before a retry.
+
+`tarmac capture` asks the app for a PNG of the card of an open markdown or HTML
+doc, at 2 px per board point, without showing, moving or focusing the card. It
+writes <doc file name>.png in this folder, or -o FILE, through a temporary file
+beside it, and prints
+{\"file\":\"/w/doc.html.png\",\"board\":\"board-1\",\"width\":1196,\"height\":736,\"scale\":2,\"animating\":false}.
+\"animating\":true means the page still moved when the picture was taken. A
+board not shown since Tarmac started cannot be captured. It waits 10 s for the
+daemon.
 
 `tarmac events` prints a JSON line for each exit, bell, doc change and report,
 as the daemon tells the app, until it is killed or the daemon goes (exit 1):
@@ -209,6 +220,7 @@ EXIT STATUS:
     1  the daemon refused an open, a push or a report (with -, any line),
        or a resume, no daemon is running, `report` or `resume` ran outside a
        Tarmac terminal, `term new` was refused or its terminal did not start,
+       `capture` was refused or could not write its file,
        `terms`, `events` or `wait` was refused or lost the
        daemon, a bell or report wait saw its terminal exit, `wait --changed`
        could not stat its path, an install failed, `hooks install` or `hooks

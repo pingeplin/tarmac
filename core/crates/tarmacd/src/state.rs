@@ -77,6 +77,8 @@ pub(crate) struct Daemon {
     pub exits: std::sync::Mutex<crate::events::ExitRing>,
     /// The `term_new` requests waiting for the app (spec 2611.0016).
     pub term_news: TermNews,
+    /// The `capture` requests waiting for the app (spec 2612.0002).
+    pub captures: Captures,
     doc_counts: Arc<DocCounts>,
     watcher: Watcher,
     /// Set by the watcher; `docs::watch_loop` waits on it.
@@ -176,6 +178,7 @@ impl Daemon {
             events: crate::events::Fanout::new(crate::events::EVENTS_CAPACITY),
             exits: std::sync::Mutex::default(),
             term_news: TermNews::default(),
+            captures: Captures::default(),
             doc_counts,
             watcher,
             wake,
@@ -424,6 +427,7 @@ impl Daemon {
             tracing::info!("replacing previous app connection");
             old.cancel.cancel();
             self.term_news.app_gone(old.generation);
+            self.captures.app_gone(old.generation);
             self.drop_data().await;
         }
         (generation, cancel)
@@ -446,6 +450,7 @@ impl Daemon {
         if slot.as_ref().is_some_and(|s| s.generation == generation) {
             *slot = None;
             self.term_news.app_gone(generation);
+            self.captures.app_gone(generation);
             self.drop_data().await;
         }
     }
@@ -547,12 +552,15 @@ impl Daemon {
     }
 }
 
+mod captures;
 mod reports;
+mod requests;
 mod resumes;
 mod subscriptions;
 mod term_news;
 mod terms;
 
+pub(crate) use captures::{Captures, capture_reply};
 pub(crate) use term_news::{TERM_NEW_APP_WAIT, TermNews};
 
 /// What the daemon knows of a terminal id (`Daemon::knows_term`).

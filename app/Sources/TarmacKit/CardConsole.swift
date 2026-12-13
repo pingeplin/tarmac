@@ -40,12 +40,22 @@ public enum CardConsole {
         /// `data` is the document's `tarmac-data` name, nil for none. `load` is
         /// the host page's number for the load whose first `ready` this is;
         /// nil on every other `ready`.
-        case ready(meta: String?, data: String? = nil, load: Int? = nil)
+        /// `bare`: the host page says it for a document served without the
+        /// shim, which says nothing itself (spec 2612.0002).
+        case ready(meta: String?, data: String? = nil, load: Int? = nil, bare: Bool = false)
         /// Where the document's root is scrolled to.
         case scrolled(ScrollMetrics)
         /// The document of the frame's load number `load` is on screen. The
         /// host page says this itself, and carries no such word from the card.
         case shown(load: Int)
+        /// A capture's report (spec 2612.0002) from the document of the
+        /// frame's load `load`: after the round `round`, or the answer to the
+        /// ask `ask`.
+        case report(CaptureReport, ask: Int?, round: Int? = nil, load: Int)
+        /// The document of the frame's load `load` has its images and fonts
+        /// in, or failed (spec 2612.0002): its `load` event, then
+        /// `document.fonts.ready`.
+        case loaded(load: Int)
     }
 
     /// Validates a `WKScriptMessage` body. A `ready` must carry the `meta` key — a
@@ -66,11 +76,26 @@ public enum CardConsole {
         case "ready":
             guard let meta = stringOrNull(payload["meta"]), let data = stringOrNull(payload["data"] ?? NSNull())
             else { return nil }
-            guard let rawLoad = payload["load"] else { return .ready(meta: meta, data: data) }
-            // A boolean crosses as a number, and is no load.
-            guard case .number(let number)? = JSONValue(foundation: rawLoad), let load = Int(exactly: number)
+            let bare = flag(payload["bare"]) ?? false
+            guard let rawLoad = payload["load"] else { return .ready(meta: meta, data: data, bare: bare) }
+            guard let load = integer(rawLoad) else { return nil }
+            return .ready(meta: meta, data: data, load: load, bare: bare)
+        case "report":
+            guard let frame = flag(payload["frame"]), let timer = flag(payload["timer"]),
+                let animation = flag(payload["animation"]), let load = integer(payload["load"])
             else { return nil }
-            return .ready(meta: meta, data: data, load: load)
+            // A report names an ask or a round, each a whole number, or neither.
+            var numbers: [String: Int] = [:]
+            for key in ["ask", "round"] {
+                guard let raw = payload[key] else { continue }
+                guard let number = integer(raw) else { return nil }
+                numbers[key] = number
+            }
+            return .report(
+                CaptureReport(frame: frame, timer: timer, animation: animation), ask: numbers["ask"],
+                round: numbers["round"], load: load)
+        case "loaded":
+            return integer(payload["load"]).map(Message.loaded)
         case "console":
             guard let name = payload["level"] as? String, let level = Level(rawValue: name),
                 let rawArgs = payload["args"] as? [Any]
@@ -85,6 +110,19 @@ public enum CardConsole {
         default:
             return nil
         }
+    }
+
+    /// A whole number, and nil for anything else: a boolean crosses as a
+    /// number, and is none.
+    private static func integer(_ value: Any?) -> Int? {
+        guard case .number(let number)? = value.flatMap(JSONValue.init(foundation:)) else { return nil }
+        return Int(exactly: number)
+    }
+
+    /// A boolean, and nil for anything else: a number is no flag.
+    private static func flag(_ value: Any?) -> Bool? {
+        guard case .bool(let flag)? = value.flatMap(JSONValue.init(foundation:)) else { return nil }
+        return flag
     }
 
     /// `.some(nil)` for null, the text for a string, and nil for anything

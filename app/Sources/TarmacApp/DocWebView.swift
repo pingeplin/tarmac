@@ -23,6 +23,10 @@ final class DocWebView: NSView, DocCardBody, FontFollowing, ThemeFollowing, DocS
     var onScrollChanged: ((ScrollMetrics?) -> Void)?
     let scrollCover: CGFloat = 0
     var webProcessID: Int32? { webView.webProcessID }
+    var captureView: WKWebView { webView }
+    var loads: Int { reads.settle.page }
+    /// The card's open captures, told of each change of its reads and renders.
+    let captureWatch = CaptureWatch<MarkdownReads.Settle>()
     var onScrollCoverChanged: (() -> Void)?
 
     /// The card's sidebar choice, which the card holds (spec 2611.0022 D21).
@@ -54,10 +58,11 @@ final class DocWebView: NSView, DocCardBody, FontFollowing, ThemeFollowing, DocS
     /// A narrow card's open overlay, never stored.
     private var overlayOpen = false
     private var lastChangedMs: UInt64?
-    /// Reads are answered off the main thread; only the latest one is shown.
-    private var reads = LoadCount()
-    /// A word that a page is drawn can come for a page that was replaced.
-    private var pageLoads = LoadCount()
+    /// Reads answer off the main thread and only the latest is taken; a
+    /// render, or a word that a page is drawn, can come for a page that was replaced.
+    private var reads = MarkdownReads() {
+        didSet { if reads != oldValue { captureWatch.changed(reads.settle) } }
+    }
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { false }
@@ -117,7 +122,7 @@ final class DocWebView: NSView, DocCardBody, FontFollowing, ThemeFollowing, DocS
         onScrollChanged?(nil)
         // The page holds its colours from its first paint.
         themeGiven = PageTheme(Theme.palette)
-        _ = pageLoads.next()
+        reads.pageLoading()
         coverPage()
         webView.loadHTMLString(ThemeCSS.page(Self.template, Theme.palette), baseURL: nil)
     }
@@ -135,12 +140,12 @@ final class DocWebView: NSView, DocCardBody, FontFollowing, ThemeFollowing, DocS
     /// hidden or culled draws no frame, and is uncovered two frames after it
     /// is in view again.
     private func uncoverWhenDrawn() {
-        let loads = pageLoads
+        let page = reads.settle.page
         webView.callAsyncJavaScript(
             "await new Promise(drawn => requestAnimationFrame(() => requestAnimationFrame(drawn)))",
             arguments: [:], in: nil, in: CardWebView.world
         ) { [weak self] _ in
-            guard let self, loads == self.pageLoads else { return }
+            guard let self, page == self.reads.settle.page else { return }
             self.webView.alphaValue = 1
         }
     }
@@ -156,16 +161,30 @@ final class DocWebView: NSView, DocCardBody, FontFollowing, ThemeFollowing, DocS
 
     func refresh(lastChangedMs: UInt64?) {
         self.lastChangedMs = lastChangedMs
-        let read = reads.next()
+        read(capture: false)
+    }
+
+    /// A capture's own read of the doc (spec 2612.0002); its number.
+    func captureRead() -> Int {
+        read(capture: true)
+    }
+
+    var captureSettle: MarkdownReads.Settle { reads.settle }
+
+    @discardableResult
+    private func read(capture: Bool) -> Int {
+        let read = reads.read(capture: capture)
         let path = self.path
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let split = DocFrontMatter.split(DocSource.markdown(path: path, contents: FileBytes.read(path: path)))
+            let outcome = MarkdownReads.Outcome(FileBytes.read(path: path), path: path)
+            let split = DocFrontMatter.split(outcome.text)
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.reads.isCurrent(read) else { return }
-                self.doc = split
-                self.render()
+                guard let self, case .render = reads.ended(read, outcome) else { return }
+                doc = split
+                render()
             }
         }
+        return read
     }
 
     func setBoardZoom(_ zoom: CGFloat) {
@@ -179,12 +198,18 @@ final class DocWebView: NSView, DocCardBody, FontFollowing, ThemeFollowing, DocS
     // MARK: - Page
 
     /// The page lays it out by the state of the layout `didFinish` sent first.
+    /// It answers once the render's images are in, naming the read.
     private func render() {
         guard pageLoaded, let doc else { return }
-        webView.runInCardWorld(
-            "await tarmacDoc.render(markdown, fields)",
-            arguments: ["markdown": doc.body, "fields": DocFrontMatter.page(doc.fields)]
-        )
+        let (read, page) = (reads.settle.shown, reads.settle.page)
+        webView.callAsyncJavaScript(
+            "return await tarmacDoc.render(markdown, fields, read)",
+            arguments: ["markdown": doc.body, "fields": DocFrontMatter.page(doc.fields), "read": read], in: nil,
+            in: CardWebView.world
+        ) { [weak self] result in
+            guard case .success(let done) = result, (done as? NSNumber)?.intValue == read else { return }
+            self?.reads.rendered(read: read, page: page)
+        }
     }
 
     private var cardWidth: Double { Double(CardBox.cardSize(ofBody: bounds.size).width) }
@@ -283,6 +308,7 @@ final class DocWebView: NSView, DocCardBody, FontFollowing, ThemeFollowing, DocS
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         pageLoaded = true
+        reads.pageLoaded()
         fontsChanged()
         themeChanged()
         layoutPage(viewport: webView.frame.size)
@@ -292,6 +318,7 @@ final class DocWebView: NSView, DocCardBody, FontFollowing, ThemeFollowing, DocS
 
     /// The system reclaimed the page's process; the page is gone with it.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        captureWatch.pageEnded()
         loadPage()
     }
 

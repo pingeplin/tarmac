@@ -502,6 +502,14 @@ impl Boards {
         self.boards.iter().find_map(|b| b.registry.docs.get_key_value(path)).map(|(key, _)| key)
     }
 
+    /// The boards that hold the doc `key`: the active board first when it
+    /// does, then the others in display order.
+    pub(crate) fn holders(&self, key: &Path) -> Vec<BoardId> {
+        let holding = self.boards.iter().filter(|b| b.registry.docs.contains_key(key));
+        let (active, others): (Vec<_>, Vec<_>) = holding.partition(|b| b.id == self.active);
+        active.into_iter().chain(others).map(|b| b.id.clone()).collect()
+    }
+
     /// `Registry::drop_data` on every board.
     pub(crate) fn drop_data(&mut self) -> Vec<DataDir> {
         self.registries_mut().flat_map(Registry::drop_data).collect()
@@ -657,6 +665,15 @@ mod tests {
         assert_eq!(epoch_ms(past), 0, "past u64 milliseconds, not a wrapped number");
     }
 
+    /// 2612.0002 "Mtime in ms matches the daemon rule": the app's `FileMtimeMs` gives the same.
+    #[test]
+    fn mtime_in_ms_matches_the_daemon_rule() {
+        assert_eq!(epoch_ms(UNIX_EPOCH + Duration::new(1_700_000_000, 123_999_000)), 1_700_000_000_123);
+        assert_eq!(epoch_ms(UNIX_EPOCH - Duration::from_micros(500)), 0, "0.0005 s before 1970");
+        let past = UNIX_EPOCH + Duration::from_secs(u64::MAX / 1000 + 1);
+        assert_eq!(epoch_ms(past), 0, "past the u64 ms limit");
+    }
+
     #[test]
     fn set_tiles_keeps_distinct_term_ids() {
         let mut r = Registry::empty();
@@ -762,6 +779,28 @@ mod tests {
         boards.create(); // board-1
         assert!(boards.delete("board-404").is_none());
         assert_eq!(boards.iter().count(), 2);
+    }
+
+    /// Boards `board-0` to `board-2`, `active`, with the doc `/d/a.md` on `holding`.
+    fn boards_holding(holding: &[&str], active: &str) -> Boards {
+        let board = |id: &str| {
+            let mut registry = Registry::empty();
+            if holding.contains(&id) {
+                registry.docs.insert(PathBuf::from("/d/a.md"), doc_info());
+            }
+            Board::new(id, registry)
+        };
+        Boards::from_boards(vec![board("board-0"), board("board-1"), board("board-2")], active.into())
+    }
+
+    // 2612.0002 "Daemon lists the doc's boards active first".
+    #[test]
+    fn the_holders_of_a_doc_are_the_active_board_first_then_the_others_in_display_order() {
+        let key = Path::new("/d/a.md");
+        assert_eq!(boards_holding(&["board-1", "board-2"], "board-2").holders(key), ["board-2", "board-1"]);
+        assert_eq!(boards_holding(&["board-0", "board-1"], "board-2").holders(key), ["board-0", "board-1"]);
+        assert_eq!(boards_holding(&["board-0", "board-2"], "board-1").holders(key), ["board-0", "board-2"]);
+        assert!(boards_holding(&[], "board-0").holders(key).is_empty());
     }
 
     fn doc_info() -> DocInfo {

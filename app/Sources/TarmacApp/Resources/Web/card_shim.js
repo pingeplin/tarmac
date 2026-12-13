@@ -2,7 +2,7 @@
 // scroll-report + default-scheme + font-properties + data-file + events shim
 // for sandboxed HTML doc cards (specs 2607.0004, 2607.0006, 2610.0003,
 // 2610.0007, 2610.0010, 2610.0011, 2611.0002, 2611.0003, 2611.0019,
-// 2611.0023). Placed by CardProtocol.respond in every tarmac-card:// response
+// 2611.0023, 2612.0002). Placed by CardProtocol.respond in every tarmac-card:// response
 // after the file's leading doctype, so it runs before any author script and
 // observes console/error/escape activity from the very first line of card
 // script. Must never throw or break the host page — every path here is
@@ -221,7 +221,14 @@
   var nativeSetTimeout = window.setTimeout.bind(window);
   var nativeClearTimeout = window.clearTimeout.bind(window);
   var nativeSetInterval = window.setInterval.bind(window);
+  var nativeClearInterval = window.clearInterval.bind(window);
+  var nativeNow = performance.now.bind(performance);
 
+  // A capture (spec 2612.0002) runs the card's frames and due timers by hand,
+  // in the app's rounds (`tick`), culled or not. So the card is paused only
+  // when it is culled and no capture is open.
+  var culled = false;
+  var capture = { open: false, drawn: true, ticked: false };
   var paused = false;
   // rAF needs its own id space: a call made while paused never reaches the
   // native, so there is no native id to hand back — yet cancelAnimationFrame
@@ -229,8 +236,14 @@
   // their native at call time, so both return the native id directly.
   var rafSeq = 0;
   var rafHeld = {}; // shim id -> { cb, nativeId | null }
-  var timeoutHeld = {}; // native timeout id -> { cb, args }
+  // Every timer of the card, by native id, with when it is next due: a round
+  // runs the due ones, and each runs once, by hand or by its native.
+  // { interval, cb, args, delay, due, held }
+  var timers = {};
   var catchUpId = null; // the single native frame a resume issues
+  // A timer due this close to a round runs in it: the round before its due
+  // time would leave it to the next, 16 ms on.
+  var dueSlack = 4;
 
   function idsAscending(held) {
     var out = [];
@@ -253,16 +266,14 @@
     }
   }
 
-  function pauseSchedulers() {
-    if (paused) return;
-    paused = true;
+  // Cancelling, not merely holding, is the load-bearing half: an outstanding
+  // request the engine never services still costs the page a standing charge
+  // until WebKit's next 10 s tick for a non-visible frame.
+  function cancelNativeFrames() {
     if (catchUpId !== null) {
       nativeCancelRaf(catchUpId);
       catchUpId = null;
     }
-    // Cancelling, not merely holding, is the load-bearing half: an outstanding
-    // request the engine never services still costs the page a standing charge
-    // until WebKit's next 10 s tick for a non-visible frame.
     var ids = idsAscending(rafHeld);
     for (var i = 0; i < ids.length; i++) {
       var e = rafHeld[ids[i]];
@@ -273,23 +284,30 @@
     }
   }
 
-  function resumeSchedulers() {
-    if (!paused) return;
-    paused = false;
+  function gate() {
+    var pause = culled && !capture.open;
+    if (pause === paused) return;
+    paused = pause;
+    if (paused) {
+      cancelNativeFrames();
+      return;
+    }
     flushTimeouts();
-    flushFrames();
+    if (!capture.open) flushFrames();
   }
 
   function flushTimeouts() {
-    var ids = idsAscending(timeoutHeld);
+    var ids = idsAscending(timers).filter(function (id) {
+      return timers[id].held;
+    });
     if (ids.length === 0) return;
     // A native hop, so card code never runs re-entrantly inside the shim's own
     // message listener.
     nativeSetTimeout(function () {
       for (var i = 0; i < ids.length; i++) {
-        var e = timeoutHeld[ids[i]];
-        if (!e || paused) continue; // cleared, or culled again mid-flush
-        delete timeoutHeld[ids[i]];
+        var e = timers[ids[i]];
+        if (!e || paused) continue; // cleared, run, or culled again mid-flush
+        delete timers[ids[i]];
         runHeld(e.cb, e.args);
       }
     }, 0);
@@ -304,7 +322,7 @@
       catchUpId = null;
       for (var i = 0; i < ids.length; i++) {
         var e = rafHeld[ids[i]];
-        if (!e || paused) continue;
+        if (!e || paused || capture.open) continue;
         delete rafHeld[ids[i]];
         runHeld(e.cb, [ts]);
       }
@@ -313,17 +331,15 @@
 
   function gatedRaf(cb) {
     var id = ++rafSeq;
-    if (paused) {
-      rafHeld[id] = { cb: cb, nativeId: null };
-      return id;
-    }
-    rafHeld[id] = {
-      cb: cb,
-      nativeId: nativeRaf(function (ts) {
-        delete rafHeld[id];
-        cb(ts);
-      }),
-    };
+    var entry = { cb: cb, nativeId: null };
+    rafHeld[id] = entry;
+    if (paused || capture.open) return id;
+    // A request cancelled for a capture can still fire: it runs nothing.
+    entry.nativeId = nativeRaf(function (ts) {
+      if (rafHeld[id] !== entry || entry.nativeId === null) return;
+      delete rafHeld[id];
+      cb(ts);
+    });
     return id;
   }
 
@@ -334,6 +350,11 @@
     if (e.nativeId !== null) nativeCancelRaf(e.nativeId);
   }
 
+  function delayOf(delay) {
+    var ms = Number(delay);
+    return ms > 0 ? ms : 0;
+  }
+
   function gatedSetTimeout(cb, delay) {
     if (typeof cb !== "function") return nativeSetTimeout(cb, delay);
     var extra = Array.prototype.slice.call(arguments, 2);
@@ -342,18 +363,28 @@
     // ~1 Hz rather than stopped — so a call-time gate would run card code while
     // the card is paused.
     var id = nativeSetTimeout(function () {
+      var e = timers[id];
+      if (!e) return;
       if (paused) {
-        timeoutHeld[id] = { cb: cb, args: extra };
+        e.held = true;
         return;
       }
+      delete timers[id];
       cb.apply(null, extra);
     }, delay);
+    timers[id] = { interval: false, cb: cb, args: extra, due: nativeNow() + delayOf(delay), held: false };
     return id;
   }
 
+  // The browser has one id space for both kinds, so either clear ends either.
   function gatedClearTimeout(id) {
-    delete timeoutHeld[id];
+    delete timers[id];
     nativeClearTimeout(id);
+  }
+
+  function gatedClearInterval(id) {
+    delete timers[id];
+    nativeClearInterval(id);
   }
 
   function gatedSetInterval(cb, delay) {
@@ -362,10 +393,15 @@
     // Ticks missed during a pause are dropped, never queued: an interval is a
     // cadence, and flushing N of them on resume is the frame storm this gate
     // exists to avoid. The native keeps ticking so its id stays clearable.
-    return nativeSetInterval(function () {
-      if (paused) return;
+    // In a capture the rounds run it, and its native ticks do nothing.
+    var id = nativeSetInterval(function () {
+      var e = timers[id];
+      if (!e || paused || capture.open) return;
+      e.due = nativeNow() + e.delay;
       cb.apply(null, extra);
     }, delay);
+    timers[id] = { interval: true, cb: cb, args: extra, delay: delayOf(delay), due: nativeNow() + delayOf(delay), held: false };
+    return id;
   }
 
   window.requestAnimationFrame = gatedRaf;
@@ -373,8 +409,144 @@
   window.setTimeout = gatedSetTimeout;
   window.clearTimeout = gatedClearTimeout;
   window.setInterval = gatedSetInterval;
-  // clearInterval is deliberately not wrapped: an interval holds no shim-side
-  // state, so the native one is already correct.
+  window.clearInterval = gatedClearInterval;
+
+  // While a capture is open the page reads itself as visible, also in a view
+  // that cannot draw; the shim fires no visibilitychange of its own.
+  function overrideVisibility(open) {
+    try {
+      if (open) {
+        Object.defineProperty(document, "hidden", { value: false, configurable: true });
+        Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+      } else {
+        delete document.hidden;
+        delete document.visibilityState;
+      }
+    } catch (e) {
+      // A page that reads the real values is captured as it is.
+    }
+  }
+
+  function runningAnimations() {
+    try {
+      return document.getAnimations().filter(function (a) {
+        return a.playState === "running";
+      });
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function hasFiniteEnd(a) {
+    try {
+      return isFinite(a.effect.getComputedTiming().endTime);
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // A page that has never drawn has its CSS time stopped at the first
+  // keyframe: its finite animations are taken to their end, or it would be
+  // captured as it starts.
+  function finishNeverDrawn() {
+    if (capture.drawn) return;
+    runningAnimations().forEach(function (a) {
+      if (!hasFiniteEnd(a)) return;
+      try {
+        a.finish();
+      } catch (e) {
+        // An animation that cannot be finished is reported as running.
+      }
+    });
+  }
+
+  // What would still move: a frame asked for, a timer due within `within`
+  // ms, a running animation. After a round a never-drawn page's finite
+  // animations are not counted: they are finished before the next snapshot.
+  // The answer to an ask carries the ask's id, which the app matches; the
+  // report after a round carries the round's number.
+  function report(ask, within, round) {
+    var asked = ask !== undefined;
+    var end = nativeNow() + (typeof within === "number" && isFinite(within) ? within : 0);
+    var timer = false;
+    for (var id in timers) if (timers[id].due <= end) timer = true;
+    var animation = runningAnimations().some(function (a) {
+      return asked || capture.drawn || !hasFiniteEnd(a);
+    });
+    try {
+      var message = {
+        tarmac: "report",
+        frame: idsAscending(rafHeld).length > 0,
+        timer: timer,
+        animation: animation,
+        source: location.href,
+      };
+      if (asked) message.ask = ask;
+      if (Number.isInteger(round)) message.round = round;
+      window.parent.postMessage(message, "*");
+    } catch (e) {
+      // ignore
+    }
+  }
+
+  // One round: each frame asked for and each timer due when it starts, once.
+  // One that an earlier one of the round cancelled does not run, and one
+  // armed in the round waits for the next.
+  function tick(within, round) {
+    if (!capture.open) return;
+    if (!capture.ticked) {
+      capture.ticked = true;
+      finishNeverDrawn();
+    }
+    var ts = nativeNow();
+    var frames = idsAscending(rafHeld);
+    var due = idsAscending(timers)
+      .filter(function (id) {
+        return timers[id].due <= ts + dueSlack;
+      })
+      .sort(function (a, b) {
+        return timers[a].due - timers[b].due || a - b;
+      });
+    frames.forEach(function (id) {
+      var e = rafHeld[id];
+      if (!e) return;
+      delete rafHeld[id];
+      runHeld(e.cb, [ts]);
+    });
+    due.forEach(function (id) {
+      var e = timers[id];
+      if (!e) return;
+      if (e.interval) {
+        e.due = ts + e.delay;
+      } else {
+        delete timers[id];
+        nativeClearTimeout(id);
+      }
+      runHeld(e.cb, e.args);
+    });
+    report(undefined, within, round);
+  }
+
+  // A state, as `cull` is: the host posts it again on every ready and when the
+  // load is first on screen.
+  function setCapture(open, drawn) {
+    var opening = open && !capture.open;
+    var closing = !open && capture.open;
+    capture.open = open;
+    capture.drawn = drawn;
+    if (opening) {
+      capture.ticked = false;
+      cancelNativeFrames();
+      overrideVisibility(true);
+      finishNeverDrawn();
+      gate();
+    }
+    if (closing) {
+      overrideVisibility(false);
+      gate();
+      if (!paused) flushFrames();
+    }
+  }
 
   // Magnify zoom mode (spec 2607.0006), frozen-K per docs/designs/2608.0001:
   // the host posts exactly one root zoom per document load, in reply to ready.
@@ -554,8 +726,26 @@
       // not have to know whether that is redundant. Anything but a real boolean
       // leaves the gate exactly where it was.
       if (d.tarmac === "cull") {
-        if (d.culled === true) pauseSchedulers();
-        else if (d.culled === false) resumeSchedulers();
+        if (typeof d.culled === "boolean") {
+          culled = d.culled;
+          gate();
+        }
+        return;
+      }
+      if (d.tarmac === "capture") {
+        if (typeof d.open === "boolean" && typeof d.drawn === "boolean") setCapture(d.open, d.drawn);
+        return;
+      }
+      if (d.tarmac === "tick") {
+        tick(d.within, d.round);
+        return;
+      }
+      if (d.tarmac === "preSnapshot") {
+        if (capture.open) finishNeverDrawn();
+        return;
+      }
+      if (d.tarmac === "ask") {
+        if (capture.open && Number.isInteger(d.id)) report(d.id, d.within);
         return;
       }
       // Applied at once, even before the document is parsed: unlike the zoom
@@ -642,4 +832,26 @@
   }
 
   document.addEventListener("DOMContentLoaded", postReady);
+
+  // The end of this document's load (spec 2612.0002): its `load` event, when
+  // its images are in or have failed, then its fonts. A capture settles on
+  // it; `ready` comes at DOMContentLoaded, before either. The host page tags
+  // it with the load whose document this is.
+  window.addEventListener("load", function () {
+    var fonts;
+    try {
+      fonts = document.fonts && document.fonts.ready;
+    } catch (e) {
+      fonts = undefined;
+    }
+    Promise.resolve(fonts).then(postLoaded, postLoaded);
+  });
+
+  function postLoaded() {
+    try {
+      window.parent.postMessage({ tarmac: "loaded", source: location.href }, "*");
+    } catch (e) {
+      // ignore
+    }
+  }
 })();

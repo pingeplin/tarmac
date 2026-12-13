@@ -46,6 +46,55 @@ final class CardConsoleTests: XCTestCase {
         XCTAssertNil(parse(["tarmac": "shown", "load": 1.5]))
     }
 
+    // MARK: - report (2612.0002)
+
+    private func report(_ changes: [String: Any] = [:]) -> [String: Any] {
+        ["tarmac": "report", "ask": 7, "frame": false, "timer": true, "animation": false, "load": 3]
+            .merging(changes) { $1 }
+    }
+
+    /// 2612.0002 "Console parser reads the capture report".
+    func testAReportCarriesWhatIsPendingTheAskItAnswersAndItsLoad() {
+        XCTAssertEqual(
+            parse(report()), .report(CaptureReport(frame: false, timer: true, animation: false), ask: 7, load: 3))
+        XCTAssertEqual(
+            parse(report(["frame": true, "timer": false, "animation": true]).filter { $0.key != "ask" }),
+            .report(CaptureReport(frame: true, timer: false, animation: true), ask: nil, load: 3),
+            "a report after a round answers no ask")
+        XCTAssertEqual(
+            parse(report(["round": 12]).filter { $0.key != "ask" }),
+            .report(CaptureReport(frame: false, timer: true, animation: false), ask: nil, round: 12, load: 3),
+            "a report after a round carries its number")
+    }
+
+    /// 2612.0002 "Console parser reads the capture report": a boolean crosses
+    /// as a number, so a number is no flag and a boolean is no load or ask.
+    func testAReportWithAFieldMissingOrOfAnotherTypeIsUnparseable() {
+        for key in ["frame", "timer", "animation", "load"] {
+            XCTAssertNil(parse(report().filter { $0.key != key }), "no \(key)")
+        }
+        for key in ["frame", "timer", "animation"] {
+            for value in [1, 0, "true", NSNull()] as [Any] {
+                XCTAssertNil(parse(report([key: value])), "\(key) \(value)")
+            }
+        }
+        for key in ["load", "ask", "round"] {
+            for value in [true, NSNumber(value: true), "3", 1.5, NSNull()] as [Any] {
+                XCTAssertNil(parse(report([key: value])), "\(key) \(value)")
+            }
+        }
+    }
+
+    /// 2612.0002 "Settle needs end of load and fonts": the end of a load
+    /// names the load it is of, a whole number, and nothing else is one.
+    func testTheEndOfALoadNamesItsLoad() {
+        XCTAssertEqual(parse(["tarmac": "loaded", "load": 4]), .loaded(load: 4))
+        XCTAssertNil(parse(["tarmac": "loaded"]))
+        for value in [true, "4", 1.5, NSNull()] as [Any] {
+            XCTAssertNil(parse(["tarmac": "loaded", "load": value]), "\(value)")
+        }
+    }
+
     /// The document's own first word stops at the host page.
     func testRejectsAStartedPayload() {
         XCTAssertNil(parse(["tarmac": "started"]))

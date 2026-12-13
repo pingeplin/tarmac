@@ -99,7 +99,7 @@ no version of its own names none and restarts nothing.
     ← {t:"ack"}  |  {t:"err", msg}
 
 `tarmac push` sends `push` frames on the same session: see *Events for a loaded
-HTML card*. `tarmac report` sends one `report` frame: see *A terminal's report*. `tarmac resume` sends one `resume` frame: see *Resuming after a restart*. `tarmac events` and `tarmac wait` send one `subscribe` frame, and `tarmac terms` one `terms_list` frame: see *Events and terminals for scripts*. `tarmac term new` sends one `term_new` frame: see *A terminal card from the cli*. `tarmac --version` also opens the socket. It completes the
+HTML card*. `tarmac report` sends one `report` frame: see *A terminal's report*. `tarmac resume` sends one `resume` frame: see *Resuming after a restart*. `tarmac events` and `tarmac wait` send one `subscribe` frame, and `tarmac terms` one `terms_list` frame: see *Events and terminals for scripts*. `tarmac term new` sends one `term_new` frame: see *A terminal card from the cli*. `tarmac capture` sends one `capture` frame: see *A PNG of a doc card*. `tarmac --version` also opens the socket. It completes the
 handshake, renders `hello_ok`'s daemon and app keys, and closes without sending
 a second frame.
 
@@ -146,6 +146,9 @@ app → daemon:
     {t:"resume", term_id}                    — a skip; no reply. See Resuming after a restart
     {t:"term_new_ok", req_id, term_id}      — see A terminal card from the cli
     {t:"term_new_err", req_id, msg}          — see A terminal card from the cli
+    {t:"capture_ok", req_id, board_id, png, width, height, scale, animating}
+                                            — see A PNG of a doc card
+    {t:"capture_err", req_id, msg}           — see A PNG of a doc card
 
 daemon → app:
 
@@ -161,6 +164,8 @@ daemon → app:
     {t:"term_resume", term_id, cmd?}        — see Resuming after a restart
     {t:"term_new", req_id, cmd, cwd, term_id?, board_id}
                                             — see A terminal card from the cli
+    {t:"capture", req_id, board_ids, path, budget_ms}
+                                            — see A PNG of a doc card
     {t:"err", msg}                          — non-fatal notice
 
 ## File watching semantics
@@ -1032,6 +1037,63 @@ the app judges the values. An older app or daemon drops both keys.
 | `sidebar_w` | float \| nil | nil (⇒ the standard 240) | the sidebar's width in world px after a drag or a reset, docked or overlay. The app keeps it only in `160...420`; a value outside (a hand edit, a corrupt file) reads as nil |
 | `sidebar_open` | bool \| nil | nil (⇒ open when the card is wide) | the docked sidebar's open state, written after the user opened, closed, collapsed or reset the sidebar on a wide card. A narrow card's overlay never writes it, so a narrow card comes back with the strip |
 
+## A PNG of a doc card (spec 2612.0002)
+
+    {t:"capture", path}                                                          — cli → daemon; answered with capture_ok | err
+    {t:"capture", req_id, board_ids, path, budget_ms}                            — daemon → app
+    {t:"capture_ok", req_id, board_id, png, width, height, scale, animating}     — app → daemon
+    {t:"capture_ok", board_id, png, width, height, scale, animating}             — daemon → cli
+    {t:"capture_err", req_id, msg}                                               — app → daemon; the cli gets err {msg}
+
+`tarmac capture <path> [-o <file>]` writes a PNG of the open doc card `path`,
+as the app draws it, to `<file>` (default: `<doc file name>.png` in the
+current folder).
+
+- **The cli** makes `path` and the output file absolute against its own
+  directory with no file-system call (`cannot capture <path>: <reason>`,
+  exit 1, nothing sent), sends `capture {path}` and waits 10 s
+  (`CAPTURE_CLI_WAIT`) for the answer. It writes the PNG to
+  `<file>.tmp-<pid>` in the target folder and renames it to `<file>`, so a
+  failure leaves no file (`cannot write <file>: <reason>`). On success it
+  prints one JSON line,
+  `{"file","board","width","height","scale","animating"}`.
+- **The daemon** checks, in this order: an absolute path
+  (`err "path is not absolute: <path>"`); the doc, looked up as `push` looks
+  it up, on every board (`err "not an open doc: <path>"`, or the resolve's
+  own refusal for a path it cannot resolve); an app connection
+  (`err "no app connected"`). It forwards the doc's registry key as `path`,
+  with `board_ids`: the active board first when it holds the doc, then the
+  other boards that hold it in the order of the board list; never empty. It
+  numbers the request with a new `req_id` and sets `budget_ms` to its own
+  wait less 1 s (8 000). It waits 9 s (`CAPTURE_DAEMON_WAIT`) from the cli
+  frame's arrival, the forward's send included
+  (`err "the app did not answer"`); a request whose app connection ends, or
+  is replaced, gets `err "the app went away"`. An answer whose `req_id` has no
+  request waiting is dropped. `capture_err` gives the cli `err {msg}`. A
+  cli-leg `capture_ok` over `MAX_FRAME_LEN` gives the cli
+  `err "the picture is too large (<w>x<h> px)"`.
+- **The app** takes the card on the first board of `board_ids` that it has
+  built in this session and that has a card for `path`, within `budget_ms`.
+
+| message | key | type | missing ⇒ |
+|---|---|---|---|
+| `capture` | `path` | string (required, absolute) | — |
+| `capture` | `req_id` | uint | the cli leg; omitted when nil |
+| `capture` | `board_ids` | array of strings, never empty | the cli leg; omitted when nil |
+| `capture` | `budget_ms` | uint | the cli leg; omitted when nil |
+| `capture_ok` | `req_id` | uint | the daemon → cli leg; omitted when nil |
+| `capture_ok` | `board_id` | string (required) | — |
+| `capture_ok` | `png` | bin (required) | — |
+| `capture_ok` | `width`, `height` | uint (required), px | — |
+| `capture_ok` | `scale` | uint (required), px per board point; 2 | — |
+| `capture_ok` | `animating` | bool (required, also when false) | — |
+| `capture_err` | `req_id`, `msg` | uint, string (required) | — |
+
+New **additive types**: an app that does not know `capture` ignores it, and
+the cli gets `the app did not answer` at 9 s. A daemon that does not know
+`capture` ignores it and does not answer, and the cli reports
+`no answer from the daemon in 10 s (an older daemon)`.
+
 ## Conformance vectors
 
 Hex of the msgpack payload only (length prefix excluded). Decoding each vector MUST
@@ -1360,3 +1422,43 @@ round-trip. Byte-exact encoder output is NOT required (key order may legally dif
         65 73 91 84 a4 6b 69 6e 64 a3 64 6f 63 a4 70 61 74 68 a5 2f
         61 2e 6d 64 a9 73 69 64 65 62 61 72 5f 77 cb 40 72 c8 00 00
         00 00 00 ac 73 69 64 65 62 61 72 5f 6f 70 65 6e c2
+
+45. (spec 2612.0002) `{t:"capture", path:"/w/a.html"}` — new additive
+    cli→daemon type; the cli leg has no `req_id`, `board_ids` or `budget_ms`.
+
+        82 a1 74 a7 63 61 70 74 75 72 65 a4 70 61 74 68 a9 2f 77 2f
+        61 2e 68 74 6d 6c
+
+46. (spec 2612.0002) `{t:"capture", req_id:1, board_ids:["board-0","board-1"],
+    path:"/w/a.html", budget_ms:8000}` — the daemon→app leg.
+
+        85 a1 74 a7 63 61 70 74 75 72 65 a6 72 65 71 5f 69 64 01 a9
+        62 6f 61 72 64 5f 69 64 73 92 a7 62 6f 61 72 64 2d 30 a7 62
+        6f 61 72 64 2d 31 a4 70 61 74 68 a9 2f 77 2f 61 2e 68 74 6d
+        6c a9 62 75 64 67 65 74 5f 6d 73 cd 1f 40
+
+47. (spec 2612.0002) `{t:"capture_ok", req_id:1, board_id:"board-1",
+    png:<89 50 4e 47>, width:1196, height:736, scale:2, animating:false}` —
+    new additive app→daemon type; `png` rides the bin family (c4), and
+    `false` is written, not skipped.
+
+        88 a1 74 aa 63 61 70 74 75 72 65 5f 6f 6b a6 72 65 71 5f 69
+        64 01 a8 62 6f 61 72 64 5f 69 64 a7 62 6f 61 72 64 2d 31 a3
+        70 6e 67 c4 04 89 50 4e 47 a5 77 69 64 74 68 cd 04 ac a6 68
+        65 69 67 68 74 cd 02 e0 a5 73 63 61 6c 65 02 a9 61 6e 69 6d
+        61 74 69 6e 67 c2
+
+48. (spec 2612.0002) `{t:"capture_ok", board_id:"board-1", png:<89 50 4e 47>,
+    width:1196, height:736, scale:2, animating:true}` — the daemon→cli leg:
+    `req_id` is omitted, not nil.
+
+        87 a1 74 aa 63 61 70 74 75 72 65 5f 6f 6b a8 62 6f 61 72 64
+        5f 69 64 a7 62 6f 61 72 64 2d 31 a3 70 6e 67 c4 04 89 50 4e
+        47 a5 77 69 64 74 68 cd 04 ac a6 68 65 69 67 68 74 cd 02 e0
+        a5 73 63 61 6c 65 02 a9 61 6e 69 6d 61 74 69 6e 67 c3
+
+49. (spec 2612.0002) `{t:"capture_err", req_id:1, msg:"m"}` — new additive
+    app→daemon type.
+
+        83 a1 74 ab 63 61 70 74 75 72 65 5f 65 72 72 a6 72 65 71 5f
+        69 64 01 a3 6d 73 67 a1 6d

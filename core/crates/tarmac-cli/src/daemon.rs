@@ -4,7 +4,7 @@
 use std::io;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use tarmac_protocol::{self as proto, Msg, frame};
 
@@ -82,7 +82,11 @@ pub(crate) use tarmac_protocol::DAEMON_WAIT;
 /// The no-answer line of a request that every daemon answers: `open`'s,
 /// and `--version`'s, whose only request is `hello`.
 pub(crate) fn not_answered() -> String {
-    format!("no answer from the daemon in {} s", DAEMON_WAIT.as_secs())
+    not_answered_in(DAEMON_WAIT)
+}
+
+fn not_answered_in(wait: Duration) -> String {
+    format!("no answer from the daemon in {} s", wait.as_secs())
 }
 
 /// The no-answer line, with `why` saying what peer leaves the request unanswered.
@@ -92,7 +96,12 @@ pub(crate) fn no_answer(why: &str) -> String {
 
 /// `no_answer` for a verb whose request only a daemon that predates it leaves unanswered.
 pub(crate) fn no_answer_older() -> String {
-    no_answer("an older daemon")
+    no_answer_older_in(DAEMON_WAIT)
+}
+
+/// `no_answer_older` for a verb that waits `wait` for the daemon.
+pub(crate) fn no_answer_older_in(wait: Duration) -> String {
+    format!("{} (an older daemon)", not_answered_in(wait))
 }
 
 /// The `hello_ok` fields; `open` needs only the reply, `--version` renders all.

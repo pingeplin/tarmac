@@ -126,7 +126,10 @@ public enum DevSnapshot {
 
     public struct Card: Equatable, Sendable {
         public enum Content: Equatable, Sendable {
-            case doc
+            /// `culled`: the card is hidden for being far off screen. `loads`:
+            /// the number of its current load, the card document's for an
+            /// HTML card and its page's for a markdown card (spec 2612.0002).
+            case doc(culled: Bool, loads: Int)
             case term(Terminal)
         }
 
