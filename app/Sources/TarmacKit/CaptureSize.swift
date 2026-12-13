@@ -29,7 +29,8 @@ public struct CaptureSize: Equatable, Sendable {
     /// The height WebKit gives a `width`-px picture of `rect` (the whole-point
     /// rect the snapshot names) at `snapshotWidth`: d x floor(snapshotWidth x
     /// rect height / rect width), d being the image's pixels per whole point
-    /// of width (measured: 2 only in a 2x window). None for a rect with no area.
+    /// of width (measured: the window's scale, and out of a window the scale of
+    /// the display the view was last in a window on). None for a rect with no area.
     public static func height(width: Int, rect: CGSize, snapshotWidth: Double) -> Int? {
         let points = snapshotWidth.rounded(.down)
         guard rect.width > 0, rect.height > 0, points > 0 else { return nil }
