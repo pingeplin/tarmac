@@ -2206,7 +2206,7 @@ final class CardShimTests: XCTestCase {
             "Never drawn page finishes finite animations: reports")
     }
 
-    /// 2612.0002 "Report of a tick before the window does not end it": the
+    /// 2612.0002 "Stale tick report does not end step four": the
     /// report after a round carries the round's number, a whole one; the
     /// answer to an ask carries none.
     func testTheReportOfARoundCarriesItsNumber() throws {

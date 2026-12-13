@@ -95,6 +95,7 @@ public struct CaptureRounds: Equatable, Sendable {
     /// A capture closed: the last one stops the loop.
     public mutating func close(_ capture: Capture) {
         captures[capture] = nil
+        firstRounds[capture] = nil
         taken.remove(capture)
         asks = asks.filter { $0.value != capture }
         if captures.isEmpty { start = nil }

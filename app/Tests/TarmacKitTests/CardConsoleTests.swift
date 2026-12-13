@@ -79,7 +79,7 @@ final class CardConsoleTests: XCTestCase {
             }
         }
         for key in ["load", "ask", "round"] {
-            for value in [true, "3", 1.5, NSNull()] as [Any] {
+            for value in [true, NSNumber(value: true), "3", 1.5, NSNull()] as [Any] {
                 XCTAssertNil(parse(report([key: value])), "\(key) \(value)")
             }
         }

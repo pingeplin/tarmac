@@ -570,7 +570,7 @@ final class CardHostScriptTests: XCTestCase {
         XCTAssertEqual(
             carried("{ \(report), round: 12, source: '\(sourceA)' }") as? [NSDictionary],
             [["tarmac": "report", "round": 12, "frame": true, "timer": false, "animation": false, "load": 3]],
-            "Report of a tick before the window does not end it: the host page carries the round")
+            "Stale tick report does not end step four: the host page carries the round")
     }
 
     /// 2612.0002 "Host relays capture messages to the frame": the document

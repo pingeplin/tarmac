@@ -263,7 +263,7 @@ final class CaptureRoundsTests: XCTestCase {
         XCTAssertEqual(rounds.step4(capture), .running(end: 1500, animation: false))
     }
 
-    /// 2612.0002 "Report of a tick before the window does not end it": the
+    /// 2612.0002 "Stale tick report does not end step four": the
     /// ticks of the settle give no window (`within` 0), so a report of one
     /// that comes after the window started says nothing of it; the report of
     /// a tick sent after the start does.
@@ -285,7 +285,7 @@ final class CaptureRoundsTests: XCTestCase {
         XCTAssertEqual(rounds.step4(capture), .ended(limit: false, animation: false), "a tick after the start")
     }
 
-    /// 2612.0002 "Report of a tick before the window does not end it", for a
+    /// 2612.0002 "Stale tick report does not end step four", for a
     /// second capture that starts during the first one's rounds.
     func testAReportOfATickBeforeASecondWindowDoesNotEndIt() throws {
         var rounds = CaptureRounds()
@@ -301,7 +301,7 @@ final class CaptureRoundsTests: XCTestCase {
         XCTAssertEqual(rounds.step4(second), .running(end: 1010, animation: false))
     }
 
-    /// 2612.0002 "Report of a tick before the window does not end it", for a
+    /// 2612.0002 "Stale tick report does not end step four", for a
     /// report of the rounds before the last close.
     func testAReportFromBeforeTheLastCloseDoesNotEndANewWindow() throws {
         var rounds = CaptureRounds()
