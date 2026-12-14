@@ -140,14 +140,19 @@ extension AppController {
         }
     }
 
-    /// Steps `s`'s deadline once, a margin after `timeout`: the dispatch
-    /// clock is not `Date`'s, and a step a moment early would find the
-    /// deadline unmet.
+    /// The clock of a resume's deadline: monotonic, as the dispatch timer's
+    /// is, so a wall-clock step back cannot leave the deadline unmet with no
+    /// timer left to try again.
+    private static func resumeClock() -> Date {
+        Date(timeIntervalSinceReferenceDate: ProcessInfo.processInfo.systemUptime)
+    }
+
+    /// Steps `s`'s deadline once, a margin after `timeout`, on `resumeClock`.
     private func scheduleResumeDeadline(_ s: TerminalSession) {
         DispatchQueue.main.asyncAfter(deadline: .now() + AutoResume.timeout + 0.1) { [weak self, weak s] in
             MainActor.assumeIsolated {
                 guard let self, let s, AutoResume.guards(s.autoResume) else { return }
-                self.stepResume(s, .deadline(now: Date()))
+                self.stepResume(s, .deadline(now: Self.resumeClock()))
             }
         }
     }
@@ -344,7 +349,7 @@ extension AppController {
         // The deadline counts from here (2612.0003 D4), not from the card's
         // creation: a spawn waits for the connection and its board's restore.
         if s.autoResume != nil {
-            stepResume(s, .spawnSent(at: Date()))
+            stepResume(s, .spawnSent(at: Self.resumeClock()))
             scheduleResumeDeadline(s)
         }
     }
