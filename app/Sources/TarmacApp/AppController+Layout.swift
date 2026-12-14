@@ -188,16 +188,14 @@ extension AppController {
             }
         }
         let outcome = ReconnectRestore.reconcile(
-            board.reconnectTerms, liveTerms: liveTerms, replayFollows: replayFollows)
+            board.reconnectTerms, liveTerms: liveTerms, replayFollows: replayFollows,
+            anyBoardRunning: boardMetas.contains { ($0.running ?? 0) > 0 })
         markLost(outcome.lost, on: board)
-        let offered = offerReopens(on: board)
+        offerReopens(on: board)
         if outcome.daemonRestarted, !daemonSession.restartNotified {
             daemonSession.restartNotified = true
-            let reopenable = outcome.lost.filter(offered.contains).count
             rootView.toasts.show(
-                title: ReconnectRestore.restartToastTitle,
-                bodyLines: [ReconnectRestore.restartToastBody(reopenable: reopenable)]
-            )
+                title: ReconnectRestore.restartToastTitle, bodyLines: [ReconnectRestore.restartToastBody])
         }
         if outcome.daemonRestarted {
             for other in boards.values where other !== board {

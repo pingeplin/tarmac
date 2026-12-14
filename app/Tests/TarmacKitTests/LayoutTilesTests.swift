@@ -6,9 +6,12 @@ import XCTest
 /// The board ↔ layout-tile codec: `build` (persist) and `parse` (restore), and
 /// their round trip — the contract that a board survives a restart.
 final class LayoutTilesTests: XCTestCase {
-    private func term(_ termID: String, x: CGFloat, dead: Bool = false, z: Double = 0) -> LayoutTiles.TermInput {
+    private func term(
+        _ termID: String, x: CGFloat, dead: Bool = false, z: Double = 0, lostToRestart: Bool = false
+    ) -> LayoutTiles.TermInput {
         LayoutTiles.TermInput(
-            termID: termID, frame: CGRect(x: x, y: 80, width: 470, height: 330), z: z, dead: dead
+            termID: termID, frame: CGRect(x: x, y: 80, width: 470, height: 330), z: z, dead: dead,
+            lostToRestart: lostToRestart
         )
     }
 
@@ -27,6 +30,29 @@ final class LayoutTilesTests: XCTestCase {
             [LayoutTile(kind: "term", x: 80, y: 80, w: 470, h: 330, z: 0, termID: "t1")]
         )
         XCTAssertNil(tiles.first?.path)
+    }
+
+    /// Spec 2612.0003 "Restart-lost tile stays in the saved layout" (D13).
+    func testRestartLostTileStaysInTheSavedLayout() {
+        let tiles = LayoutTiles.build(
+            terms: [
+                term("a", x: 80), term("b", x: 600, dead: true, lostToRestart: true), term("c", x: 1200, dead: true),
+            ],
+            docs: []
+        )
+        XCTAssertEqual(
+            tiles,
+            [
+                LayoutTile(kind: "term", x: 80, y: 80, w: 470, h: 330, z: 0, termID: "a"),
+                LayoutTile(kind: "term", x: 600, y: 80, w: 470, h: 330, z: 0, termID: "b"),
+            ]
+        )
+    }
+
+    /// Spec 2612.0003 "Self-exited dead tile is not saved".
+    func testSelfExitedDeadTileIsNotSaved() {
+        let tiles = LayoutTiles.build(terms: [term("a", x: 80), term("c", x: 600, dead: true)], docs: [])
+        XCTAssertEqual(tiles.map(\.termID), ["a"])
     }
 
     func testRoundsZToAnInteger() {

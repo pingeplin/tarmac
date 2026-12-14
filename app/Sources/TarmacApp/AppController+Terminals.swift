@@ -204,18 +204,13 @@ extension AppController {
         }
     }
 
-    /// Gives each dead card of `board` its offer after a restore; the ids of
-    /// the cards that got one.
-    @discardableResult
-    func offerReopens(on board: Board) -> Set<String> {
-        var offered: Set<String> = []
+    /// Gives each dead card of `board` its offer after a restore.
+    func offerReopens(on board: Board) {
         for termID in board.sessionOrder {
             guard let s = board.sessions[termID], board.view.card(.term(termID))?.dead == true else { continue }
             s.deadOffer = deadOffer(s, on: board)
-            if s.deadOffer != nil { offered.insert(termID) }
             refreshOffer(s, on: board)
         }
-        return offered
     }
 
     func deadOffer(_ s: TerminalSession, on board: Board) -> DeadCardOffer.Offer? {
