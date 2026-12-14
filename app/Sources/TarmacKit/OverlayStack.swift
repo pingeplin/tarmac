@@ -8,8 +8,9 @@ public enum OverlayStack: CaseIterable, Sendable {
     case zoomControl, minimap, hints, toasts, switcher, inbox
 
     /// The overlay's `z-index` in `desktop/src/theme/chrome.css`. The switcher's
-    /// veil (79) and panel (80) are one view here. The inbox panel (2611.0013) has none either: over the pills, the zoom
-    /// control and the minimap, under the toasts and the switcher.
+    /// veil (79) and panel (80) are one view here. The inbox panel (2611.0013)
+    /// has none either: over the pills, the zoom control and the minimap,
+    /// under the toasts and the switcher.
     public var zIndex: Int {
         switch self {
         case .zoomControl, .minimap: return 50

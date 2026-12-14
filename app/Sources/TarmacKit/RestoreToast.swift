@@ -11,12 +11,19 @@ public struct RestoreToast: Equatable, Sendable {
         let spawned = plan.terms.filter(\.needsSpawn)
         let inFolders = spawned.filter { $0.spawn?.cwd != nil }.count
         let resuming = spawned.filter { $0.resume != nil }.count
-        var lines: [String] = []
-        if inFolders == 1 { lines.append("1 terminal back in its folder") }
-        if inFolders > 1 { lines.append("\(inFolders) terminals back in their folders") }
-        if resuming == 1 { lines.append("1 agent session resuming") }
-        if resuming > 1 { lines.append("\(resuming) agent sessions resuming") }
+        let lines = [
+            line(inFolders, one: "1 terminal back in its folder", many: "terminals back in their folders"),
+            line(resuming, one: "1 agent session resuming", many: "agent sessions resuming"),
+        ].compactMap { $0 }
         guard !lines.isEmpty else { return nil }
         return RestoreToast(title: "restored", lines: lines)
+    }
+
+    private static func line(_ count: Int, one: String, many: String) -> String? {
+        switch count {
+        case 0: nil
+        case 1: one
+        default: "\(count) \(many)"
+        }
     }
 }

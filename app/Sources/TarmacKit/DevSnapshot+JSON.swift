@@ -94,9 +94,9 @@ extension DevSnapshot {
                 "scrollback_tail": .string(terminal.scrollbackTail),
                 "cursor_row": .number(Double(terminal.cursorRow)),
             ]
-            // Present only while the guard holds (2612.0003), with an offer
-            // (2611.0011) or a chip (2611.0015): a terminal with none keeps
-            // its seven keys.
+            // Present only while the guard holds (2612.0003), the dead card
+            // offers a reopen (2611.0011) or the header shows a chip
+            // (2611.0015): a terminal with none keeps its seven keys.
             if terminal.resuming { term["resuming"] = true }
             if terminal.reopen { term["reopen"] = true }
             if let chip = terminal.resumeChip { term["resume_chip"] = .string(chip) }

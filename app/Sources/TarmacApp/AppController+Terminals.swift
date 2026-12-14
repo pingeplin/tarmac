@@ -140,14 +140,14 @@ extension AppController {
         }
     }
 
-    /// Steps `s`'s deadline `delay` from now. The dispatch clock is not
-    /// `Date`'s, so a deadline met a moment early is tried again.
-    private func scheduleResumeDeadline(_ s: TerminalSession, after delay: TimeInterval) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak s] in
+    /// Steps `s`'s deadline once, a margin after `timeout`: the dispatch
+    /// clock is not `Date`'s, and a step a moment early would find the
+    /// deadline unmet.
+    private func scheduleResumeDeadline(_ s: TerminalSession) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + AutoResume.timeout + 0.1) { [weak self, weak s] in
             MainActor.assumeIsolated {
                 guard let self, let s, AutoResume.guards(s.autoResume) else { return }
                 self.stepResume(s, .deadline(now: Date()))
-                if AutoResume.guards(s.autoResume) { self.scheduleResumeDeadline(s, after: 0.05) }
             }
         }
     }
@@ -252,13 +252,13 @@ extension AppController {
         case .replace(let ring):
             s.view.reset()
             s.view.replay(ring)
-            if s.autoResume != nil { stepResume(s, .output(byteCount: ring.count)) }
+            if AutoResume.guards(s.autoResume) { stepResume(s, .output(byteCount: ring.count)) }
         case .append(let chunks):
             // With the link down an answer would queue and reach the program
             // stale, after the reconnect.
             for chunk in chunks {
                 if connected { s.feed(chunk) } else { s.view.replay(chunk) }
-                if s.autoResume != nil { stepResume(s, .output(byteCount: chunk.count)) }
+                if AutoResume.guards(s.autoResume) { stepResume(s, .output(byteCount: chunk.count)) }
             }
         }
     }
@@ -345,7 +345,7 @@ extension AppController {
         // creation: a spawn waits for the connection and its board's restore.
         if s.autoResume != nil {
             stepResume(s, .spawnSent(at: Date()))
-            scheduleResumeDeadline(s, after: AutoResume.timeout)
+            scheduleResumeDeadline(s)
         }
     }
 
@@ -454,9 +454,9 @@ extension AppController {
 
     /// The card stays on the board as a dead placeholder: it keeps its label
     /// and its screen, takes no input, and is not persisted unless a restart
-    /// took it (`lostToRestart`, 2612.0003 D13). A scrollback
-    /// wait is left running, so a reply already in flight, or the deadline,
-    /// still lands on the dead card.
+    /// took it (`lostToRestart`, 2612.0003 D13). A scrollback wait is left
+    /// running, so a reply already in flight, or the deadline, still lands on
+    /// the dead card.
     func holdOpen(_ s: TerminalSession, on board: Board) {
         s.live = false
         s.pendingSpawn = nil

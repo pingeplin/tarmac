@@ -159,10 +159,16 @@ extension AppController {
     /// a terminal, the board (or nothing), or anything else — a document, a
     /// console, an overlay, the switcher, the inbox.
     var keysAt: ReconnectRestore.KeysAt {
-        if let s = focusedTerminal.flatMap(session(of:)) { return .terminal(s.termID) }
-        guard !borrowedCard.documentHoldsKeys, !consoleHoldsKeys else { return .other }
-        let responder = window?.firstResponder
-        return responder == nil || responder === window || responder === rootView.board ? .board : .other
+        let terminal = focusedTerminal
+        switch keyHolder(terminal: terminal, documentHoldsKeys: borrowedCard.documentHoldsKeys) {
+        case .terminal:
+            return terminal.flatMap(session(of:)).map { .terminal($0.termID) } ?? .other
+        case .document, .console:
+            return .other
+        case .host:
+            let responder = window?.firstResponder
+            return responder == nil || responder === window || responder === rootView.board ? .board : .other
+        }
     }
 
     /// Who holds keyboard focus.

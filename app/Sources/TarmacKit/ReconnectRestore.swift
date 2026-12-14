@@ -91,7 +91,7 @@ public enum ReconnectRestore {
     /// dead id in that id's record, and with no record where it starts any
     /// spawn.
     public static func reopen(record: TermRecord?, deadID: String) -> (spawn: SpawnRequest, resume: String?) {
-        (SpawnRequest(cwd: nil, succeeds: deadID), ResumeCommand.accepted(record?.resume?.cmd))
+        (SpawnRequest(cwd: nil, succeeds: deadID), DeadCardOffer.resume(record: record, endedHere: false))
     }
 
     /// Where the keyboard was before a restore's reopens: on a terminal, on the
