@@ -147,9 +147,9 @@ fn a_usage_error_exits_two_before_dialling() {
         (&["teleport"][..], "tarmac dev: unknown verb 'teleport'"),
         (&["zoom"][..], "tarmac dev zoom: expected exactly one argument"),
         (&["pan", "1"][..], "tarmac dev pan: expected exactly two arguments, <dx> <dy>"),
-        (&["click"][..], "tarmac dev click: expected <card>|restore_card <control>"),
-        (&["click", "t-1"][..], "tarmac dev click: expected <card>|restore_card <control>"),
-        (&["click", "t-1", "resume", "extra"][..], "tarmac dev click: expected <card>|restore_card <control>"),
+        (&["click"][..], "tarmac dev click: expected <card> <control>"),
+        (&["click", "t-1"][..], "tarmac dev click: expected <card> <control>"),
+        (&["click", "t-1", "resume", "extra"][..], "tarmac dev click: expected <card> <control>"),
     ] {
         let out = fake.run(args);
         assert_eq!(out.code(), Some(2), "{args:?}");
@@ -209,7 +209,7 @@ fn help_documents_the_dev_family_and_its_limits() {
         "tarmac dev zoom",
         "tarmac dev focus",
         "tarmac dev board <board-id>|--new",
-        "tarmac dev click <card>|restore_card <control>",
+        "tarmac dev click <card> <control>",
         "dev builds only",
         "TARMAC_DEV_SOCKET",
         "⌘C",

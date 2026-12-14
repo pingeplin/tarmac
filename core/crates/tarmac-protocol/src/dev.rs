@@ -72,8 +72,9 @@ pub enum DevRequest {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         board_id: Option<String>,
     },
-    /// Spec 2611.0015: click a named control of a card, or of the restore card
-    /// when `card` is absent. The app owns the set of names.
+    /// Spec 2611.0015: click a named control of a card. The app owns the set
+    /// of names, and refuses an absent `card` (2612.0003); the key stays
+    /// optional on the wire.
     Click {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         card: Option<String>,
@@ -391,8 +392,8 @@ mod tests {
         );
     }
 
-    /// Spec 2611.0015 "Dev click wire frames match in both codecs": `click` is tagged `click`, the restore card is an
-    /// absent `card`, and these are the bytes `DevMessagesTests` pins.
+    /// Spec 2611.0015 "Dev click wire frames match in both codecs": `click` is tagged `click`, an absent `card` has
+    /// no sentinel, and these are the bytes `DevMessagesTests` pins.
     #[test]
     fn click_bytes_are_what_the_swift_codec_is_pinned_to() {
         let on_card =

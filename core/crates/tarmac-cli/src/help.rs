@@ -96,7 +96,7 @@ USAGE:
                             set or clear this terminal's report on its card
     tarmac resume set \"<command>\"
     tarmac resume clear
-                            offer a command in this terminal after a restart
+                            run a command in this terminal after a restart
     tarmac terms            list the live terminals, one JSON line each
     tarmac term new [--cwd DIR] \"<command>\"
                             open a terminal card that types the command
@@ -140,9 +140,10 @@ nothing on success.
 `tarmac resume set` runs inside a Tarmac terminal and records the command that
 resumes the agent session there, such as `claude --resume <id>`: one line of at
 most 256 characters, with no control or invisible characters. It lasts while
-the process that set it runs. If the daemon restarts first, the card offers the
-command in its folder, and runs it only when you press Return. `clear` removes
-it. It prints nothing on success.
+the process that set it runs. If the daemon restarts first, the terminal comes
+back in its folder and runs it there by itself, at the shell's first output;
+keys typed before then are dropped. `clear` removes it. It prints nothing on
+success.
 
 `tarmac terms` prints one JSON line for each live terminal, in board order,
 then by id as text (`t10` before `t2`):

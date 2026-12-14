@@ -42,7 +42,7 @@ forms![
     "tarmac dev type <card> \"<text>\"",
     "tarmac dev key <card> \"<combo>\"",
     "tarmac dev board <board-id>|--new",
-    "tarmac dev click <card>|restore_card <control>",
+    "tarmac dev click <card> <control>",
     "tarmac dev press <combo> [--hold <ms>] [--age <ms>] [--busy <ms>] [--repeat <n>]",
 ];
 
@@ -109,11 +109,8 @@ pub(crate) fn parse_verb(args: &[String]) -> Result<DevRequest, String> {
             _ => usage("tarmac dev board: expected <board-id> or --new"),
         },
         "click" => match rest {
-            [target, control] => Ok(DevRequest::Click {
-                card: (target != "restore_card").then(|| target.clone()),
-                control: control.clone(),
-            }),
-            _ => usage("tarmac dev click: expected <card>|restore_card <control>"),
+            [card, control] => Ok(DevRequest::Click { card: Some(card.clone()), control: control.clone() }),
+            _ => usage("tarmac dev click: expected <card> <control>"),
         },
         "press" => parse_press(rest),
         other => usage(&format!("tarmac dev: unknown verb '{other}'")),
@@ -322,17 +319,17 @@ mod tests {
         parses_to(&["key", "t-1", "ctrl+c"], &DevRequest::Key { card: "t-1".into(), combo: "ctrl+c".into() });
     }
 
-    /// "Dev click CLI parses and rejects usage": two arguments, `restore_card` is the absent card, and the control
-    /// is sent as it is: the app owns the names.
+    /// "Dev click CLI parses and rejects usage": two arguments, and the control is sent as it is: the app owns the
+    /// names. Spec 2612.0003: `restore_card` is a card id like any other, which the app refuses.
     #[test]
-    fn click_parses_a_card_or_the_restore_card_and_any_control_name() {
+    fn click_parses_a_card_and_any_control_name() {
         parses_to(
-            &["click", "t-1", "resume"],
-            &DevRequest::Click { card: Some("t-1".into()), control: "resume".into() },
+            &["click", "t-1", "resume_chip"],
+            &DevRequest::Click { card: Some("t-1".into()), control: "resume_chip".into() },
         );
         parses_to(
             &["click", "restore_card", "skip_all"],
-            &DevRequest::Click { card: None, control: "skip_all".into() },
+            &DevRequest::Click { card: Some("restore_card".into()), control: "skip_all".into() },
         );
         parses_to(
             &["click", "t-1", "nonsense"],
@@ -342,7 +339,7 @@ mod tests {
             let err = parse(&bad).expect_err(&format!("expected a usage error for {bad:?}"));
             assert!(err.contains("tarmac dev"), "{err}");
         }
-        assert!(USAGE.contains("tarmac dev click <card>|restore_card <control>"));
+        assert!(USAGE.contains("tarmac dev click <card> <control>"));
     }
 
     /// An out-of-range zoom is not an error: the app clamps it, and a range check
@@ -548,7 +545,7 @@ mod tests {
        tarmac dev type <card> \"<text>\"
        tarmac dev key <card> \"<combo>\"
        tarmac dev board <board-id>|--new
-       tarmac dev click <card>|restore_card <control>
+       tarmac dev click <card> <control>
        tarmac dev press <combo> [--hold <ms>] [--age <ms>] [--busy <ms>] [--repeat <n>]"
         );
     }

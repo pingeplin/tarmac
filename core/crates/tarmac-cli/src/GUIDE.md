@@ -114,17 +114,18 @@ tarmac resume clear
 Run inside a Tarmac terminal, `set` records the command that resumes the agent
 session running there. While the agent runs, the card shows a `resume` chip in
 its header; a click copies the command. If Tarmac restarts while that agent
-still runs, the terminal comes back in its folder, and the restore card and a
-panel on the card offer the command; it runs only when the user chooses
-`resume` there. Rules:
+still runs, the terminal comes back in its folder and the command runs by
+itself at the shell's first output, with no key press; keys typed before then
+are dropped. A shell that prints nothing in 5 s skips the run, and the chip
+still copies the command. Rules:
 
 - The command is one line of at most 256 characters, with no control or
   invisible characters; any other is refused with exit `2`.
 - It needs `TARMAC_TERM_ID`, as `report` does. Exit status as for `report`.
 - It lasts while the process that set it runs: from an agent's hook, the agent.
   The agent's exit, or the terminal's, drops it.
-- A later `set` replaces it; `clear` removes it. After a restart the user's
-  choice, or the first key typed in that terminal, uses or drops the offer, once.
+- A later `set` replaces it; `clear` removes it. After a restart it runs at most
+  once; the run, or the first key typed in that terminal, drops it.
 - The Claude Code hooks set it for you at each session's start.
 
 ## Waiting on Tarmac's facts

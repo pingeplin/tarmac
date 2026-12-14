@@ -1,6 +1,7 @@
 //! `tarmac resume`: the command that resumes the agent session of the calling
 //! terminal, or its clear (spec 2611.0011). The daemon ties it to the process
-//! that set it and offers it after a restart; the cli only names the terminal.
+//! that set it and keeps it over a restart, after which the app runs it; the
+//! cli only names the terminal.
 
 use tarmac_protocol::{Msg, refuse_resume_cmd};
 
