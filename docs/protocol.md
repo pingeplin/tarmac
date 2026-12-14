@@ -849,7 +849,9 @@ answer:
   pushes `term_resume {term_id}`. A command an agent set since is kept. An
   unknown terminal is ignored. There is no reply: app-session frames have none.
   A `resume` with a `cmd` on the app session is ignored: only a cli caller can
-  be tied to a process.
+  be tied to a process. Since spec 2612.0003 the app sends no skip: its
+  recorded command runs by itself as typed input, and a give-up sends nothing.
+  The frame stays on the wire (additive-only), like `doc_read`.
 
 | message | key | type | missing ⇒ |
 |---|---|---|---|

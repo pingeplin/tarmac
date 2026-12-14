@@ -1285,28 +1285,28 @@ it. A dead card drops its report (`holdOpen`), and a lost connection clears
 every chip; the next restore brings the shown board's back. The inbox
 (below, *Wayfinding and overlays*) lists the same report, from every board.
 
-A cold spawn whose record kept a resume command shows a **resume panel**
-(spec 2611.0015), pinned to the bottom of the card's body over its content:
-the title `resume last agent session?`, the whole command, never shortened, and
-the buttons `resume` and `skip` (`ResumeOffer`, `ResumePanel`). A click on
-`resume` works on any card: it selects the card, which makes it prime, and
-requests the run; a click on `skip` leaves the selection. A request runs the
-command at once when the card's first output has come, else it queues the run
-for that output (the title reads `resumes when the shell is ready`, and only
-`skip` is left). Once the first output came and while the card is prime, the
-buttons read `⏎ resume` and `esc skip`, and Return runs the command once, with
-one carriage return, as typed input. Return on a queued offer is taken and
-dropped. Any user byte that reaches the PTY drops the offer, queued or not, and
-the daemon drops the record at that typed input. A skip sends no byte, so the
-app sends `resume {term_id}` with no command, which drops a record no agent
-claimed since the restore. Only the panel's buttons take a press; one elsewhere
-on it reaches the card. They act on a release inside them, with no tracking
-loop, and the press monitor treats them as controls (`PressControl`): a press
-on one never clears the selection.
+A cold spawn whose record kept a resume command **resumes by itself** (spec
+2612.0003, `AutoResume`): there is no panel and no key press, and every command
+that `ResumeCommand.check` accepts runs, not only the hook form. From the
+card's creation the card is *guarded*: it shows one line, `resuming…`, pinned
+to the bottom of its body over its content (it takes no press; a press on it
+reaches the card), and every user byte for that PTY — a key, a paste, a mouse
+report — is dropped, not held (`terminalDidSend`). The engine's own answers
+(DA1, cursor and focus reports) still go: a shell can wait for one before its
+first output. At the card's first non-empty output the command goes once, with
+one carriage return, as typed input, so the daemon drops the record (2611.0011
+D6); the guard opens. If no output came 5 s after the spawn was sent (the
+deadline counts from the send, not from the card's creation, and keeps running
+across a lost connection), the guard gives up: the command does not run, the
+guard opens, and a toast says `resume skipped` / `the shell printed nothing in
+5 s` / `the resume chip copies the command`. A give-up sends nothing to the
+daemon, so the record stays unclaimed and the next cold spawn tries again. The
+app→daemon `resume` with no command has no caller now; it stays on the wire.
+A held card's death (`holdOpen`) clears its guard.
 
 A live terminal whose recorded command is known shows a **`resume` chip** in
-its header (`ResumeHeaderChip`), also while it runs as usual and while its panel
-shows; a dead card has none. Its tool tip is the whole command. A click puts
+its header (`ResumeHeaderChip`), also while it runs as usual and while it is
+resuming; a dead card has none. Its tool tip is the whole command. A click puts
 the command on the pasteboard and toasts `resume command copied`; it never runs
 anything, and it neither selects the card nor moves the keyboard. The app keeps
 one recorded command for each terminal (`TerminalSession.recordedResume`,
@@ -1316,12 +1316,14 @@ and from each `term_resume` push. Every value passes `ResumeCommand.check`.
 A dead card whose
 board's latest restore has a record with a folder or a command, or that died
 of its own exit while the app ran (issue #412), shows a
-strip of `reopen here  ⏎`, `in <folder>` and `then offers: <cmd>`, with each
-id-like word of the command cut to four characters and `…` (`DeadCardOffer`,
-`ResumeCommandDisplay.display`); a press on it, or Return while the dead card holds the keys,
+strip of `reopen here  ⏎` and `in <folder>` (`DeadCardOffer`; it names no
+command, spec 2612.0003 D12); a press on it, or Return while the dead card holds the keys,
 replaces it in place with a cold spawn in that folder that succeeds the dead id
-and offers the command. `↻` means refresh only: no resume or reopen text uses
-it. The panel and the strip are one view, a sibling of its card in the card layer,
+and resumes the dead id's recorded command, if any (none for a card that ended
+in this run: the daemon dropped it at the terminal's end). A card lost to a
+daemon restart does not wait for this: it reopens by itself (*Restore and
+reconnect*). `↻` means refresh only: no resume or reopen text uses
+it. The `resuming…` line and the strip are one view (`OfferStripView`), a sibling of its card in the card layer,
 stacked just above it, so it is drawn at full opacity on a dimmed dead card,
 and it wraps inside the card's width. It takes the chip metrics (`ChipMetrics`)
 and a border, but unlike a header chip it is filled with the terminal's
@@ -1329,7 +1331,8 @@ background (`termBg`) and drawn in `Theme.text`: it lies over terminal text,
 which a chip with no fill would let show through.
 
 **Exit.** `TermExit` decides: a non-zero or signal `Exit` toasts and holds the
-card open *dead* — dimmed, taking no input, never persisted; a clean exit
+card open *dead* — dimmed, taking no input, never persisted (only a card lost
+to a daemon restart is, spec 2612.0003 D13); a clean exit
 removes the card; a clean exit of the board's last live terminal replaces it
 with a fresh shell at the same frame. Nothing is respawned after a failure.
 `⌘W` on the selected terminal card removes it at once, sending `TermClose`,
@@ -1664,12 +1667,6 @@ window's first responder).
 **The key ladder.** One local key-down monitor sees every key before the focused
 view; `KeyLadder` says which ones the app takes, in this order:
 
-0. While the restore card is up, every key but `⌘Q` closes it and goes
-   nowhere else; a repeat is dropped and never closes it. With its three
-   choices (spec 2611.0015), a plain `Return` is `resume all`, a plain `ESC` is
-   `skip all` (before the toasts' rung) and any other key is `decide per card`.
-   The repeats of the key that closed it are dropped too, until a key that is
-   not a repeat.
 1. An IME composition in flight, or a borrowed HTML document holding the keys →
    the key passes through.
 2. `⌘K` toggles the switcher; `⌘I` toggles the inbox (spec 2611.0013), from
@@ -1687,14 +1684,13 @@ view; `KeyLadder` says which ones the app takes, in this order:
 5. `⌘T` opens a terminal in the first free slot around the prime one (the
    same ring rule a fresh doc follows, `Placement.firstFreeSlot`), inheriting
    its current directory (`inherit_cwd_from`).
-   Then plain `Return` on a terminal (spec 2611.0011): a repeat while an offer
-   shows, or just after a run, is dropped (`.swallow`); else on the prime
-   terminal whose resume offer is armed it runs the command (`.runResume`),
-   on a terminal whose offer is queued it is taken and dropped
-   (`.resumeQueued`, spec 2611.0015), and on a dead terminal with a reopen
-   offer it reopens it (`.reopenDead`), unless the card ended in this run
-   less than 1 s ago (`.reopenArming`, dropped; issue #412). A
-   repeat is decided first (`NSEvent.isARepeat`), so a held key acts once.
+   Then plain `Return` on a terminal (spec 2611.0011): a repeat while a
+   reopen offer shows is dropped (`.swallow`); else on a dead terminal with a
+   reopen offer it reopens it (`.reopenDead`), unless the card ended in this
+   run less than 1 s ago (`.reopenArming`, dropped; issue #412). A repeat is
+   decided first (`NSEvent.isARepeat`), so a held key reopens once. A resuming
+   card has no rung and no latch (spec 2612.0003): its `Return` passes
+   through, and the card's guard drops it.
 6. Plain `Return`, when no terminal holds the keys, no text control in a
    markdown doc's raw HTML is being typed into, and a signalling card is off
    screen, remembers the viewport and flies to that card.
@@ -1740,26 +1736,10 @@ control (bottom-left: `−`, percent, `+`, fit — steps of ×1.2 about the view
 centre; fit frames every card with a 10 % margin), the minimap (bottom-right;
 cards coloured by signal, click to re-centre), the inbox panel, toasts (at
 most three, 7 s each, stacked upward from 8 points above the minimap, so the
-two never overlap — `ToastStackLayout`), the switcher, and the restore card (`RestoreCardView`, issue #358). The
-restore card shows after a first-visit restore whose plan has at least one
-line (`RestoreCard`; below). While it is up, the board view is drawn at 35 %
-opacity, and over the board area lies a veil of `rgba(8, 10, 13, 0.62)` (the
-v3 handoff's `.tm-veil`). On the veil is a centred card (`.tm-card`: `bg2`,
-12-point radius, 22 × 26 padding) with the restore's lines and the footer
-`any key to continue`. Any key but `⌘Q` closes it and goes nowhere else,
-before the switcher, a composition, the Esc ladder and the resume offers
-(`KeyLadder`); `⌘Q` is left for the menu, so Quit works with the card up. A
-repeat never closes it, and the repeats of the key that closed it are
-dropped. A click anywhere over the board area closes it too. When a cold spawn
-of the board has a resume command (spec 2611.0015), the footer gives way to
-three buttons: `⏎ resume all` (Return) requests every offer of the board, each
-run at once or at its card's first output; `esc skip all` (`ESC`) skips every
-offer, which also asks the daemon to drop each record; `decide per card` (any
-other key, or a click anywhere else over the board area) closes the card and
-leaves each card's panel. Like the
-switcher, it holds first responder while it is up (`KeyHoldingView`), so a
-Paste, Copy or Select All chosen from the menu reaches no terminal; it gives
-the keys back to the view that had them. A 27-point status bar sits below
+two never overlap — `ToastStackLayout`), and the switcher. A first-visit
+restore with cold spawns shows a **`restored` toast** (`RestoreToast`, spec
+2612.0003 D6; it replaced issue #358's restore card): it takes no key and no
+click, and its lines are below (*Restore and reconnect*). A 27-point status bar sits below
 the board: `attached` or the link's reason, and the card count. The window
 title names the active board.
 
@@ -2121,11 +2101,32 @@ The daemon sends `Restore` for its active board on connect, and after every
   through the usual debounce.
 - **Later restores** — a switch back, or a reconnect (`ReconnectRestore`).
   Terminals still in `live_terms` stay as they are; the rest become dead cards;
-  nothing is respawned. An empty `live_terms` for a board that had a live
-  terminal is a daemon restart: one toast (`daemon restarted — terminals lost`),
-  and every other visited board's live terminals are marked dead too. Its body
-  is `⏎ on a dead card reopens it in its folder` when a lost card gets a reopen
-  offer, else `open new terminals with ⌘T`.
+  nothing is respawned by the reconcile itself. An empty `live_terms` for a
+  board that had a live terminal, while no board of the latest `board_list`
+  has a `running` count above 0 (spec 2612.0003 D14; the daemon sends that
+  list just before the restore), is a daemon restart: one toast (`daemon
+  restarted — terminals lost` / `terminals reopen as each board is shown`),
+  and every other visited board's live terminals are marked dead too. Each
+  card the restart took is marked *lost to restart*
+  (`TerminalSession.lostToRestart`, `ReconnectRestore.Outcome.restartLost`,
+  D7); a terminal missing from a non-empty `live_terms` is not, and keeps the
+  manual strip. A restart-lost card stays in the saved layout under its id
+  (`LayoutTiles`, D13), so a quit before its board is shown does not lose it:
+  the next launch cold-spawns it with `succeeds` and resumes it.
+- **Auto-reopen** (spec 2612.0003 D5, D8–D10). The active board's restore —
+  at the reconnect for the shown board, at the first switch for any other —
+  reopens in place every dead restart-lost card that is not in its
+  `live_terms` (`ReconnectRestore.toReopen`): the dead card goes, its record
+  is dropped, and a successor with a new id takes its frame, spawned with
+  `succeeds` and no `cwd` (the daemon starts it in the dead id's record's
+  folder, or where it starts any spawn), and resumes the record's command
+  (`ReconnectRestore.reopen`). A stale restore of a board that is not active
+  reopens nothing. Then `ReconnectRestore.afterReopen`: a reopened selected
+  card hands the selection and the prime to its successor; else the selection
+  stays and the first successor is prime. On a reconnect in place the new
+  prime takes the keyboard only if it was on a reopened terminal or on the
+  board; on a switch `finishArrive` decides it. The viewport does not move. A
+  card that died of its own exit (#412) is never reopened by itself.
 - **The records.** The app keeps each restore's `term_records` for its board,
   on the first visit and on every later restore (spec 2611.0011, D11). After a
   later restore each dead card of that board gets the reopen offer its record
@@ -2137,15 +2138,15 @@ The daemon sends `Restore` for its active board on connect, and after every
   dropped it at the end. Return reopens it only 1 s after the exit
   (`DeadCardOffer.returnArmDelay`; before that `KeyLadder` swallows it), so a
   stray Return keeps the failure on screen; a press on the strip works at
-  once. A first-visit restore shows the restore card
+  once. A first-visit restore shows the `restored` toast
   ([*Wayfinding and overlays*](#wayfinding-and-overlays)) when its plan has
-  a line: `✓ N terminals back in their folders` (N counts the cold spawns
-  that asked for a folder) and `M with an agent session to resume` (M
-  counts the cold spawns with a resume; no glyph, its text aligned with the
-  `✓` line's), in `RestoreCard`. Each restore's `term_records` carries the
+  a line: `N terminals back in their folders` (N counts the cold spawns
+  that asked for a folder) and `M agent sessions resuming` (M counts the
+  cold spawns with an accepted resume command), singular for 1, no glyph, in
+  `RestoreToast`. Each restore's `term_records` carries the
   records of live terminals too: it is the baseline of the `resume` chip, which
   `term_resume` pushes keep current. A line whose count
-  is 0 is left out, and with no line there is no card. A cold spawn comes
+  is 0 is left out, and with no line there is no toast. A cold spawn comes
   from any tile whose terminal is not live: most often after a daemon
   restart, but also when a tile's shell exited while the app was closed. The
   `RestartNotice` toast still shows its own line beside it.
@@ -2196,19 +2197,17 @@ active board has changed and its `switching` flag has dropped (`DevBoardWait`,
 bounded by `BOARD_WAIT_MS`), and answer `{"board_id": ...}`. An id the app has not
 heard of in a `board_list` is `no_such_board` and nothing is sent.
 
-`click <card> <control>` and `click restore_card <control>` (spec 2611.0015)
-press and release a control: a terminal card's panel `resume` or `skip` or its
-header `resume_chip`, or the restore card's `resume_all`, `decide_per_card`,
-`skip_all` or `veil` (a point of the veil outside the card). The app owns the
-names (`DevClick`), so the CLI checks only the arity. `DevRouting` refuses in a
-fixed order: a name not in the target's set is `bad_request`; on the restore
-card an absent control is `no_such_control`; on a card, `no_such_card`, then
-`unsupported_card_kind` for a doc, then `control_covered` while the restore
-card is up (a user's click there lands on the veil), then `no_such_control`
-with the names `present`, then `card_hidden` for a culled card. The click
-goes through the window where a point reaches the control, else to the control
-after the app's press handling; never `handling`. Each control acts on a
-release inside it with no tracking loop, so both deliveries fire it. The reply
+`click <card> <control>` (spec 2611.0015, narrowed by 2612.0003) presses and
+releases a control: a terminal card's header `resume_chip`, the one control
+there is. The app owns the names (`DevClick`), so the CLI checks only the
+arity and sends any first argument as a card id (`restore_card` included).
+`DevRouting` refuses in a fixed order: a click with no card, or a name not in
+the set, is `bad_request`; then `no_such_card`, then `unsupported_card_kind`
+for a doc, then `no_such_control` with the names `present`, then
+`card_hidden` for a culled card. The click goes through the window where a
+point reaches the control, else to the control after the app's press
+handling; never `handling`. The control acts on a release inside it with no
+tracking loop, so both deliveries fire it. The reply
 is `{card, control, focused_card, active_element, activated, delivery}`.
 
 `snapshot` reports the active board (`DevSnapshot`): the viewport, each card's
@@ -2219,14 +2218,14 @@ reported; `thumb` is the scroll thumb's rect beside `screen_rect`, or `null`
 when none is laid out), each doc card's `culled` and `loads` (the number of
 its current load: the document's for an HTML card, the page's for a markdown
 card), the selected card, keyboard
-focus (`active_element`: the card the keys reach; while the switcher, the
-restore card or the inbox holds them, `card` is null and `overlay` and
+focus (`active_element`: the card the keys reach; while the switcher or the
+inbox holds them, `card` is null and `overlay` and
 `returns_to` name the overlay and the card it gives them back to),
 per-terminal `cols`/`rows`/`proc`/`selection`/`scrollback_tail`/`cursor_row` (the
 cursor's row from the top of the scrollback, #380) (and,
-only when the card offers one, `resume: {cmd, armed, queued, title, buttons}`
-and `reopen: true`, and `resume_chip: <cmd>` while its header chip shows),
-`restore_card: {lines, choices}` while it is up, `toasts`: the titles on
+only while its guard holds, `resuming: true`, only when the card offers one,
+`reopen: true`, and `resume_chip: <cmd>` while its header chip shows),
+`toasts`: the titles on
 screen, oldest first, the
 quit guard's state, `fonts`: for each font role the family saved in
 `app-prefs.json` and what the role resolved to (a PostScript `face`, or the
@@ -2279,7 +2278,7 @@ viewport.
 | --- | --- | --- |
 | **App reconnect** (daemon stays up) | **Survive** — the cards stay bound to their ptys; history is replaced from the scrollback ring. A terminal's report and its read flag survive: the chips go at the disconnect and come back with the restore | Untouched — the app's own state stands; only terminals are reconciled |
 | **App relaunch** (daemon stays up) | **Survive** — re-bound on the first restore, history from the scrollback ring; reports and their read flags come back, every board's at the connect. The inbox's bell and exit items and its dismissals are lost | Restored from daemon memory |
-| **Daemon restart** | Lost — live shells, and their reports, died with the daemon. A running app marks their cards dead and toasts, and a dead card with a record offers to reopen in place; a freshly launched app cold-spawns new shells at the persisted frames, in their last folder. A resume command survives only when its agent was still running when the daemon went down; the cold-spawned card then offers it, and runs it on one Return | Restored exactly from `state.json` |
+| **Daemon restart** | Lost — live shells, and their reports, died with the daemon. A running app marks their cards dead and toasts, and reopens each in place, with its recorded command, when its board is shown (spec 2612.0003); a freshly launched app cold-spawns new shells at the persisted frames, in their last folder. A resume command survives only when its agent was still running when the daemon went down; the cold-spawned card then runs it by itself at its shell's first output | Restored exactly from `state.json` |
 | **Red button / hide** | **Survive** — the app keeps running with its window hidden, and comes back on the next activation or Dock click | Untouched |
 | **Version-mismatch restart** (brew upgrade) | Cold-spawned on the new daemon, in their last folder (same as above). The app toasts the version change (`tarmacd restarted: <from> → <to>`) when a first-visit board has lost terminals; otherwise the existing reconnect toast is what the user sees | Restored from `state.json` via `Msg::Restore` on reconnect |
 
@@ -2364,7 +2363,7 @@ Settled: do not propose these again or file them as missing.
   terminal card like any other view and decide key routing itself
   ([`designs/2610.0001_native_swift_ui.md`](designs/2610.0001_native_swift_ui.md)).
 - **Localised UI copy** (2026-11-14) — every string on screen (chips, tooltips,
-  panels, toasts, pills, restore cards) is English. Localisation will be a
+  panels, toasts, pills) is English. Localisation will be a
   separate plan. Until then, do not ship UI copy in another language, even
   when the discussion is in that language (the `coding-style` skill §2).
 - **Network hardening of HTML cards** (2026-11-11) — WebRTC, preconnect, DNS

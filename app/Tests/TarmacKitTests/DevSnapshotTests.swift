@@ -24,12 +24,6 @@ final class DevSnapshotTests: XCTestCase {
         )
     }
 
-    private func terminal(offerAfter events: [ResumeOffer.Event]) throws -> Terminal {
-        var t = terminal()
-        t.resume = DevSnapshot.Resume(offer: try ResumeOffer.fixture(after: events), prime: true)
-        return t
-    }
-
     private func term(_ terminal: Terminal? = nil, screenRect: CGRect? = nil, scroll: DevSnapshot.Scroll? = nil) -> Card
     {
         Card(
@@ -65,7 +59,6 @@ final class DevSnapshotTests: XCTestCase {
         contentOrigin: CGPoint? = nil,
         fonts: DevSnapshot.Fonts? = nil,
         theme: DevSnapshot.Theme? = nil,
-        restoreCard: RestoreCard? = nil,
         inbox: DevSnapshot.InboxFacts = DevSnapshot.InboxFacts(),
         hints: [DevSnapshot.Hint] = [],
         toasts: [String] = []
@@ -87,7 +80,6 @@ final class DevSnapshotTests: XCTestCase {
                     interfaceFace: "SystemMono-Regular", documentCSS: "system-ui", documentSize: 14
                 ),
             theme: theme ?? DevSnapshot.Theme(choice: .standard, inEffect: .dark, name: "breeze-dark"),
-            restoreCard: restoreCard,
             inbox: inbox,
             hints: hints,
             toasts: toasts
@@ -126,7 +118,7 @@ final class DevSnapshotTests: XCTestCase {
             snapshot.keys.sorted(),
             [
                 "active_element", "board_id", "cards", "content_origin", "focused_card", "fonts", "hints", "inbox",
-                "quit_guard", "restore_card", "theme", "toasts", "v", "viewport", "visibility",
+                "quit_guard", "theme", "toasts", "v", "viewport", "visibility",
             ]
         )
         XCTAssertEqual(snapshot["v"], 1)
@@ -294,18 +286,14 @@ final class DevSnapshotTests: XCTestCase {
 
     // MARK: - 2611.0011 "Dev snapshot reports offers" the resume and reopen offers
 
-    /// "Dev snapshot reports offers".
-    func testAResumeOfferIsReportedWithWhetherItIsArmed() throws {
-        let armed = try terminal(offerAfter: [.output(byteCount: 5)])
-        XCTAssertEqual(fields(facts(armed)["resume"])["armed"], true)
-        let waiting = try terminal(offerAfter: [])
-        XCTAssertEqual(
-            facts(waiting)["resume"],
-            [
-                "cmd": "echo HI", "armed": false, "queued": false, "title": "resume last agent session?",
-                "buttons": ["resume", "skip"],
-            ])
-        XCTAssertNil(facts(armed)["reopen"])
+    /// Spec 2612.0003 "Snapshot reports the guard".
+    func testSnapshotReportsTheGuard() {
+        var guarded = terminal()
+        guarded.resuming = AutoResume.guards(AutoResume.make(cmd: "claude --resume abc"))
+        XCTAssertEqual(facts(guarded)["resuming"], true)
+        XCTAssertNil(facts(guarded)["resume"])
+        XCTAssertNil(facts(terminal())["resuming"])
+        XCTAssertNil(fields(DevSnapshot.build(input()))["restore_card"])
     }
 
     /// "Dev snapshot reports offers".
@@ -313,35 +301,17 @@ final class DevSnapshotTests: XCTestCase {
         var dead = terminal(live: false, dead: true)
         dead.reopen = true
         XCTAssertEqual(facts(dead)["reopen"], true)
-        XCTAssertNil(facts(dead)["resume"])
+        XCTAssertNil(facts(dead)["resuming"])
     }
 
     /// "Dev snapshot reports offers".
     func testATerminalWithNoOfferHasNeither() {
         let plain = facts(terminal())
-        XCTAssertNil(plain["resume"])
+        XCTAssertNil(plain["resuming"])
         XCTAssertNil(plain["reopen"])
     }
 
     // MARK: - 2611.0015 "Dev snapshot reports panel chip and choices": the panel, the header chip, the choices and the toasts
-
-    /// "Dev snapshot reports panel chip and choices".
-    func testAQueuedAndAnArmedOfferAreReportedWithTheirPanel() throws {
-        let queued = try terminal(offerAfter: [.request])
-        XCTAssertEqual(
-            facts(queued)["resume"],
-            [
-                "cmd": "echo HI", "armed": false, "queued": true, "title": "resumes when the shell is ready",
-                "buttons": ["skip"],
-            ])
-        let armed = try terminal(offerAfter: [.output(byteCount: 5)])
-        XCTAssertEqual(
-            facts(armed)["resume"],
-            [
-                "cmd": "echo HI", "armed": true, "queued": false, "title": "resume last agent session?",
-                "buttons": ["⏎ resume", "esc skip"],
-            ])
-    }
 
     /// "Dev snapshot reports panel chip and choices".
     func testAHeaderChipIsReportedAsItsCommandAndNoChipHasNoKey() {
@@ -349,28 +319,6 @@ final class DevSnapshotTests: XCTestCase {
         chip.resumeChip = "echo HI"
         XCTAssertEqual(facts(chip)["resume_chip"], "echo HI")
         XCTAssertNil(facts(terminal())["resume_chip"])
-    }
-
-    /// "Dev snapshot reports panel chip and choices".
-    func testTheRestoreCardReportsItsChoicesOrNone() throws {
-        func card(resume: String?) throws -> RestoreCard {
-            try XCTUnwrap(
-                RestoreCard.make(
-                    plan: BoardRestore.Plan(
-                        terms: [
-                            BoardRestore.Term(
-                                termID: "a", frame: .zero, z: 0, spawn: SpawnRequest(cwd: "/a", succeeds: "A"),
-                                resume: resume)
-                        ],
-                        docs: [], droppedDocPaths: []
-                    )))
-        }
-        let choices = fields(
-            fields(DevSnapshot.build(input(restoreCard: try card(resume: "echo HI"))))["restore_card"])["choices"]
-        XCTAssertEqual(choices, ["⏎ resume all", "decide per card", "esc skip all"])
-        let none = fields(fields(DevSnapshot.build(input(restoreCard: try card(resume: nil))))["restore_card"])[
-            "choices"]
-        XCTAssertEqual(none, .array([]))
     }
 
     /// "Dev snapshot reports panel chip and choices".
@@ -757,11 +705,11 @@ final class DevSnapshotTests: XCTestCase {
     }
 
     /// #364: while an overlay holds first responder — the switcher, the
-    /// restore card, the inbox — the keys reach no card, and that is what is
+    /// inbox — the keys reach no card, and that is what is
     /// reported; the card it hands them back to is a separate fact.
     func testWhileAnOverlayHoldsTheKeysItIsTheOverlayAndNotTheCardBehindIt() {
         let terminal = DevSnapshot.KeyHolder.terminal(card: "t-1", hasSelection: false)
-        for overlay in [DevSnapshot.Overlay.switcher, .restoreCard, .inbox] {
+        for overlay in [DevSnapshot.Overlay.switcher, .inbox] {
             let held = Focus(responder: nil, overlay: overlay, overlayOwner: terminal)
             XCTAssertEqual(held, .overlay(overlay, returnsTo: .terminal(card: "t-1", hasSelection: false)))
             XCTAssertNil(held.card)
@@ -777,10 +725,8 @@ final class DevSnapshotTests: XCTestCase {
                 "card": .null, "tag": "DIALOG", "classes": ["tm-overlay", "inbox"], "selection_type": "None",
                 "overlay": "inbox", "returns_to": "t-1",
             ])
-        XCTAssertEqual(
-            fields(activeElement(.overlay(.restoreCard, returnsTo: .none)))["returns_to"], .null
-        )
-        XCTAssertEqual(fields(activeElement(.overlay(.restoreCard, returnsTo: .none)))["overlay"], "restore_card")
+        XCTAssertEqual(fields(activeElement(.overlay(.switcher, returnsTo: .none)))["returns_to"], .null)
+        XCTAssertEqual(fields(activeElement(.overlay(.switcher, returnsTo: .none)))["overlay"], "switcher")
     }
 
     /// An owner left over from an earlier opening says nothing once the
@@ -1057,27 +1003,12 @@ final class DevSnapshotTests: XCTestCase {
                 + #""interface":{"face":"SystemMono-Regular","saved":null},"#
                 + #""terminal":{"face":"SystemMono-Regular","saved":null,"size":16}},"#
                 + #""hints":[],"inbox":{"badge":"inbox","filter":"all","items":[],"open":false,"selected":null},"#
-                + #""quit_guard":null,"restore_card":null,"#
+                + #""quit_guard":null,"#
                 + #""theme":{"available":[],"choice":"dark","findings":[],"folder":"","in_effect":"dark","#
                 + #""name":"breeze-dark","refused":[]},"toasts":[],"v":1,"#
                 + #""viewport":{"cx":500,"cy":350,"view_rect":{"h":700,"w":1000,"x":24,"y":40},"zoom":1},"#
                 + #""visibility":"visible"}"#
         )
-    }
-
-    // MARK: - #358: the restore card
-
-    func testTheRestoreCardIsItsLinesWhileItIsUpAndNullOtherwise() throws {
-        let plan = BoardRestore.Plan(
-            terms: [BoardRestore.Term(termID: "a", frame: .zero, z: 0, spawn: SpawnRequest(cwd: "/a", succeeds: "A"))],
-            docs: [], droppedDocPaths: []
-        )
-        let card = try XCTUnwrap(RestoreCard.make(plan: plan))
-        XCTAssertEqual(
-            fields(DevSnapshot.build(input(restoreCard: card)))["restore_card"],
-            ["lines": ["✓ 1 terminal back in its folder"], "choices": []]
-        )
-        XCTAssertEqual(fields(DevSnapshot.build(input()))["restore_card"], .null)
     }
 
     // MARK: - 2611.0013 D18: the inbox and the pills

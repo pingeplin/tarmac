@@ -239,8 +239,8 @@ enum ChipMetrics {
 /// the text cut at the tail. The doc card's `← <terminal>` chip is neutral; a
 /// terminal's report chip takes its kind's colour (spec 2611.0009), so one
 /// form reads the same on every card kind. Display only, unless it is given an
-/// action: the `resume` chip and a resume panel's buttons (2611.0015) act on a
-/// release inside them, as `HeaderButton` does.
+/// action: the `resume` chip (2611.0015) acts on a release inside it, as
+/// `HeaderButton` does.
 @MainActor
 final class ChipView: PressControl, ThemeFollowing, FontFollowing {
     enum Tone: Equatable {

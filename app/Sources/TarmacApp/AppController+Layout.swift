@@ -33,15 +33,16 @@ extension AppController {
             return
         }
         if switching { mount(board) }
-        var card: RestoreCard?
+        var toast: RestoreToast?
         if firstVisit {
             board.didInitialRestore = true
             board.store.applyRestore(docs)
-            card = build(
+            toast = build(
                 board, tiles: tiles, docs: docs, viewport: viewport, liveTerms: Set(liveTerms), termRecords: termRecords
             )
         } else {
             reconcile(board, liveTerms: Set(liveTerms), replayFollows: firstOnConnection)
+            reopenLostToRestart(on: board, liveTerms: Set(liveTerms))
         }
         syncGrids(on: board)
         spawnPending(on: board)
@@ -57,51 +58,48 @@ extension AppController {
                 focusPrimeTerminal()
             }
         }
-        if let card { showRestoreCard(card) }
+        if let toast { rootView.toasts.show(title: toast.title, bodyLines: toast.lines) }
     }
 
-    /// #358: the card over the board until a choice, any key or a click closes it.
-    private func showRestoreCard(_ card: RestoreCard) {
-        restoreCard = card
-        rootView.setRestoreCard(card)
-        rootView.layoutSubtreeIfNeeded()
-        rootView.restoreCard.takeKeys()
-    }
-
-    /// 2611.0015 D1, D4, D5: `resume all` requests each offer of the board,
-    /// which runs now or at its card's first output; `skip all` skips each;
-    /// `decide per card` leaves them. Then the card closes.
-    func chooseOnRestoreCard(_ action: RestoreCard.Choice.Action) {
-        let event: ResumeOffer.Event? =
-            switch action {
-            case .resumeAll: .request
-            case .skipAll: .skip
-            case .perCard: nil
-            }
-        if let event {
-            for termID in activeBoard.sessionOrder {
-                guard let s = activeBoard.sessions[termID], s.resumeOffer != nil else { continue }
-                stepResume(s, event)
+    /// The active board's cards lost to a daemon restart reopen in place and
+    /// resume (2612.0003 D5, D8); a stale restore reopens nothing (D9). Then
+    /// the prime, the selection and the keys (D10), read before the loop:
+    /// removing a card clears its selection and hands its keys to the board.
+    /// On a switch `finishArrive` decides the keys, as for any arrival. The
+    /// viewport does not move.
+    private func reopenLostToRestart(on board: Board, liveTerms: Set<String>) {
+        let ids = ReconnectRestore.toReopen(board.reconnectTerms, liveTerms: liveTerms)
+        guard !ids.isEmpty else { return }
+        let selected: String? = if case .term(let id)? = focusedCardID { id } else { nil }
+        let keys = keysAt
+        var reopened: [(dead: String, successor: String)] = []
+        for id in ids {
+            let reopen = ReconnectRestore.reopen(record: board.termRecords[id], deadID: id)
+            guard let fresh = replaceDead(id, spawn: reopen.spawn, resume: reopen.resume, on: board) else { continue }
+            reopened.append((id, fresh.termID))
+        }
+        spawnPending(on: board)
+        let after = ReconnectRestore.afterReopen(reopened: reopened, selected: selected, keys: keys)
+        if let select = after.select { board.view.select(.term(select)) }
+        if let prime = after.prime {
+            if after.takeKeys, !switching {
+                setPrime(prime)
+            } else {
+                board.primeTermID = prime
+                updatePrimacy(on: board)
             }
         }
-        closeRestoreCard()
-    }
-
-    func closeRestoreCard() {
-        restoreCard = nil
-        // Before the view is hidden: hiding the first responder hands the keys
-        // to the window, and there would be nothing left to give back.
-        rootView.restoreCard.returnKeys(fallback: activeBoard.primeTerminalView ?? rootView.board)
-        rootView.setRestoreCard(nil)
+        persistLayout(for: board)
+        refreshSwitcherIfOpen()
     }
 
     /// First visit: the board's cards are exactly what `BoardRestore.plan` says.
     /// The placeholder terminal the board showed until now never spawned, so
-    /// dropping it orphans nothing. Returns the restore card the plan gives.
+    /// dropping it orphans nothing. Returns the toast the plan gives.
     private func build(
         _ board: Board, tiles: [LayoutTile], docs: [RestoreDoc], viewport: BoardViewport?, liveTerms: Set<String>,
         termRecords: [String: TermRecord]
-    ) -> RestoreCard? {
+    ) -> RestoreToast? {
         for termID in board.sessionOrder {
             scrollback.unmount(termID)
             termIndex.remove(termID: termID)
@@ -155,12 +153,12 @@ extension AppController {
         // The ids minted for cold spawns are not on disk yet, and a relaunch
         // can only re-bind a shell whose id its tile carries.
         persistLayout(for: board)
-        return RestoreCard.make(plan: plan)
+        return RestoreToast.make(plan: plan)
     }
 
     /// The toast for terminals that a daemon replaced on a version mismatch
     /// took with it (`RestartNotice`), once per connection. What was restored
-    /// is the restore card's (#358), not the toast's.
+    /// is `RestoreToast`'s.
     private func notifyRestored(tiles: [LayoutTile], liveTerms: Set<String>) {
         guard
             let notice = RestartNotice.make(
@@ -176,9 +174,10 @@ extension AppController {
 
     /// A restore for a board that is already built (`ReconnectRestore`):
     /// terminals the daemon still owns stay as they are, the rest become dead
-    /// cards, and nothing is respawned. A daemon restart is announced once and
-    /// takes every other board's terminals with it, since only the active board
-    /// is sent a restore.
+    /// cards, and nothing is respawned here. A daemon restart is announced
+    /// once and takes every other board's terminals with it, since only the
+    /// active board is sent a restore; every card it took is marked
+    /// `lostToRestart` (2612.0003 D7), before `markLost` persists the layout.
     private func reconcile(_ board: Board, liveTerms: Set<String>, replayFollows: Bool) {
         for (termID, s) in board.sessions {
             if let cwd = board.termRecords[termID]?.lastCwd { s.lastCwd = cwd }
@@ -188,20 +187,21 @@ extension AppController {
             }
         }
         let outcome = ReconnectRestore.reconcile(
-            board.reconnectTerms, liveTerms: liveTerms, replayFollows: replayFollows)
+            board.reconnectTerms, liveTerms: liveTerms, replayFollows: replayFollows,
+            anyBoardRunning: boardMetas.contains { ($0.running ?? 0) > 0 })
+        for termID in outcome.restartLost { board.sessions[termID]?.lostToRestart = true }
         markLost(outcome.lost, on: board)
-        let offered = offerReopens(on: board)
+        offerReopens(on: board)
         if outcome.daemonRestarted, !daemonSession.restartNotified {
             daemonSession.restartNotified = true
-            let reopenable = outcome.lost.filter(offered.contains).count
             rootView.toasts.show(
-                title: ReconnectRestore.restartToastTitle,
-                bodyLines: [ReconnectRestore.restartToastBody(reopenable: reopenable)]
-            )
+                title: ReconnectRestore.restartToastTitle, bodyLines: [ReconnectRestore.restartToastBody])
         }
         if outcome.daemonRestarted {
             for other in boards.values where other !== board {
-                markLost(ReconnectRestore.lostToRestart(other.reconnectTerms), on: other)
+                let lost = ReconnectRestore.lostToRestart(other.reconnectTerms)
+                for termID in lost { other.sessions[termID]?.lostToRestart = true }
+                markLost(lost, on: other)
             }
         }
         // The daemon is about to send these terminals' rings again; holding its
@@ -250,7 +250,8 @@ extension AppController {
         let terms = board.sessionOrder.compactMap { termID -> LayoutTiles.TermInput? in
             guard let card = board.view.card(.term(termID)) else { return nil }
             return LayoutTiles.TermInput(
-                termID: termID, frame: card.worldFrame.rect, z: Double(card.worldFrame.z), dead: card.dead
+                termID: termID, frame: card.worldFrame.rect, z: Double(card.worldFrame.z), dead: card.dead,
+                lostToRestart: board.sessions[termID]?.lostToRestart ?? false
             )
         }
         let docs = board.boardDocPaths.compactMap { path -> LayoutTiles.DocInput? in

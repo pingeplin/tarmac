@@ -93,6 +93,15 @@ fn help_documents_resume() {
     assert!(out.stdout.contains("`report` or `resume` ran outside a"), "{}", out.stdout);
 }
 
+// Spec 2612.0003: after a restart the command runs by itself, with no key.
+#[test]
+fn help_says_a_resume_command_runs_by_itself_after_a_restart() {
+    let out = help_containing(&["run a command in this terminal after a restart", "runs it there by itself"]);
+    assert!(!out.stdout.contains("press Return"), "{}", out.stdout);
+    assert!(!GUIDE.contains("restore card"), "{GUIDE}");
+    assert!(GUIDE.contains("with no key press"), "{GUIDE}");
+}
+
 // Spec 2611.0012: the three verbs, `--term` with no doc changes, and 124.
 #[test]
 fn help_documents_terms_events_and_wait() {

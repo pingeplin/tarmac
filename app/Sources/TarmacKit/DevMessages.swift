@@ -29,8 +29,9 @@ public enum DevRequest: Equatable, Sendable {
     /// `boardID: nil` makes a new board; otherwise switch to that one. Both answer once
     /// the app's active board has changed.
     case board(boardID: String?)
-    /// Click a control (spec 2611.0015 D16). `card: nil` is the restore card,
-    /// as it is the board for `focus`. The app checks `control`'s name.
+    /// Click a control (spec 2611.0015 D16). The app checks `control`'s name,
+    /// and refuses an absent `card` (2612.0003: no target without one has
+    /// controls); the key stays optional on the wire.
     case click(card: String?, control: String)
     /// A verb this build does not know. A value rather than a decode error, so
     /// the app can answer "unsupported" instead of dropping the frame.

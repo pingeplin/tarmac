@@ -46,7 +46,7 @@ DEV_ENV := TARMAC_SOCKET="$(DEV_SOCKET)" \
 	TARMAC_CONFIG_DIR="$(DEV_DIR)/config"
 # `make run SHELL_GATE=1` (#380): each shell of the channel starts through
 # scripts/qa/gate-shell.sh, which holds it while $(SHELL_GATE_FILE) exists, so
-# `make qa-resume CASE=before-output` can act before a shell's first output.
+# `make qa-resume CASE=guard` can act before a shell's first output.
 # TARMAC_QA_SHELL comes first: a gated terminal already has one, and its SHELL
 # is the gate script.
 SHELL_GATE_FILE := $(DEV_DIR)/shell-gate
@@ -193,10 +193,10 @@ qa-quit: core
 	CASE="$(CASE)" \
 	node $(ROOT)/scripts/qa/quit.mjs
 
-# Resume after a restart (spec 2611.0011 "QA runner drives the stand-in scenario", 2611.0015 D15): it kills the dev
+# Auto-resume after a restart (spec 2612.0003): it kills the dev
 # daemon by the pid that holds its socket, so every dev terminal ends; `make run`
 # again after. One CASE per run.
-qa-resume: CASE ?= reopen
+qa-resume: CASE ?= restart
 qa-resume: core
 	$(DEV_ENV) \
 	TARMAC_QA_SHELL_GATE="$(SHELL_GATE_FILE)" \

@@ -15,12 +15,6 @@ extension DevSnapshot {
             "quit_guard": input.quitGuard.map(quitGuard) ?? .null,
             "fonts": fonts(input.fonts),
             "theme": theme(input.theme),
-            "restore_card": input.restoreCard.map { card in
-                [
-                    "lines": .array(card.lines.map { .string($0.string) }),
-                    "choices": .array(card.choices.map { .string($0.text) }),
-                ]
-            } ?? .null,
             "inbox": inbox(input.inbox),
             "toasts": .array(input.toasts.map(JSONValue.string)),
             "hints": .array(
@@ -100,15 +94,10 @@ extension DevSnapshot {
                 "scrollback_tail": .string(terminal.scrollbackTail),
                 "cursor_row": .number(Double(terminal.cursorRow)),
             ]
-            // Present only with an offer (2611.0011) or a chip (2611.0015): a
-            // terminal with none keeps its seven keys.
-            if let resume = terminal.resume {
-                let panel = resume.panel
-                term["resume"] = [
-                    "cmd": .string(panel.command), "armed": .bool(resume.armed), "queued": .bool(resume.queued),
-                    "title": .string(panel.title), "buttons": .array(panel.buttons.map { .string($0.text) }),
-                ]
-            }
+            // Present only while the guard holds (2612.0003), the dead card
+            // offers a reopen (2611.0011) or the header shows a chip
+            // (2611.0015): a terminal with none keeps its seven keys.
+            if terminal.resuming { term["resuming"] = true }
             if terminal.reopen { term["reopen"] = true }
             if let chip = terminal.resumeChip { term["resume_chip"] = .string(chip) }
             fields["term"] = .object(term)

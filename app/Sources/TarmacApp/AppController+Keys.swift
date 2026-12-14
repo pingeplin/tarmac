@@ -65,8 +65,6 @@ extension AppController {
         let terminal = focusedTerminal
         let focused = terminal.flatMap(session(of:))
         let action = KeyLadder.decide(press, keyFacts(terminal: terminal, focused: focused))
-        if let focused { focused.afterRun = KeyLadder.afterRun(was: focused.afterRun, press: press, action: action) }
-        afterRestoreCard = KeyLadder.afterRestoreCard(was: afterRestoreCard, press: press, action: action)
         switch action {
         case .passThrough:
             return false
@@ -91,14 +89,10 @@ extension AppController {
             // the keyboard by then.
             returnKeys()
             return false
-        case .runResume:
-            if let focused { runResume(focused) }
         case .reopenDead:
             if let focused { reopenDead(focused.termID) }
         case .swallow:
             break
-        case .restoreCard(let action):
-            chooseOnRestoreCard(action)
         case .toggleInbox:
             toggleInbox()
         case .inboxKey:
@@ -125,19 +119,12 @@ extension AppController {
                 selectedIsDoc: selectedIsDoc
             ),
             offer: focused.map(keyOffer) ?? .none,
-            afterRun: focused?.afterRun ?? false,
-            restoreCard: restoreCard?.choices.map(\.action),
-            afterRestoreCard: afterRestoreCard,
             inboxOpen: inboxOpen
         )
     }
 
     /// What the terminal with the keys offers, for the key ladder.
     private func keyOffer(_ s: TerminalSession) -> KeyLadder.Offer {
-        if let offer = s.resumeOffer {
-            if offer.queued { return .resumeQueued }
-            return offer.armed(prime: isPrime(s, on: activeBoard)) ? .resumeArmed : .resumeIdle
-        }
         let dead = activeBoard.view.card(.term(s.termID))?.dead == true
         guard dead, s.deadOffer != nil else { return .none }
         return DeadCardOffer.returnKey(endedAt: s.endedAt, now: Date())
@@ -166,6 +153,22 @@ extension AppController {
         guard let body = activeBoard.view.card(id)?.htmlBody, let responder = window?.firstResponder as? NSView
         else { return (true, false) }
         return (true, body.documentHoldsKeys(responder))
+    }
+
+    /// Where the keyboard is, for the reopens of a restore (2612.0003 D10):
+    /// a terminal, the board (or nothing), or anything else — a document, a
+    /// console, an overlay, the switcher, the inbox.
+    var keysAt: ReconnectRestore.KeysAt {
+        let terminal = focusedTerminal
+        switch keyHolder(terminal: terminal, documentHoldsKeys: borrowedCard.documentHoldsKeys) {
+        case .terminal:
+            return terminal.flatMap(session(of:)).map { .terminal($0.termID) } ?? .other
+        case .document, .console:
+            return .other
+        case .host:
+            let responder = window?.firstResponder
+            return responder == nil || responder === window || responder === rootView.board ? .board : .other
+        }
     }
 
     /// Who holds keyboard focus.

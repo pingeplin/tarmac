@@ -17,14 +17,18 @@ public enum LayoutTiles {
         public var termID: String
         public var frame: CGRect
         public var z: Double
-        /// Exited and hold-open placeholders are never persisted.
+        /// Exited and hold-open placeholders are not persisted ...
         public var dead: Bool
+        /// ... unless a daemon restart took them (spec 2612.0003, D13): the
+        /// next launch cold-spawns such a tile and resumes it.
+        public var lostToRestart: Bool
 
-        public init(termID: String, frame: CGRect, z: Double, dead: Bool) {
+        public init(termID: String, frame: CGRect, z: Double, dead: Bool, lostToRestart: Bool = false) {
             self.termID = termID
             self.frame = frame
             self.z = z
             self.dead = dead
+            self.lostToRestart = lostToRestart
         }
     }
 
@@ -92,11 +96,11 @@ public enum LayoutTiles {
 
     private static let zLimit = 2_000_000_000.0
 
-    /// Surviving terminals first (dead ones excluded), then board docs sorted by
-    /// path — by UTF-16 code unit, the order the persisted state was written in —
-    /// for a deterministic list.
+    /// Surviving terminals first (dead ones excluded, but for those lost to a
+    /// restart), then board docs sorted by path — by UTF-16 code unit, the
+    /// order the persisted state was written in — for a deterministic list.
     public static func build(terms: [TermInput], docs: [DocInput]) -> [LayoutTile] {
-        let termTiles = terms.filter { !$0.dead }.map { term in
+        let termTiles = terms.filter { !$0.dead || $0.lostToRestart }.map { term in
             LayoutTile(
                 kind: "term",
                 x: Double(term.frame.origin.x), y: Double(term.frame.origin.y),

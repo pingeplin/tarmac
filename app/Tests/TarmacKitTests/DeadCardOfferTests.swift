@@ -1,7 +1,8 @@
 import TarmacKit
 import XCTest
 
-/// 2611.0011 "Dead card offer shows folder and command", "Reopen succeeds the dead id": what a dead card offers, and what its reopen spawns.
+/// 2611.0011 "Dead card offer shows folder and command", "Reopen succeeds the dead id" (amended by 2612.0003: no
+/// command line): what a dead card offers, and what its reopen spawns.
 final class DeadCardOfferTests: XCTestCase {
     private let home = "/Users/u"
 
@@ -26,18 +27,24 @@ final class DeadCardOfferTests: XCTestCase {
         XCTAssertEqual(atHome.lines, ["reopen here  ⏎", "in ~"])
     }
 
-    /// 2611.0011 "Dead card offer shows folder and command" and 2611.0015 "Dead card text has no refresh glyph": plain words, and `↻` only ever means
-    /// refresh.
-    func testASafeResumeAddsAThirdLineInPlainWordsWithNoRefreshGlyph() throws {
+    /// Spec 2612.0003 "Dead card strip has no command line" (D12): a card
+    /// lost to a restart reopens by itself, so no strip names a command.
+    func testDeadCardStripHasNoCommandLine() throws {
         let offer = try makeOffer("/Users/u/w", resume: "claude --resume 3f2a1b9c-0000-4000-8000-000000000000")
-        XCTAssertEqual(offer.lines, ["reopen here  ⏎", "in ~/w", "then offers: claude --resume 3f2a…"])
-        XCTAssertFalse(offer.lines.contains { $0.contains("↻") })
+        XCTAssertEqual(offer.lines, ["reopen here  ⏎", "in ~/w"])
     }
 
-    /// "Dead card offer shows folder and command".
+    /// A record with only a command is still offered (the nil rule), with no line for it.
     func testAResumeAloneIsOfferedWithNoFolderLine() throws {
         let offer = try makeOffer(nil, resume: "echo HI")
-        XCTAssertEqual(offer.lines, ["reopen here  ⏎", "then offers: echo HI"])
+        XCTAssertEqual(offer.lines, ["reopen here  ⏎"])
+    }
+
+    /// Spec 2612.0003 "Self-exited dead card keeps the manual strip".
+    func testSelfExitedDeadCardKeepsTheManualStrip() throws {
+        let offer = try XCTUnwrap(
+            DeadCardOffer.make(record: nil, endedHere: true, lastCwd: "/Users/u/w", home: "/Users/u"))
+        XCTAssertEqual(offer.lines, ["reopen here  ⏎", "in ~/w"])
     }
 
     /// "Dead card offer shows folder and command".
@@ -53,23 +60,20 @@ final class DeadCardOfferTests: XCTestCase {
     func testARefusedResumeIsLeftOutOfAFolderOffer() throws {
         let offer = try makeOffer("/w", resume: "echo a\necho b")
         XCTAssertEqual(offer.lines, ["reopen here  ⏎", "in /w"])
-        XCTAssertNil(DeadCardOffer.reopen(offer, deadID: "T").resume)
     }
 
     // MARK: "Reopen succeeds the dead id"
 
     /// "Reopen succeeds the dead id".
-    func testReopenSucceedsTheDeadIdInItsFolderAndCarriesTheResume() throws {
+    func testReopenSucceedsTheDeadIdInItsFolder() throws {
         let offer = try makeOffer("/w", resume: "echo HI")
-        let reopen = DeadCardOffer.reopen(offer, deadID: "T")
-        XCTAssertEqual(reopen.spawn, SpawnRequest(cwd: "/w", succeeds: "T"))
-        XCTAssertEqual(reopen.resume, "echo HI")
+        XCTAssertEqual(DeadCardOffer.reopen(offer, deadID: "T"), SpawnRequest(cwd: "/w", succeeds: "T"))
     }
 
     /// "Reopen succeeds the dead id".
     func testReopenWithNoFolderStillSucceedsTheDeadId() throws {
         let offer = try makeOffer(nil, resume: "echo HI")
-        XCTAssertEqual(DeadCardOffer.reopen(offer, deadID: "T").spawn, SpawnRequest(cwd: nil, succeeds: "T"))
+        XCTAssertEqual(DeadCardOffer.reopen(offer, deadID: "T"), SpawnRequest(cwd: nil, succeeds: "T"))
     }
 
     // MARK: #412: a card that ended in this run
@@ -95,15 +99,19 @@ final class DeadCardOfferTests: XCTestCase {
     /// app saw, so the reopen asks for no folder and the daemon picks it.
     func testACardThatEndedHereReopensInTheDaemonsFolder() throws {
         let offer = try endedHere("/Users/u/b")
-        XCTAssertEqual(DeadCardOffer.reopen(offer, deadID: "T").spawn, SpawnRequest(cwd: nil, succeeds: "T"))
+        XCTAssertEqual(DeadCardOffer.reopen(offer, deadID: "T"), SpawnRequest(cwd: nil, succeeds: "T"))
     }
 
-    /// The daemon drops a terminal's resume command at its end (2611.0011 D3).
-    func testACardThatEndedHereOffersNoCommand() throws {
-        let offer = try endedHere("/Users/u/b")
-        XCTAssertNil(offer.resume)
-        XCTAssertNil(DeadCardOffer.reopen(offer, deadID: "T").resume)
-        XCTAssertFalse(offer.lines.contains { $0.hasPrefix("then offers:") })
+    func testAReopenOfACardThatEndedHereResumesNothing() {
+        let record = TermRecord(lastCwd: "/Users/u/b", resume: ResumeRecord(cmd: "claude --resume abc"))
+        XCTAssertNil(DeadCardOffer.resume(record: record, endedHere: true))
+    }
+
+    func testAReopenOfACardFoundDeadResumesItsRecordsCheckedCommand() {
+        let record = TermRecord(lastCwd: "/Users/u/b", resume: ResumeRecord(cmd: "claude --resume abc"))
+        XCTAssertEqual(DeadCardOffer.resume(record: record, endedHere: false), "claude --resume abc")
+        let refused = TermRecord(lastCwd: nil, resume: ResumeRecord(cmd: "a\nb"))
+        XCTAssertNil(DeadCardOffer.resume(record: refused, endedHere: false))
     }
 
     func testACardFoundDeadAtARestoreIsOfferedItsRecordUnchanged() {

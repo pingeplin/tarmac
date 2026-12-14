@@ -52,15 +52,12 @@ public enum DevRouting {
         public var activeBoardID: String
         /// Every board the app knows, as the daemon's last `board_list` named them.
         public var boardIDs: [String]
-        /// The restore card's choices while it is up; nil while it is not.
-        public var restoreCard: [RestoreCard.Choice.Action]?
 
         public init(
             cards: [Card], keyboardFocusCard: String?, borrowedCard: String?, zoom: CGFloat, center: CGPoint,
             viewSize: CGSize,
-            activeBoardID: String, boardIDs: [String], restoreCard: [RestoreCard.Choice.Action]? = nil
+            activeBoardID: String, boardIDs: [String]
         ) {
-            self.restoreCard = restoreCard
             self.activeBoardID = activeBoardID
             self.boardIDs = boardIDs
             self.cards = cards
@@ -106,9 +103,8 @@ public enum DevRouting {
         case activeBoard(String)
         case switchBoard(to: String)
         case createBoard(from: String)
-        /// Press and release `control` of the card, or of the restore card
-        /// when `card` is nil.
-        case click(card: String?, control: DevClick.Control)
+        /// Press and release `control` of the card.
+        case click(card: String, control: DevClick.Control)
         case refused(DevError)
     }
 
@@ -184,32 +180,19 @@ public enum DevRouting {
         }
     }
 
-    /// The name first: it is a property of the request, so it comes before any
-    /// look-up. A modal restore card covers every card control, present or
-    /// not. An absent control is a fact no zoom changes, so it comes before
-    /// `card_hidden`.
+    /// The card and the name first: they are properties of the request, so
+    /// they come before any look-up. No target without a card has controls
+    /// (spec 2612.0003). An absent control is a fact no zoom changes, so it
+    /// comes before `card_hidden`.
     private static func click(_ id: String?, _ name: String, in context: Context) -> Route {
-        let names = DevClick.controls(of: id == nil ? .restoreCard : .card)
-        guard let control = DevClick.Control(rawValue: name), names.contains(control) else {
-            let set = names.map(\.rawValue).joined(separator: ", ")
-            let target = id == nil ? "the restore card" : "a card"
-            return .refused(DevError(.badRequest, "\(target) has no control `\(name)`; it has \(set)"))
-        }
-        guard let id else {
-            let present = context.restoreCard.map(DevClick.present(restoreChoices:)) ?? []
-            guard present.contains(control) else { return noSuchControl(card: nil, control, present: present) }
-            return .click(card: nil, control: control)
+        guard let id else { return .refused(DevError(.badRequest, "a click names a card: nothing else has controls")) }
+        guard let control = DevClick.Control(rawValue: name) else {
+            let set = DevClick.Control.allCases.map(\.rawValue).joined(separator: ", ")
+            return .refused(DevError(.badRequest, "a card has no control `\(name)`; it has \(set)"))
         }
         return onCard(id, in: context) { card in
             guard card.kind == .term else {
                 return refused(.unsupportedCardKind, "only a terminal card has these controls", card: id)
-            }
-            guard context.restoreCard == nil else {
-                return .refused(
-                    DevError(
-                        .controlCovered, "the restore card covers every card; click one of its controls first",
-                        extra: ["card": .string(id), "control": .string(name)]
-                    ))
             }
             guard card.controls.contains(control) else {
                 return noSuchControl(card: id, control, present: card.controls)
@@ -222,13 +205,12 @@ public enum DevRouting {
         }
     }
 
-    private static func noSuchControl(card: String?, _ control: DevClick.Control, present: [DevClick.Control]) -> Route
-    {
+    private static func noSuchControl(card: String, _ control: DevClick.Control, present: [DevClick.Control]) -> Route {
         .refused(
             DevError(
                 .noSuchControl, "that control is not showing now",
                 extra: [
-                    "card": card.map(JSONValue.string) ?? .null, "control": .string(control.rawValue),
+                    "card": .string(card), "control": .string(control.rawValue),
                     "present": .array(present.map { .string($0.rawValue) }),
                 ]
             ))

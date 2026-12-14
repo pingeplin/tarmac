@@ -335,8 +335,8 @@ final class CardView: NSView, ThemeFollowing {
     /// above this card; nil when it offers nothing.
     private(set) var offerStrip: OfferStripView?
 
-    /// Shows a dead card's `lines` in the offer strip, a button that calls
-    /// `onPress`, or takes the strip away with nil.
+    /// Shows `lines` in the offer strip, a button that calls `onPress` when
+    /// there is one, or takes the strip away with nil.
     func setOffer(lines: [String]?, onPress: (() -> Void)? = nil) {
         guard let lines else {
             offerStrip?.removeFromSuperview()
@@ -346,14 +346,6 @@ final class CardView: NSView, ThemeFollowing {
         let strip = showOfferStrip()
         strip.show(lines: lines)
         strip.onPress = onPress
-        placeOfferStrip()
-    }
-
-    /// Shows the resume panel (2611.0015 D9) in the offer strip.
-    func setOffer(panel: ResumePanel.Model, onChoice: @escaping (ResumePanel.Choice) -> Void) {
-        let strip = showOfferStrip()
-        strip.show(panel, onChoice: onChoice)
-        strip.onPress = nil
         placeOfferStrip()
     }
 

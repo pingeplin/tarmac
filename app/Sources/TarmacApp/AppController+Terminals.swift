@@ -109,44 +109,51 @@ extension AppController {
     /// terminal answers a program by itself (DA1, a cursor report, a focus
     /// report). A dead or unspawned terminal has no PTY to send to.
     ///
-    /// Any user byte that reaches the PTY drops a resume offer (2611.0011,
-    /// D9); the engine's own answers do not.
+    /// While a card is resuming its user bytes are dropped, not held
+    /// (2612.0003 D3): sent after the command they would reach the agent. The
+    /// engine's own answers still go: a shell can wait for one before its
+    /// first output.
     func terminalDidSend(termID: String, _ bytes: Data, source: InputSource) {
         guard let s = session(ofTerm: termID), s.reachable else { return }
-        if source == .user, s.resumeOffer != nil { stepResume(s, .userInput) }
+        if source == .user, AutoResume.guards(s.autoResume) { return }
         client.input(termID: termID, bytes: bytes, typed: source == .user)
         if source == .user { clearBell(termID: termID) }
     }
 
-    // MARK: - Resume and reopen (2611.0011)
+    // MARK: - Resume and reopen (2611.0011, 2612.0003)
 
-    /// Feeds `event` to `s`'s resume offer, performs its effect, and shows
-    /// what is left of it. A run goes as typed input, which the daemon takes
-    /// as the first key that drops the record (D6). A skip sends no byte, so
-    /// it asks the daemon to drop the record (2611.0015 D4).
-    func stepResume(_ s: TerminalSession, _ event: ResumeOffer.Event) {
-        let (offer, effect) = ResumeOffer.step(s.resumeOffer, event)
-        let changed = offer != s.resumeOffer
-        s.resumeOffer = offer
+    /// Feeds `event` to `s`'s auto-resume and performs its effect. A run goes
+    /// as typed input, which the daemon takes as the first key that drops the
+    /// record (2611.0011 D6). A give-up sends nothing: the record stays, and
+    /// the chip still copies it.
+    func stepResume(_ s: TerminalSession, _ event: AutoResume.Event) {
+        let wasGuarded = AutoResume.guards(s.autoResume)
+        let (state, effect) = AutoResume.step(s.autoResume, event)
+        s.autoResume = state
         switch effect {
         case .run(let bytes)?: client.input(termID: s.termID, bytes: bytes, typed: true)
-        case .skip?: client.send(.resume(termID: s.termID, cmd: nil))
+        case .giveUp?: rootView.toasts.show(title: AutoResume.giveUpTitle, bodyLines: AutoResume.giveUpLines)
         case nil: break
         }
-        if changed, let (_, board) = anySession(s.termID) { refreshOffer(s, on: board) }
+        if wasGuarded != AutoResume.guards(state), let (_, board) = anySession(s.termID) {
+            refreshOffer(s, on: board)
+        }
     }
 
-    /// A click on a panel's button (2611.0015 D3, O10): `resume` selects its
-    /// card, which makes it prime, then requests the run; `skip` leaves the
-    /// selection. Neither moves the viewport.
-    private func choose(_ choice: ResumePanel.Choice, for termID: String) {
-        guard let (s, _) = anySession(termID) else { return }
-        switch choice {
-        case .resume:
-            select(.term(termID))
-            stepResume(s, .request)
-        case .skip:
-            stepResume(s, .skip)
+    /// The clock of a resume's deadline: monotonic, as the dispatch timer's
+    /// is, so a wall-clock step back cannot leave the deadline unmet with no
+    /// timer left to try again.
+    private static func resumeClock() -> Date {
+        Date(timeIntervalSinceReferenceDate: ProcessInfo.processInfo.systemUptime)
+    }
+
+    /// Steps `s`'s deadline once, a margin after `timeout`, on `resumeClock`.
+    private func scheduleResumeDeadline(_ s: TerminalSession) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + AutoResume.timeout + 0.1) { [weak self, weak s] in
+            MainActor.assumeIsolated {
+                guard let self, let s, AutoResume.guards(s.autoResume) else { return }
+                self.stepResume(s, .deadline(now: Self.resumeClock()))
+            }
         }
     }
 
@@ -173,17 +180,8 @@ extension AppController {
         setRecordedResume(s, ResumeCommand.accepted(cmd), on: board)
     }
 
-    /// Return on the focused terminal's armed offer (`.runResume`).
-    func runResume(_ s: TerminalSession) {
-        stepResume(s, .returnKey(prime: isPrime(s, on: activeBoard)))
-    }
-
-    func isPrime(_ s: TerminalSession, on board: Board) -> Bool {
-        board.hasLivePrime && board.primeTermID == s.termID
-    }
-
-    /// Shows what `s`'s card offers: the resume panel, a dead card's reopen
-    /// strip, or nothing, and the header's `resume` chip.
+    /// Shows what `s`'s card offers: the `resuming…` line, a dead card's
+    /// reopen strip, or nothing, and the header's `resume` chip.
     func refreshOffer(_ s: TerminalSession, on board: Board) {
         guard let card = board.view.card(.term(s.termID)) else { return }
         let chip = ResumeHeaderChip.model(cmd: s.recordedResume, dead: card.dead)
@@ -191,11 +189,8 @@ extension AppController {
             guard let chip else { return }
             self?.copyResumeCommand(chip.toolTip)
         }
-        if let offer = s.resumeOffer {
-            let termID = s.termID
-            card.setOffer(panel: ResumePanel.model(offer: offer, prime: isPrime(s, on: board))) { [weak self] choice in
-                self?.choose(choice, for: termID)
-            }
+        if AutoResume.guards(s.autoResume) {
+            card.setOffer(lines: [AutoResume.resumingLine])
         } else if card.dead, let offer = s.deadOffer {
             let termID = s.termID
             card.setOffer(lines: offer.lines, onPress: { [weak self] in self?.reopenDead(termID) })
@@ -204,18 +199,13 @@ extension AppController {
         }
     }
 
-    /// Gives each dead card of `board` its offer after a restore; the ids of
-    /// the cards that got one.
-    @discardableResult
-    func offerReopens(on board: Board) -> Set<String> {
-        var offered: Set<String> = []
+    /// Gives each dead card of `board` its offer after a restore.
+    func offerReopens(on board: Board) {
         for termID in board.sessionOrder {
             guard let s = board.sessions[termID], board.view.card(.term(termID))?.dead == true else { continue }
             s.deadOffer = deadOffer(s, on: board)
-            if s.deadOffer != nil { offered.insert(termID) }
             refreshOffer(s, on: board)
         }
-        return offered
     }
 
     func deadOffer(_ s: TerminalSession, on board: Board) -> DeadCardOffer.Offer? {
@@ -225,28 +215,36 @@ extension AppController {
         )
     }
 
-    /// Replaces the dead card `termID` in place with a cold spawn in its
-    /// folder that succeeds it, offering its resume command. Nothing is sent
-    /// for the dead id: the spawn's `succeeds` moves its record. The new card
-    /// takes the keys before the next key event, so a repeat of the same
-    /// Return meets its facts (`.swallow`).
+    /// Return or a press on a dead card's strip: it reopens in place, selected,
+    /// prime and with the keys before the next key event, so a repeat of the
+    /// same Return meets the new card's facts. Its successor resumes what
+    /// `DeadCardOffer.resume` gives.
     func reopenDead(_ termID: String) {
         let board = activeBoard
-        guard let s = board.sessions[termID], let offer = s.deadOffer,
-            let card = board.view.card(.term(termID)), card.dead
+        guard let s = board.sessions[termID], let offer = s.deadOffer else { return }
+        let resume = DeadCardOffer.resume(record: board.termRecords[termID], endedHere: s.endedAt != nil)
+        guard
+            let fresh = replaceDead(
+                termID, spawn: DeadCardOffer.reopen(offer, deadID: termID), resume: resume, on: board)
         else { return }
-        let frame = card.worldFrame
-        let reopen = DeadCardOffer.reopen(offer, deadID: termID)
-        removeTerminalCard(termID, on: board)
-        board.termRecords[termID] = nil
-        let fresh = addTerminal(
-            BootTerminal.mint(), frame: frame, spawn: reopen.spawn, resume: reopen.resume, on: board)
-        setRecordedResume(fresh, reopen.resume, on: board)
         board.view.select(.term(fresh.termID))
         setPrime(fresh.termID)
         spawnPending(on: board)
         persistLayout(for: board)
         refreshSwitcherIfOpen()
+    }
+
+    /// Replaces the dead card `deadID` in place with a cold spawn that
+    /// succeeds it and resumes `resume`. Nothing is sent for the dead id: the
+    /// spawn's `succeeds` moves its record. The spawn is not sent here.
+    func replaceDead(_ deadID: String, spawn: SpawnRequest, resume: String?, on board: Board) -> TerminalSession? {
+        guard let card = board.view.card(.term(deadID)), card.dead else { return nil }
+        let frame = card.worldFrame
+        removeTerminalCard(deadID, on: board)
+        board.termRecords[deadID] = nil
+        let fresh = addTerminal(BootTerminal.mint(), frame: frame, spawn: spawn, resume: resume, on: board)
+        setRecordedResume(fresh, resume, on: board)
+        return fresh
     }
 
     /// `output` and `scrollback` bytes the gate let through. A ring is the
@@ -259,13 +257,13 @@ extension AppController {
         case .replace(let ring):
             s.view.reset()
             s.view.replay(ring)
-            if s.resumeOffer != nil { stepResume(s, .output(byteCount: ring.count)) }
+            if AutoResume.guards(s.autoResume) { stepResume(s, .output(byteCount: ring.count)) }
         case .append(let chunks):
             // With the link down an answer would queue and reach the program
             // stale, after the reconnect.
             for chunk in chunks {
                 if connected { s.feed(chunk) } else { s.view.replay(chunk) }
-                if s.resumeOffer != nil { stepResume(s, .output(byteCount: chunk.count)) }
+                if AutoResume.guards(s.autoResume) { stepResume(s, .output(byteCount: chunk.count)) }
             }
         }
     }
@@ -281,7 +279,7 @@ extension AppController {
     ) -> TerminalSession {
         let s = makeSession(termID: termID)
         s.pendingSpawn = spawn
-        s.resumeOffer = ResumeOffer.make(cmd: resume)
+        s.autoResume = AutoResume.make(cmd: resume)
         board.sessions[termID] = s
         board.sessionOrder.append(termID)
         termIndex.assign(termID: termID, to: board.boardID)
@@ -348,6 +346,12 @@ extension AppController {
             termID: s.termID, cols: grid.cols, rows: grid.rows, cwd: request.cwd, cmd: nil,
             boardID: board.boardID, inheritCwdFrom: request.inheritCwdFrom, succeeds: request.succeeds
         )
+        // The deadline counts from here (2612.0003 D4), not from the card's
+        // creation: a spawn waits for the connection and its board's restore.
+        if s.autoResume != nil {
+            stepResume(s, .spawnSent(at: Self.resumeClock()))
+            scheduleResumeDeadline(s)
+        }
     }
 
     /// ⌘T. The new card becomes prime; keyboard focus and the selection stay
@@ -454,15 +458,16 @@ extension AppController {
     }
 
     /// The card stays on the board as a dead placeholder: it keeps its label
-    /// and its screen, takes no input, and is never persisted. A scrollback
-    /// wait is left running, so a reply already in flight, or the deadline,
-    /// still lands on the dead card.
+    /// and its screen, takes no input, and is not persisted unless a restart
+    /// took it (`lostToRestart`, 2612.0003 D13). A scrollback wait is left
+    /// running, so a reply already in flight, or the deadline, still lands on
+    /// the dead card.
     func holdOpen(_ s: TerminalSession, on board: Board) {
         s.live = false
         s.pendingSpawn = nil
         s.procName = nil
         s.bellAt = nil
-        s.resumeOffer = nil
+        s.autoResume = nil
         board.view.card(.term(s.termID))?.setReport(nil)
         board.view.card(.term(s.termID))?.setExited()
         refreshOffer(s, on: board)

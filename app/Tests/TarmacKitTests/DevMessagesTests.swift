@@ -98,7 +98,7 @@ final class DevMessagesTests: XCTestCase {
         assertParity(.board(boardID: nil), "81 a1 74 a5 62 6f 61 72 64")
     }
 
-    /// 2611.0015 "Dev click wire frames match in both codecs": the restore card is the absent `card`, with no sentinel.
+    /// 2611.0015 "Dev click wire frames match in both codecs": an absent `card` has no sentinel.
     func testClickVerb() {
         // DevRequest::Click { card: Some("t-1"), control: "resume" }
         assertParity(
