@@ -231,12 +231,12 @@ extension AppController {
             let card = board.view.card(.term(termID)), card.dead
         else { return }
         let frame = card.worldFrame
-        let reopen = DeadCardOffer.reopen(offer, deadID: termID)
+        let spawn = DeadCardOffer.reopen(offer, deadID: termID)
+        let resume = s.endedAt == nil ? ResumeCommand.accepted(board.termRecords[termID]?.resume?.cmd) : nil
         removeTerminalCard(termID, on: board)
         board.termRecords[termID] = nil
-        let fresh = addTerminal(
-            BootTerminal.mint(), frame: frame, spawn: reopen.spawn, resume: reopen.resume, on: board)
-        setRecordedResume(fresh, reopen.resume, on: board)
+        let fresh = addTerminal(BootTerminal.mint(), frame: frame, spawn: spawn, resume: resume, on: board)
+        setRecordedResume(fresh, resume, on: board)
         board.view.select(.term(fresh.termID))
         setPrime(fresh.termID)
         spawnPending(on: board)
