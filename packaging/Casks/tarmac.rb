@@ -14,8 +14,8 @@
 cask "tarmac" do
   arch arm: "arm64"
 
-  version "0.26.0"
-  sha256 "ffa5f4e8a36e95ae1959609a19fed37d222b7645ccb569b43a132b11d117d057"
+  version "0.27.0"
+  sha256 "9e1e6bf133c0251f8ae21fa1375bff5d8a2c6ef51b599158e9761bc86987024a"
 
   url "https://github.com/pingeplin/tarmac/releases/download/v#{version}/Tarmac-#{version}.dmg"
   name "Tarmac"
