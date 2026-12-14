@@ -119,7 +119,7 @@ tarmac dev type <card> "<text>"
 tarmac dev key <card> "<combo>"
 tarmac dev board <board-id>|--new
 tarmac dev press <combo> [--hold <ms>] [--age <ms>] [--busy <ms>] [--repeat <n>]
-tarmac dev click <card>|restore_card <control>
+tarmac dev click <card> <control>
 ```
 
 Use the debug CLI with the socket pinned, or nothing will answer:
@@ -167,18 +167,15 @@ core/target/debug/tarmac dev snapshot | jq .
   what it last did: `phase` (`idle` | `showing` | `confirming`), `notice`
   (`visible`, `alpha`; alpha reads 0 while not visible) and `last_press`
   (`press_ms`, `route` of `guard` | `terminate`, `age_ms`, or `null` before the
-  first keyboard press), and `restore_card` — `{lines, choices}` while the
-  restore card of a cold launch is up (#358), else `null`; `choices` is
-  `["⏎ resume all", "decide per card", "esc skip all"]` when a cold spawn has a
-  resume command, else `[]` (spec 2611.0015). It takes the first key, so the
-  `make qa` runners close it with `press tab` before their first scenario —
-  **not** `escape`: with choices, Esc is `skip all`, which deletes the resume
-  records. Tab is `decide per card`, or a plain close without choices.
-  A terminal with a resume offer has `resume: {cmd, armed, queued, title,
-  buttons}` (the panel's text), and one whose header shows the `resume` chip
-  has `resume_chip: <cmd>`; with none the key is absent, so wait for it to go
+  first keyboard press). A cold launch shows no card over the board: what a
+  restore brought back is the `restored` toast (spec 2612.0003).
+  A terminal that is resuming (its guard drops user bytes until its recorded
+  command runs at the shell's first output, or 5 s after the spawn gives up)
+  has `resuming: true`, and one whose header shows the `resume` chip has
+  `resume_chip: <cmd>`; with none the key is absent, so wait for it to go
   by polling `snapshot`, not `--until` (an absent path is never true).
-  `toasts` lists the titles of the toasts on screen, oldest first.
+  `toasts` lists the titles of the toasts on screen, oldest first (a toast
+  lives 7 s: read it within that; `restored`, `resume skipped`).
   `inbox` (spec 2611.0013) is `{open, badge, filter, selected, items}`: `badge`
   is the title-bar button's text (`inbox · N`), `selected` is `{kind, term}` or
   `null`, and `items` are the current filter's rows in list order, each
@@ -194,13 +191,12 @@ core/target/debug/tarmac dev snapshot | jq .
   `Caret` (or `Range` when the terminal has a selection); a borrowed HTML
   document is `IFRAME` / `html-frame`; anything else — the board, a markdown
   card — is `BODY`. `active_element.card` is the card the keys reach now.
-  While an overlay holds first responder — the ⌘K switcher, the restore card,
-  the inbox panel — it is `tag: "DIALOG"`, `classes: ["tm-overlay", <name>]`,
-  `card: null`, and two more keys are present: `overlay` (`switcher`,
-  `restore_card` or `inbox`) and `returns_to`, the card it hands the keys back
-  to when it closes (or `null`). `type` and `key` are refused then: no card
-  has the keys. Close the restore card with `press tab`, never `press escape`
-  (with choices, Esc skips every resume offer of the board).
+  While an overlay holds first responder — the ⌘K switcher, the inbox panel —
+  it is `tag: "DIALOG"`, `classes: ["tm-overlay", <name>]`, `card: null`, and
+  two more keys are present: `overlay` (`switcher` or `inbox`) and
+  `returns_to`, the card it hands the keys back to when it closes (or `null`).
+  `type` and `key` are refused then: no card has the keys. `type` into a
+  resuming card is accepted, and its guard drops the bytes.
 - Every other verb prints a small JSON object describing **what it observed**,
   not what you asked for — `zoom 99` answers `{"zoom": 3}` because the board
   clamps.
@@ -228,22 +224,20 @@ core/target/debug/tarmac dev snapshot | jq .
   boot shell. A create is answered with whichever board is active when the wait
   ends, so a hand switch or a reconnect during it can win. After a `timeout`
   answer the frame already sent may still act later.
-- `click <card> <control>` presses and releases a control (spec 2611.0015): on
-  a terminal card `resume` or `skip` (its resume panel's buttons) or
-  `resume_chip` (its header chip); on `restore_card`, a literal word,
-  `resume_all`, `decide_per_card`, `skip_all` or `veil` (a point of the veil
-  outside the card). The app owns the names; the CLI checks only that there are
-  two arguments (else exit 2). It answers `{card, control, focused_card,
-  active_element, activated, delivery}`, `card` null for the restore card, and
-  `delivery` is `window` or `target`, **never `handling`**: a click is what the
-  verb is for. Read the effect with `snapshot`. The refusals, in order: a name
-  not in the target's set is `bad_request`; then `no_such_card`,
-  `unsupported_card_kind` for a doc, `control_covered` while the restore card is
-  up, `no_such_control` (with `present`, the names the target shows now) and
+- `click <card> <control>` presses and releases a control (spec 2611.0015,
+  narrowed by 2612.0003): on a terminal card, `resume_chip` (its header chip),
+  the one control there is. The app owns the names; the CLI checks only that
+  there are two arguments (else exit 2) and sends the first as a card id, so
+  `click restore_card …` is now an unknown card. It answers `{card, control,
+  focused_card, active_element, activated, delivery}`, and `delivery` is
+  `window` or `target`, **never `handling`**: a click is what the verb is for.
+  Read the effect with `snapshot`. The refusals, in order: a name not in the
+  set is `bad_request`; then `no_such_card`, `unsupported_card_kind` for a doc,
+  `no_such_control` (with `present`, the names the card shows now) and
   `card_hidden` for a culled card.
 - A failure prints JSON on **stderr** and exits 1: `no_such_board`, `no_such_card`,
   `not_focused`, `unsupported_card_kind`, `card_hidden` (`focus` on a culled
-  HTML card, `click` on a culled card), `no_such_control`, `control_covered`,
+  HTML card, `click` on a culled card), `no_such_control`,
   `unsupported_combo`, `bad_combo`, `empty_buffer`, `unsupported_verb`,
   `bad_expr`, `bad_request`, `timeout`, `not_retargeted`, `not_key`,
   `app_not_ready`, `app_unresponsive`, `driver_threw`. CLI-side failures (no
@@ -484,28 +478,40 @@ run` returns, the daemon survives, and the next app reconnects to it.
 (`tarmac: quit-key route=terminate …`); record it by hand.
 
 ```sh
-make qa-resume                       # CASE=reopen: no relaunch
-make qa-resume CASE=restore-setup    # then `make run`, then one case below
-make qa-resume CASE=resume-all       # or resume-all-held, resume-all-click, per-card,
-                                     # per-card-click, veil, skip-all, skip-all-click, quit
+make qa-resume                       # CASE=restart: no relaunch
+make qa-resume CASE=other-board      # no relaunch
+make qa-resume CASE=self-exit        # no relaunch
+make qa-resume CASE=restore-setup    # then `make run`, then:
+make qa-resume CASE=cold-start
+make qa-resume CASE=quit-setup       # then `make run`, then:
+make qa-resume CASE=quit-other
 make run SHELL_GATE=1                # then, with no relaunch:
-make qa-resume CASE=before-output
+make qa-resume CASE=guard            # or CASE=give-up
 ```
 
-`scripts/qa/resume.mjs` (specs 2611.0011 "QA runner drives the stand-in scenario" and 2611.0015) kills the dev
-daemon by the pid that holds its socket, so every dev terminal ends.
-`CASE=reopen` (the default; `qa-quit`'s `CASE ?= hold` is not inherited)
-reopens four dead cards and drives the resume panel's keys and clicks, the
-header chip (it saves and restores the clipboard) and the `click` refusals.
-The restore card shows only at a board's first visit in an app session, so
-each restore card case needs `CASE=restore-setup` and a fresh `make run`
-before it; `restore-setup` wants a board with exactly one terminal card, so
-use a fresh `DEV_DIR`. An unknown `CASE` exits non-zero before any step.
-`CASE=before-output` (#380) needs the app from `make run SHELL_GATE=1`: then
+`scripts/qa/resume.mjs` (spec 2612.0003, after 2611.0011 and 2611.0015) kills
+the dev daemon by the pid that holds its socket, as `make kill-daemon` does,
+so every dev terminal ends. `CASE=restart` (the default; `qa-quit`'s `CASE ?=
+hold` is not inherited) gives two cards a recorded command, kills the daemon,
+and checks that both come back as live successors (new ids) in the same
+frames and run their command, with the viewport and a null `focused_card`
+unchanged. `CASE=other-board` does the same restart with a second board and
+checks that its card reopens only at `tarmac dev board <id>`. `CASE=self-exit`
+checks that a terminal that exits 3 keeps the manual `reopen` strip across a
+switch away and back. A cold launch is a board's first visit in an app
+session, so `CASE=cold-start` needs `CASE=restore-setup` (records, a quit
+through the ⌘Q guard, the daemon kill) and a fresh `make run` before it, and
+`CASE=quit-other` needs `CASE=quit-setup` (a restart with a second board and a
+quit before the switch) and a fresh `make run`; the setups want a fresh
+`DEV_DIR`. An unknown `CASE` exits non-zero before any step.
+`CASE=guard` and `CASE=give-up` need the app from `make run SHELL_GATE=1`: then
 each shell of the channel starts through `scripts/qa/gate-shell.sh`, which
 holds it while `$DEV_DIR/shell-gate` exists (about 30 s at most). The case makes
-that file, acts on reopened cards whose shells have printed nothing, and
-removes it; a card that is not held (its `proc` is not `sh` or `sleep`) stops
+that file and acts on reopened cards whose shells have printed nothing:
+`guard` types into a resuming card and opens the gate within 5 s (the typed
+text must not reach the shell), `give-up` keeps it shut past 5 s (`resume
+skipped`, no run when the gate opens, the chip still holds the command). It
+removes the file; a card that is not held (its `proc` is not `sh` or `sleep`) stops
 the case. Inside a gated channel `$SHELL` is the gate script, which `exec`s
 the real shell; a gated daemon keeps it after its app quits, and a `make run`
 started in a gated terminal passes it on, so `make kill-daemon` the channel

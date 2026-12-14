@@ -97,9 +97,10 @@ Read each script's header comment for the full verb list.
 
 ## Live-QA traps
 
-- **The restore card eats the first press** after a launch or a board switch.
-  Close it (`tarmac dev press tab`) and check that the snapshot's `restore_card`
-  is null before a click scenario.
+- **A resuming card drops your keys** (spec 2612.0003): until its recorded
+  command runs at the shell's first output, or gives up 5 s after the spawn,
+  every key, paste and mouse report to it is dropped. Wait for the snapshot's
+  `resuming` to go before typing into a card after a launch or a restart.
 - **The dev window opens at 1100×700**, its minimum. A 1280-wide card does not fit
   at zoom 1: resize the window by pid with Accessibility, or measure at zoom 0.5.
 - A terminal that takes the keys is raised over an overlapping doc card; a click

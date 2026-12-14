@@ -7,7 +7,7 @@ Part of the `coding-style` skill (`../SKILL.md`).
 - **Smallest correct diff.** Prefer the narrow change to the thorough one. Do not
   reformat, rename, or reorganise code you are not otherwise changing.
 - **UI copy is English.** Every string on screen (chips, tooltips, panels,
-  toasts, pills, restore cards) is English, also in a spec written in another
+  toasts, pills) is English, also in a spec written in another
   language; a mockup for discussion may use any language. Localisation is a
   later, separate plan (`docs/architecture.md` §7 *Deferred by decision*).
 - **Layout belongs to the formatters.** `make fmt` formats every tracked Rust
