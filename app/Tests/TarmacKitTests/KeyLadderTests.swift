@@ -237,11 +237,6 @@ final class KeyLadderTests: XCTestCase {
         XCTAssertEqual(KeyLadder.decide(enter(), open), .inboxKey)
     }
 
-    func testTheRestoreCardTakesCommandIBeforeTheInbox() {
-        XCTAssertEqual(
-            KeyLadder.decide(letter("i", command), Facts(restoreCard: [], inboxOpen: true)), .restoreCard(.perCard))
-    }
-
     // MARK: - the console of an HTML card
 
     private let left: UInt16 = 123
@@ -315,7 +310,7 @@ final class KeyLadderTests: XCTestCase {
         XCTAssertEqual(KeyLadder.decide(letter("t", command | 1 << 16), Facts()), .newTerminal)
     }
 
-    // MARK: - 2611.0011 "Return key picks run reopen or pass through": Return on a resume or a reopen offer
+    // MARK: - 2611.0011 "Return key picks run reopen or pass through": Return on a reopen offer
 
     private func repeated(_ press: KeyPress) -> KeyPress {
         var press = press
@@ -324,32 +319,22 @@ final class KeyLadderTests: XCTestCase {
     }
 
     /// "Return key picks run reopen or pass through".
-    func testPlainReturnRunsAnArmedResumeOrReopensADeadCard() {
-        XCTAssertEqual(KeyLadder.decide(enter(), Facts(offer: .resumeArmed)), .runResume)
+    func testPlainReturnReopensADeadCard() {
         XCTAssertEqual(KeyLadder.decide(enter(), Facts(offer: .reopen)), .reopenDead)
     }
 
     /// "Return key picks run reopen or pass through".
     func testTheKeysThatComeFirstStillComeFirst() {
-        var composing = Facts(offer: .resumeArmed)
+        var composing = Facts(offer: .reopen)
         composing.composing = true
-        XCTAssertNotEqual(KeyLadder.decide(enter(), composing), .runResume)
-        var switcher = Facts(offer: .resumeArmed)
+        XCTAssertNotEqual(KeyLadder.decide(enter(), composing), .reopenDead)
+        var switcher = Facts(offer: .reopen)
         switcher.switcherOpen = true
-        XCTAssertNotEqual(KeyLadder.decide(enter(), switcher), .runResume)
+        XCTAssertNotEqual(KeyLadder.decide(enter(), switcher), .reopenDead)
         for mods in [option, command, control] {
-            XCTAssertNotEqual(KeyLadder.decide(enter(mods), Facts(offer: .resumeArmed)), .runResume, "\(mods)")
             XCTAssertNotEqual(KeyLadder.decide(enter(mods), Facts(offer: .reopen)), .reopenDead, "\(mods)")
         }
-        XCTAssertNotEqual(KeyLadder.decide(enter(), Facts(keys: .host, offer: .resumeArmed)), .runResume)
-    }
-
-    /// "Return key picks run reopen or pass through".
-    /// A fresh Return on an offer that is not armed reaches the shell, and
-    /// so drops the offer (D9).
-    func testAFreshReturnOnAnOfferThatIsNotArmedPassesThrough() {
-        XCTAssertEqual(KeyLadder.decide(enter(), Facts()), .passThrough)
-        XCTAssertEqual(KeyLadder.decide(enter(), Facts(offer: .resumeIdle)), .passThrough)
+        XCTAssertNotEqual(KeyLadder.decide(enter(), Facts(keys: .host, offer: .reopen)), .reopenDead)
     }
 
     /// "Return key picks run reopen or pass through".
@@ -363,37 +348,13 @@ final class KeyLadderTests: XCTestCase {
         XCTAssertEqual(KeyLadder.decide(repeated(enter()), Facts(offer: .reopenArming)), .swallow)
     }
 
-    /// "Return key picks run reopen or pass through".
-    /// The D10 amendment: a held Return reopens once, and its repeats neither
-    /// run the new card's command nor reach its shell.
-    func testAHeldReturnReopensOnceAndItsRepeatsAreIgnored() {
-        XCTAssertEqual(KeyLadder.decide(enter(), Facts(offer: .reopen)), .reopenDead)
-        XCTAssertEqual(KeyLadder.decide(repeated(enter()), Facts(offer: .resumeArmed)), .swallow)
-        XCTAssertEqual(KeyLadder.decide(repeated(enter()), Facts(offer: .resumeIdle)), .swallow)
-        XCTAssertEqual(KeyLadder.decide(enter(), Facts(offer: .resumeArmed)), .runResume)
-        XCTAssertEqual(KeyLadder.decide(repeated(enter()), Facts()), .passThrough)
-    }
-
-    /// "Return key picks run reopen or pass through".
-    /// RA3: a held Return that runs the command sends it once.
-    func testAHeldReturnThatRanTheCommandIgnoresItsRepeats() {
-        let runReturn = enter()
-        XCTAssertTrue(KeyLadder.afterRun(was: false, press: runReturn, action: .runResume))
-        XCTAssertEqual(KeyLadder.decide(repeated(enter()), Facts(afterRun: true)), .swallow)
-        XCTAssertTrue(KeyLadder.afterRun(was: true, press: repeated(enter()), action: .swallow))
-        XCTAssertFalse(KeyLadder.afterRun(was: true, press: letter("a"), action: .passThrough))
-    }
-
-    /// "Return key picks run reopen or pass through".
-    func testAFreshReturnAfterTheRunPassesThroughAndClearsTheLatch() {
-        let action = KeyLadder.decide(enter(), Facts(afterRun: true))
-        XCTAssertEqual(action, .passThrough)
-        XCTAssertFalse(KeyLadder.afterRun(was: true, press: enter(), action: action))
-    }
-
-    func testARepeatedLetterUnderTheLatchKeepsItAndPassesThrough() {
-        XCTAssertEqual(KeyLadder.decide(repeated(letter("a")), Facts(afterRun: true)), .passThrough)
-        XCTAssertTrue(KeyLadder.afterRun(was: true, press: repeated(letter("a")), action: .passThrough))
+    /// Spec 2612.0003 "Return on a guarded live terminal passes through": a
+    /// guarded card has no offer case and no latch is left, so a Return and
+    /// its repeat reach the wiring, whose guard drops them.
+    func testReturnOnAGuardedLiveTerminalPassesThrough() {
+        let guarded = Facts(keys: .terminal, offer: .none)
+        XCTAssertEqual(KeyLadder.decide(enter(), guarded), .passThrough)
+        XCTAssertEqual(KeyLadder.decide(repeated(enter()), guarded), .passThrough)
     }
 
     // MARK: - 2611.0011 "Esc meets the toast first" (a guard; it passed before)
@@ -402,164 +363,5 @@ final class KeyLadderTests: XCTestCase {
     func testEscClearsTheToastBeforeItReachesTheTerminalAndPassesThroughWithNoRung() {
         XCTAssertEqual(KeyLadder.decide(esc(), Facts(keys: .terminal, esc: toasts)), .esc(.clearToasts))
         XCTAssertEqual(KeyLadder.decide(esc(), Facts(keys: .terminal, esc: EscLadder.Facts())), .passThrough)
-    }
-
-    // MARK: - #358 and 2611.0015 "Without resume line any key closes the card": the restore card takes the first key; with no resume line, any key closes
-
-    private let cardUp = Facts(restoreCard: [])
-
-    func testAnyKeyClosesTheRestoreCardAndReachesNothingElse() {
-        let keys = [
-            letter("a"), letter("a", control), enter(), esc(), tab(), letter("k", command), letter("v", command),
-        ]
-        for key in keys {
-            XCTAssertEqual(KeyLadder.decide(key, cardUp), .restoreCard(.perCard), "\(key)")
-        }
-    }
-
-    /// R4: the card takes the first key before the resume panels.
-    func testTheCardTakesReturnBeforeAnArmedResumeOrAReopen() {
-        XCTAssertEqual(KeyLadder.decide(enter(), Facts(offer: .resumeArmed, restoreCard: [])), .restoreCard(.perCard))
-        XCTAssertEqual(KeyLadder.decide(enter(), Facts(offer: .reopen, restoreCard: [])), .restoreCard(.perCard))
-        XCTAssertEqual(KeyLadder.decide(enter(), Facts(offer: .resumeArmed)), .runResume)
-    }
-
-    func testTheCardTakesEscBeforeTheEscLadder() {
-        XCTAssertEqual(KeyLadder.decide(esc(), Facts(esc: toasts, restoreCard: [])), .restoreCard(.perCard))
-    }
-
-    func testTheCardComesBeforeTheSwitcherAndAnyFocus() {
-        var facts = eager
-        facts.switcherOpen = true
-        facts.restoreCard = []
-        XCTAssertEqual(KeyLadder.decide(letter("a"), facts), .restoreCard(.perCard))
-        XCTAssertEqual(KeyLadder.decide(letter("a"), Facts(keys: .document, restoreCard: [])), .restoreCard(.perCard))
-    }
-
-    func testTheCardTakesTheKeyBeforeAComposition() {
-        XCTAssertEqual(KeyLadder.decide(letter("a"), Facts(composing: true, restoreCard: [])), .restoreCard(.perCard))
-    }
-
-    /// A repeat dropped while the card is up, from a key held since before it
-    /// showed, does not set the latch: only closing the card does.
-    func testADroppedRepeatDoesNotSetTheLatch() {
-        XCTAssertFalse(KeyLadder.afterRestoreCard(was: false, press: repeated(letter("a")), action: .swallow))
-    }
-
-    /// ⌘Q is the menu's: Quit and its hold guard still work with the card up.
-    func testCommandQPassesThroughTheCard() {
-        XCTAssertEqual(KeyLadder.decide(letter("q", command), cardUp), .passThrough)
-    }
-
-    /// A key held since before the card showed does not close it unseen.
-    func testARepeatDoesNotCloseTheCard() {
-        XCTAssertEqual(KeyLadder.decide(repeated(letter("a")), cardUp), .swallow)
-        XCTAssertEqual(KeyLadder.decide(repeated(enter()), cardUp), .swallow)
-    }
-
-    /// The key that closed the card reaches no terminal while it is held.
-    func testTheRepeatsOfTheKeyThatClosedTheCardAreIgnored() {
-        XCTAssertTrue(KeyLadder.afterRestoreCard(was: false, press: enter(), action: .restoreCard(.perCard)))
-        XCTAssertEqual(KeyLadder.decide(repeated(enter()), Facts(afterRestoreCard: true)), .swallow)
-        XCTAssertEqual(KeyLadder.decide(repeated(letter("a")), Facts(afterRestoreCard: true)), .swallow)
-        XCTAssertTrue(KeyLadder.afterRestoreCard(was: true, press: repeated(enter()), action: .swallow))
-    }
-
-    func testAFreshKeyAfterTheCardIsDecidedAsUsualAndClearsTheLatch() {
-        let action = KeyLadder.decide(enter(), Facts(offer: .resumeArmed, afterRestoreCard: true))
-        XCTAssertEqual(action, .runResume)
-        XCTAssertFalse(KeyLadder.afterRestoreCard(was: true, press: enter(), action: action))
-        XCTAssertFalse(KeyLadder.afterRestoreCard(was: false, press: repeated(enter()), action: .passThrough))
-    }
-
-    // MARK: - 2611.0015 "Restore card keys with choices"
-
-    private let choicesUp = Facts(restoreCard: [.resumeAll, .perCard, .skipAll])
-
-    /// "Restore card keys with choices".
-    func testPlainOrShiftedReturnResumesAll() {
-        XCTAssertEqual(KeyLadder.decide(enter(), choicesUp), .restoreCard(.resumeAll))
-        XCTAssertEqual(KeyLadder.decide(enter(shift), choicesUp), .restoreCard(.resumeAll))
-    }
-
-    /// "Restore card keys with choices".
-    func testPlainOrShiftedEscSkipsAllAndDoesNotClearTheToastsFirst() {
-        XCTAssertEqual(KeyLadder.decide(esc(), choicesUp), .restoreCard(.skipAll))
-        XCTAssertEqual(KeyLadder.decide(esc(shift), choicesUp), .restoreCard(.skipAll))
-        XCTAssertEqual(
-            KeyLadder.decide(esc(), Facts(esc: toasts, restoreCard: [.resumeAll, .perCard, .skipAll])),
-            .restoreCard(.skipAll))
-    }
-
-    /// "Restore card keys with choices".
-    func testAnyOtherKeyDecidesPerCard() {
-        let keys = [
-            letter("a"), letter("a", control), tab(), letter("k", command), letter("v", command),
-            enter(option), enter(command), enter(control), esc(command), esc(option),
-        ]
-        for key in keys {
-            XCTAssertEqual(KeyLadder.decide(key, choicesUp), .restoreCard(.perCard), "\(key)")
-        }
-    }
-
-    /// "Restore card keys with choices".
-    func testCommandQPassesThroughAndARepeatNeverChooses() {
-        XCTAssertEqual(KeyLadder.decide(letter("q", command), choicesUp), .passThrough)
-        for key in [enter(), esc(), letter("a")] {
-            XCTAssertEqual(KeyLadder.decide(repeated(key), choicesUp), .swallow, "\(key)")
-        }
-    }
-
-    /// "Restore card keys with choices".
-    func testTheCardTakesReturnBeforeEveryOtherRung() {
-        var composing = choicesUp
-        composing.composing = true
-        var switcher = choicesUp
-        switcher.switcherOpen = true
-        var inbox = choicesUp
-        inbox.inboxOpen = true
-        var document = choicesUp
-        document.keys = .document
-        var armed = choicesUp
-        armed.offer = .resumeArmed
-        for facts in [composing, switcher, inbox, document, armed] {
-            XCTAssertEqual(KeyLadder.decide(enter(), facts), .restoreCard(.resumeAll), "\(facts)")
-        }
-    }
-
-    // MARK: - 2611.0015 "Held key latch covers all three choices"
-
-    /// "Held key latch covers all three choices".
-    func testResumeAllAndSkipAllSetTheLatch() {
-        XCTAssertTrue(KeyLadder.afterRestoreCard(was: false, press: enter(), action: .restoreCard(.resumeAll)))
-        XCTAssertTrue(KeyLadder.afterRestoreCard(was: false, press: esc(), action: .restoreCard(.skipAll)))
-    }
-
-    /// "Held key latch covers all three choices".
-    /// The prime card ran at once, so it has no offer and no `afterRun`:
-    /// only the latch keeps the repeats from its shell.
-    func testUnderTheLatchTheRepeatsReachNoTerminal() {
-        let latched = Facts(offer: .none, afterRun: false, afterRestoreCard: true)
-        XCTAssertEqual(KeyLadder.decide(repeated(enter()), latched), .swallow)
-        XCTAssertEqual(KeyLadder.decide(repeated(esc()), latched), .swallow)
-        XCTAssertEqual(KeyLadder.decide(repeated(enter()), Facts(offer: .none, afterRun: false)), .passThrough)
-        XCTAssertEqual(
-            KeyLadder.decide(repeated(enter()), Facts(offer: .resumeQueued, afterRestoreCard: true)), .swallow)
-    }
-
-    /// "Held key latch covers all three choices".
-    func testAFreshLetterClearsTheLatch() {
-        XCTAssertFalse(KeyLadder.afterRestoreCard(was: true, press: letter("a"), action: .passThrough))
-    }
-
-    // MARK: - 2611.0015 "Return on a queued card is dropped"
-
-    /// "Return on a queued card is dropped".
-    func testReturnOnAQueuedOfferIsDroppedFreshOrRepeated() {
-        XCTAssertEqual(KeyLadder.decide(enter(), Facts(offer: .resumeQueued)), .swallow)
-        XCTAssertEqual(KeyLadder.decide(repeated(enter()), Facts(offer: .resumeQueued)), .swallow)
-        XCTAssertEqual(KeyLadder.decide(letter("a"), Facts(offer: .resumeQueued)), .passThrough)
-        XCTAssertEqual(KeyLadder.decide(enter(), Facts(offer: .resumeIdle)), .passThrough)
-        XCTAssertEqual(KeyLadder.decide(enter(), Facts(offer: .resumeArmed)), .runResume)
     }
 }

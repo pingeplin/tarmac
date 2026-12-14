@@ -3,7 +3,7 @@
 public enum CardPress {
     public enum Place: Equatable, Sendable {
         /// A control that acts by itself: `✕`, `↻`, the console badge, the
-        /// `resume` chip, a resume panel's button.
+        /// `resume` chip.
         case headerControl
         /// A link in a doc card's body. Following it does not pick the card up.
         case link

@@ -64,8 +64,9 @@ public enum DevSnapshot {
         public var scrollbackTail: String
         /// #380: the cursor's row from the top of the scrollback.
         public var cursorRow: Int
-        /// 2611.0011: the resume offer the card shows, if any.
-        public var resume: Resume?
+        /// Spec 2612.0003: the card's guard holds, until its recorded
+        /// command runs or is given up.
+        public var resuming: Bool
         /// The dead card offers to reopen.
         public var reopen: Bool
         /// 2611.0015: the command the header chip copies, while it shows.
@@ -73,7 +74,7 @@ public enum DevSnapshot {
 
         public init(
             live: Bool, dead: Bool, cols: Int, rows: Int, proc: String?, selection: String?, scrollbackTail: String,
-            cursorRow: Int = 0, resume: Resume? = nil, reopen: Bool = false, resumeChip: String? = nil
+            cursorRow: Int = 0, resuming: Bool = false, reopen: Bool = false, resumeChip: String? = nil
         ) {
             self.cursorRow = cursorRow
             self.resumeChip = resumeChip
@@ -84,25 +85,9 @@ public enum DevSnapshot {
             self.proc = proc
             self.selection = selection
             self.scrollbackTail = scrollbackTail
-            self.resume = resume
+            self.resuming = resuming
             self.reopen = reopen
         }
-    }
-
-    /// An offer as its card shows it: the panel's own model, so a runner
-    /// checks the copy the user reads.
-    public struct Resume: Equatable, Sendable {
-        public var offer: ResumeOffer
-        public var prime: Bool
-
-        public init(offer: ResumeOffer, prime: Bool) {
-            self.offer = offer
-            self.prime = prime
-        }
-
-        public var armed: Bool { offer.armed(prime: prime) }
-        public var queued: Bool { offer.queued }
-        public var panel: ResumePanel.Model { ResumePanel.model(offer: offer, prime: prime) }
     }
 
     /// A card's scroll position and the two facts its thumb's showing rests on.
@@ -161,7 +146,6 @@ public enum DevSnapshot {
     /// The overlays that hold first responder while they are up.
     public enum Overlay: String, Equatable, Sendable {
         case switcher
-        case restoreCard = "restore_card"
         case inbox
     }
 
@@ -470,8 +454,6 @@ public enum DevSnapshot {
         public var quitGuard: QuitGuard?
         public var fonts: Fonts
         public var theme: Theme
-        /// #358: the restore card while it is up.
-        public var restoreCard: RestoreCard?
         public var inbox: InboxFacts
         public var hints: [Hint]
         /// 2611.0015: the titles of the toasts on screen, oldest first.
@@ -490,7 +472,6 @@ public enum DevSnapshot {
             quitGuard: QuitGuard?,
             fonts: Fonts,
             theme: Theme,
-            restoreCard: RestoreCard? = nil,
             inbox: InboxFacts = InboxFacts(),
             hints: [Hint] = [],
             toasts: [String] = []
@@ -508,7 +489,6 @@ public enum DevSnapshot {
             self.quitGuard = quitGuard
             self.fonts = fonts
             self.theme = theme
-            self.restoreCard = restoreCard
             self.inbox = inbox
             self.hints = hints
         }

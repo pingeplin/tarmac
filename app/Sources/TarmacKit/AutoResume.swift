@@ -9,6 +9,8 @@ public struct AutoResume: Equatable, Sendable {
     public static let timeout: TimeInterval = 5
     public static let giveUpTitle = "resume skipped"
     public static let giveUpLines = ["the shell printed nothing in 5 s", "the resume chip copies the command"]
+    /// What the card shows while its guard holds; it takes no press.
+    public static let resumingLine = "resuming…"
 
     public let cmd: String
     /// When the spawn went to the daemon: a spawn waits for the connection,

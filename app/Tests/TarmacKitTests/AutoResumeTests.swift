@@ -107,7 +107,8 @@ final class AutoResumeTests: XCTestCase {
         XCTAssertFalse(AutoResume.guards(nil))
     }
 
-    func testTheGiveUpToastNamesTheTimeoutAndTheChip() {
+    func testTheCardAndTheGiveUpToastSayWhatHappens() {
+        XCTAssertEqual(AutoResume.resumingLine, "resuming…")
         XCTAssertEqual(AutoResume.timeout, 5)
         XCTAssertEqual(AutoResume.giveUpTitle, "resume skipped")
         XCTAssertEqual(

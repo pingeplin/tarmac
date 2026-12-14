@@ -437,63 +437,46 @@ final class DevRoutingTests: XCTestCase {
         }
     }
 
-    // MARK: - 2611.0015 click
+    // MARK: - 2611.0015 click (narrowed by 2612.0003)
 
     private typealias Control = DevClick.Control
 
-    private let allChoices: [RestoreCard.Choice.Action] = [.resumeAll, .perCard, .skipAll]
-
-    private func clickContext(
-        controls: [Control] = [.panel(.resume), .panel(.skip), .resumeChip], frame: CGRect? = nil,
-        restoreCard: [RestoreCard.Choice.Action]? = nil
-    ) -> DevRouting.Context {
-        var context = context(cards: [
+    private func clickContext(controls: [Control] = [.resumeChip], frame: CGRect? = nil) -> DevRouting.Context {
+        context(cards: [
             Card(id: "t-1", kind: .term, frame: frame ?? self.frame, controls: controls),
             Card(id: "/a/b.md", kind: .doc, frame: self.frame),
         ])
-        context.restoreCard = restoreCard
-        return context
     }
 
     private let culled = CGRect(x: 10_000, y: 0, width: 400, height: 300)
 
     private func click(_ card: String?, _ control: String) -> DevRequest { .click(card: card, control: control) }
 
+    /// Spec 2612.0003 "Removed dev controls are refused".
+    func testRemovedDevControlsAreRefused() {
+        let context = clickContext(controls: [.resumeChip])
+        for name in ["resume", "skip"] {
+            let error = refusal(click("t-1", name), context)
+            XCTAssertEqual(error?.code, .badRequest, name)
+            XCTAssertEqual(error?.message.hasSuffix("it has resume_chip"), true, "\(name): \(error?.message ?? "")")
+        }
+        XCTAssertEqual(refusal(click(nil, "resume_all"), context)?.code, .badRequest)
+        XCTAssertEqual(route(click("t-1", "resume_chip"), context), .click(card: "t-1", control: .resumeChip))
+    }
+
+    /// Spec 2612.0003: the CLI sends `restore_card` as a card id. A removed
+    /// control is refused by its name first; the chip finds no such card.
+    func testTheOldRestoreCardTargetIsACardIdLikeAnyOther() {
+        for name in ["resume_all", "decide_per_card", "skip_all", "veil"] {
+            XCTAssertEqual(refusal(click("restore_card", name), clickContext())?.code, .badRequest, name)
+        }
+        XCTAssertEqual(refusal(click("restore_card", "resume_chip"), clickContext())?.code, .noSuchCard)
+        XCTAssertEqual(refusal(click(nil, "resume_chip"), clickContext())?.code, .badRequest)
+    }
+
     /// "Dev click wire frames match in both codecs".
     func testClickIsAnImplementedVerb() {
         XCTAssertTrue(DevRouting.implementedVerbs.contains("click"))
-    }
-
-    /// "Dev click routes to visible controls".
-    func testEachPresentControlOfAVisibleTerminalIsClicked() {
-        for control in [Control.panel(.resume), .panel(.skip), .resumeChip] {
-            XCTAssertEqual(route(click("t-1", control.rawValue), clickContext()), .click(card: "t-1", control: control))
-        }
-    }
-
-    /// "Dev click routes to visible controls".
-    func testEachRestoreCardControlIsClickedWhileTheCardShowsItsChoices() {
-        let up = clickContext(restoreCard: allChoices)
-        for control in [Control.restore(.resumeAll), .restore(.perCard), .restore(.skipAll), .veil] {
-            XCTAssertEqual(route(click(nil, control.rawValue), up), .click(card: nil, control: control))
-        }
-        let plain = clickContext(restoreCard: [])
-        XCTAssertEqual(route(click(nil, "veil"), plain), .click(card: nil, control: .veil))
-    }
-
-    /// "Dev click refuses an unknown control name".
-    func testAControlNotInTheTargetsSetIsABadRequestNamingTheSet() {
-        let up = clickContext(restoreCard: allChoices)
-        let cardSet = "resume, skip, resume_chip"
-        let restoreSet = "resume_all, decide_per_card, skip_all, veil"
-        for (request, names) in [
-            (click("t-1", "nonsense"), cardSet), (click("t-1", "resume_all"), cardSet),
-            (click(nil, "resume"), restoreSet),
-        ] {
-            let error = refusal(request, up)
-            XCTAssertEqual(error?.code, .badRequest, "\(request)")
-            XCTAssertEqual(error?.message.contains(names), true, "\(request): \(error?.message ?? "")")
-        }
     }
 
     /// "Dev click refuses an unknown control name".
@@ -501,65 +484,26 @@ final class DevRoutingTests: XCTestCase {
         XCTAssertEqual(refusal(click("nope", "nonsense"), clickContext())?.code, .badRequest)
     }
 
-    private func absent(
-        _ request: DevRequest, _ context: DevRouting.Context, card: JSONValue, present: [String],
-        file: StaticString = #filePath, line: UInt = #line
-    ) {
-        let error = refusal(request, context, file: file, line: line)
-        XCTAssertEqual(error?.code, .noSuchControl, file: file, line: line)
-        guard case .click(_, let control) = request else { return XCTFail(file: file, line: line) }
-        XCTAssertEqual(error?.extra["card"], card, file: file, line: line)
-        XCTAssertEqual(error?.extra["control"], .string(control), file: file, line: line)
-        XCTAssertEqual(error?.extra["present"], .array(present.map(JSONValue.string)), file: file, line: line)
-    }
-
     /// "Dev click reports an absent control".
     func testAnAbsentControlOfACardIsNoSuchControlNamingWhatIsPresent() {
-        absent(click("t-1", "resume"), clickContext(controls: []), card: "t-1", present: [])
-        absent(
-            click("t-1", "resume"), clickContext(controls: [.panel(.skip), .resumeChip]), card: "t-1",
-            present: ["skip", "resume_chip"])
-        absent(
-            click("t-1", "resume_chip"), clickContext(controls: [.panel(.resume), .panel(.skip)]), card: "t-1",
-            present: ["resume", "skip"])
-    }
-
-    /// "Dev click reports an absent control".
-    func testAnAbsentRestoreCardControlIsNoSuchControlWithANullCard() {
-        absent(click(nil, "skip_all"), clickContext(), card: .null, present: [])
-        absent(
-            click(nil, "skip_all"), clickContext(restoreCard: []),
-            card: .null, present: ["veil"]
-        )
+        let error = refusal(click("t-1", "resume_chip"), clickContext(controls: []))
+        XCTAssertEqual(error?.code, .noSuchControl)
+        XCTAssertEqual(error?.extra["card"], "t-1")
+        XCTAssertEqual(error?.extra["control"], "resume_chip")
+        XCTAssertEqual(error?.extra["present"], .array([]))
     }
 
     /// "Dev click refusal order".
     func testAnUnknownCardThenADocCardAreRefusedFirst() {
-        XCTAssertEqual(refusal(click("nope", "resume"), clickContext())?.code, .noSuchCard)
-        XCTAssertEqual(refusal(click("/a/b.md", "resume"), clickContext())?.code, .unsupportedCardKind)
-        XCTAssertEqual(refusal(click("nope", "resume"), clickContext(restoreCard: allChoices))?.code, .noSuchCard)
-        XCTAssertEqual(
-            refusal(click("/a/b.md", "resume"), clickContext(restoreCard: allChoices))?.code, .unsupportedCardKind)
-    }
-
-    /// "Dev click refusal order".
-    func testTheRestoreCardCoversEveryCardControlBeforeItsPresenceIsAsked() {
-        let up = allChoices
-        for controls in [[Control.panel(.resume), .panel(.skip)], []] {
-            let error = refusal(click("t-1", "resume"), clickContext(controls: controls, restoreCard: up))
-            XCTAssertEqual(error?.code, .controlCovered, "\(controls)")
-            XCTAssertEqual(error?.extra["card"], "t-1")
-            XCTAssertEqual(error?.extra["control"], "resume")
-        }
+        XCTAssertEqual(refusal(click("nope", "resume_chip"), clickContext())?.code, .noSuchCard)
+        XCTAssertEqual(refusal(click("/a/b.md", "resume_chip"), clickContext())?.code, .unsupportedCardKind)
     }
 
     /// "Dev click refusal order".
     func testACulledCardIsCardHiddenOnlyWhenTheControlIsPresent() {
-        XCTAssertEqual(refusal(click("t-1", "resume"), clickContext(frame: culled))?.code, .cardHidden)
+        XCTAssertEqual(refusal(click("t-1", "resume_chip"), clickContext(frame: culled))?.code, .cardHidden)
         XCTAssertEqual(
-            refusal(click("t-1", "resume"), clickContext(controls: [.panel(.skip)], frame: culled))?.code,
-            .noSuchControl)
-        XCTAssertEqual(route(click("t-1", "resume"), clickContext()), .click(card: "t-1", control: .panel(.resume)))
+            refusal(click("t-1", "resume_chip"), clickContext(controls: [], frame: culled))?.code, .noSuchControl)
     }
 
     // MARK: - messages

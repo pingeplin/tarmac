@@ -95,7 +95,7 @@ final class Board {
         sessionOrder.compactMap { id in
             guard let session = sessions[id] else { return nil }
             let pty: ReconnectRestore.Pty = session.needsSpawn ? .unspawned : session.live ? .live : .dead
-            return ReconnectRestore.Term(termID: id, pty: pty)
+            return ReconnectRestore.Term(termID: id, pty: pty, lostToRestart: session.lostToRestart)
         }
     }
 

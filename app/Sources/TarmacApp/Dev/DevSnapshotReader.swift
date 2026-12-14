@@ -59,7 +59,6 @@
                         refused: controller.theme.library.refused.map(\.detail),
                         findings: ThemeBrowser.contrastDetail(controller.theme.inEffect.palette)
                     ),
-                    restoreCard: controller.restoreCard,
                     inbox: DevSnapshot.InboxFacts(
                         open: controller.inboxOpen, unread: controller.inbox.unreadCount,
                         filter: controller.inboxState.filter, selected: controller.inboxState.selected,
@@ -98,19 +97,14 @@
                 center: board.viewport.center,
                 viewSize: board.bounds.size,
                 activeBoardID: controller.activeBoardID,
-                boardIDs: controller.boardMetas.map(\.boardID),
-                restoreCard: controller.restoreCard?.choices.map(\.action)
+                boardIDs: controller.boardMetas.map(\.boardID)
             )
         }
 
         /// The `click` controls a card shows, from the models that draw them.
         private func controls(of card: CardView) -> [DevClick.Control] {
-            guard case .term(let termID) = card.id, let (s, board) = controller.anySession(termID) else { return [] }
-            return DevClick.present(panel: panel(s, on: board), chip: chip(s, card: card))
-        }
-
-        private func panel(_ s: TerminalSession, on board: Board) -> ResumePanel.Model? {
-            s.resumeOffer.map { ResumePanel.model(offer: $0, prime: controller.isPrime(s, on: board)) }
+            guard case .term(let termID) = card.id, let (s, _) = controller.anySession(termID) else { return [] }
+            return DevClick.present(chip: chip(s, card: card))
         }
 
         private func chip(_ s: TerminalSession, card: CardView) -> ResumeHeaderChip.Model? {
@@ -118,9 +112,9 @@
         }
 
         /// Keyboard focus is the first responder's whether or not the window is
-        /// key, as `activeElement` is the document's. While the switcher, the
-        /// restore card or the inbox holds the keys, it is that overlay, with the
-        /// card it hands them back to.
+        /// key, as `activeElement` is the document's. While the switcher or the
+        /// inbox holds the keys, it is that overlay, with the card it hands
+        /// them back to.
         var keyboardFocus: DevSnapshot.KeyboardFocus {
             let responder = controller.window?.firstResponder
             let holding = responder as? KeyHoldingView
@@ -128,7 +122,6 @@
             let overlay: DevSnapshot.Overlay? =
                 switch holding {
                 case root.boardSwitcher?: .switcher
-                case root.restoreCard?: .restoreCard
                 case root.inboxPanel?: .inbox
                 default: nil
                 }
@@ -181,9 +174,7 @@
                     selection: view?.selectedText,
                     scrollbackTail: view?.engine.tail(lines: DevSnapshot.scrollbackTailLines) ?? "",
                     cursorRow: view?.engine.cursorRow ?? 0,
-                    resume: session.flatMap { s in
-                        s.resumeOffer.map { DevSnapshot.Resume(offer: $0, prime: controller.isPrime(s, on: board)) }
-                    },
+                    resuming: AutoResume.guards(session?.autoResume),
                     reopen: card.dead && session?.deadOffer != nil,
                     resumeChip: session.flatMap { chip($0, card: card)?.toolTip }
                 ))

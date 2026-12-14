@@ -26,11 +26,12 @@ final class TerminalSession {
     var bellAt: Date?
     /// The grid last sent to the daemon; nil until a spawn or resize went out.
     var sentGrid: TermGrid.Size?
-    /// 2611.0011: the command a cold spawn offers to run, until the first key.
-    var resumeOffer: ResumeOffer?
+    /// 2612.0003: the command a cold spawn runs at its first output; while
+    /// set, user bytes for the PTY are dropped.
+    var autoResume: AutoResume?
     /// 2611.0015 D11: the daemon's recorded resume command, from the restores
-    /// and the `term_resume` pushes; the header chip copies it. An offer's run
-    /// or skip does not clear it: the daemon's push does.
+    /// and the `term_resume` pushes; the header chip copies it. A run or a
+    /// give-up does not clear it: the daemon's push does.
     var recordedResume: String?
     /// A dead card's offer to reopen in place: from its exit in this run, else
     /// from its board's latest restore.
@@ -38,8 +39,9 @@ final class TerminalSession {
     /// When the card died of its own exit in this run; nil when it was found
     /// dead at a restore (#412).
     var endedAt: Date?
-    /// `KeyLadder.afterRun`'s latch for this terminal.
-    var afterRun = false
+    /// 2612.0003 D7: a daemon restart took the card, so it reopens by itself
+    /// when its board is shown. Only a restore's reconcile sets it.
+    var lostToRestart = false
     /// The terminal's folder as the app last saw it: from a restore's record
     /// or a report frame. Only a bell or an exit item reads it (2611.0013).
     var lastCwd: String?
@@ -150,11 +152,6 @@ final class AppController {
     var switcherOpen = false
     /// The open switcher's filter, selection, rename and delete-confirm state.
     var switcherState = SwitcherKeys.State()
-    /// #358: the restore card while it is up, and the latch that drops the
-    /// repeats of the key that closed it.
-    var restoreCard: RestoreCard?
-    var afterRestoreCard = false
-
     /// 2611.0013: reports, bells and exits from every board; the panel that
     /// lists them, its state and the rows it shows; a jump waiting for its
     /// board's restore; and the title-bar button.
@@ -220,7 +217,6 @@ final class AppController {
         // ⌘K switcher: a row click opens that board; a veil click dismisses.
         rootView.boardSwitcher.onPickRow = { [weak self] index in self?.switcherPickRow(index) }
         rootView.boardSwitcher.onDismiss = { [weak self] in self?.closeSwitcher() }
-        rootView.restoreCard.onChoice = { [weak self] in self?.chooseOnRestoreCard($0) }
         rootView.inboxPanel.onPick = { [weak self] id, count in self?.clickInbox(id, count: count) }
         rootView.inboxPanel.onGo = { [weak self] id in self?.jump(to: id) }
         rootView.inboxPanel.onGripPress = { [weak self] in self?.focusInboxGrip() }

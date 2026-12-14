@@ -53,7 +53,7 @@ final class ResumeHeaderChipTests: XCTestCase {
     /// "Refused command is never shown run or copied".
     func testARefusedCommandGetsNoOfferNoChipAndNoRecordedCommand() {
         let refused = "echo a\necho b"
-        XCTAssertNil(ResumeOffer.make(cmd: refused))
+        XCTAssertNil(AutoResume.make(cmd: refused))
         XCTAssertNil(ResumeHeaderChip.model(cmd: refused, dead: false))
         XCTAssertNil(RecordedResume.command(for: term("t", spawn: SpawnRequest(), resume: refused), termRecords: [:]))
         XCTAssertNil(RecordedResume.command(for: term("t", spawn: nil), termRecords: records("t", refused)))
