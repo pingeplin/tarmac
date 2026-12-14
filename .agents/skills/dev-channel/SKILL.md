@@ -228,7 +228,9 @@ core/target/debug/tarmac dev snapshot | jq .
   narrowed by 2612.0003): on a terminal card, `resume_chip` (its header chip),
   the one control there is. The app owns the names; the CLI checks only that
   there are two arguments (else exit 2) and sends the first as a card id, so
-  `click restore_card …` is now an unknown card. It answers `{card, control,
+  `click restore_card resume_chip` is an unknown card (`no_such_card`), and
+  `click restore_card <a removed control>` is `bad_request`, since the name is
+  checked first. It answers `{card, control,
   focused_card, active_element, activated, delivery}`, and `delivery` is
   `window` or `target`, **never `handling`**: a click is what the verb is for.
   Read the effect with `snapshot`. The refusals, in order: a name not in the

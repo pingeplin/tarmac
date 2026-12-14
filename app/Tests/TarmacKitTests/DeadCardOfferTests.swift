@@ -102,6 +102,18 @@ final class DeadCardOfferTests: XCTestCase {
         XCTAssertEqual(DeadCardOffer.reopen(offer, deadID: "T"), SpawnRequest(cwd: nil, succeeds: "T"))
     }
 
+    func testAReopenOfACardThatEndedHereResumesNothing() {
+        let record = TermRecord(lastCwd: "/Users/u/b", resume: ResumeRecord(cmd: "claude --resume abc"))
+        XCTAssertNil(DeadCardOffer.resume(record: record, endedHere: true))
+    }
+
+    func testAReopenOfACardFoundDeadResumesItsRecordsCheckedCommand() {
+        let record = TermRecord(lastCwd: "/Users/u/b", resume: ResumeRecord(cmd: "claude --resume abc"))
+        XCTAssertEqual(DeadCardOffer.resume(record: record, endedHere: false), "claude --resume abc")
+        let refused = TermRecord(lastCwd: nil, resume: ResumeRecord(cmd: "a\nb"))
+        XCTAssertNil(DeadCardOffer.resume(record: refused, endedHere: false))
+    }
+
     func testACardFoundDeadAtARestoreIsOfferedItsRecordUnchanged() {
         XCTAssertEqual(
             DeadCardOffer.make(record: record, endedHere: false, lastCwd: "/Users/u/b", home: home),

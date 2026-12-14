@@ -212,14 +212,12 @@ extension AppController {
 
     /// Return or a press on a dead card's strip: it reopens in place, selected,
     /// prime and with the keys before the next key event, so a repeat of the
-    /// same Return meets the new card's facts. Its successor resumes the dead
-    /// id's recorded command, but for a card that ended in this run: the
-    /// daemon dropped that one at its end (2611.0011 D3), whatever an older
-    /// restore recorded.
+    /// same Return meets the new card's facts. Its successor resumes what
+    /// `DeadCardOffer.resume` gives.
     func reopenDead(_ termID: String) {
         let board = activeBoard
         guard let s = board.sessions[termID], let offer = s.deadOffer else { return }
-        let resume = s.endedAt == nil ? ResumeCommand.accepted(board.termRecords[termID]?.resume?.cmd) : nil
+        let resume = DeadCardOffer.resume(record: board.termRecords[termID], endedHere: s.endedAt != nil)
         guard
             let fresh = replaceDead(
                 termID, spawn: DeadCardOffer.reopen(offer, deadID: termID), resume: resume, on: board)

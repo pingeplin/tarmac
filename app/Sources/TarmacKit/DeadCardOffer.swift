@@ -48,6 +48,13 @@ public enum DeadCardOffer {
         return lines
     }
 
+    /// The command the reopened card runs by itself: none for a card that
+    /// ended in this run, since the daemon dropped it at that end (2611.0011
+    /// D3) whatever an older restore recorded; else the record's.
+    public static func resume(record: TermRecord?, endedHere: Bool) -> String? {
+        endedHere ? nil : ResumeCommand.accepted(record?.resume?.cmd)
+    }
+
     /// The spawn that replaces the dead card. It succeeds the dead id: without
     /// it the record would stay under that id with no owner.
     public static func reopen(_ offer: Offer, deadID: String) -> SpawnRequest {
