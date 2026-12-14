@@ -239,7 +239,7 @@ async function otherBoardSetup() {
   const before = snapshot();
   killDaemon();
   await successors(before, [a]);
-  return { other, otherRect };
+  return { boardId, other, otherRect };
 }
 
 /** The card in `rect` on the shown board is live, not `deadID`, and runs once. */
@@ -257,9 +257,10 @@ async function otherBoard() {
   await run.checkAsync("a second board's card records the command; the daemon restarts from the first board", async () => {
     setup = await otherBoardSetup();
   });
-  const { other, otherRect } = setup;
+  const { boardId, other, otherRect } = setup;
   await run.checkAsync("before the switch `tarmac terms` lists no terminal of the second board", async () => {
     const lines = execFileSync(CLI, ["terms"], { encoding: "utf8" }).split("\n").filter(Boolean).map(JSON.parse);
+    eq(lines.some((t) => t.board === boardId), true, `a terminal of the shown board ${boardId} in \`tarmac terms\``);
     eq(lines.filter((t) => t.board === other.boardId).length, 0, `terminals of ${other.boardId}`);
   });
   await run.checkAsync("after the switch its card is a live successor in the same frame, and runs once", async () => {
@@ -411,6 +412,11 @@ async function restoreSetup() {
 }
 
 async function coldStart() {
+  // Right after `make run` the restore is still spawning; the toast lives 7 s.
+  await until("a live terminal after the relaunch", 4000, () => {
+    const s = snapshot();
+    return terminals(s).some((id) => term(s, id)?.alive);
+  }).catch(() => {});
   preflight(run);
   run.check("no restore card, and the `restored` toast shows (it lives 7 s)", () => {
     const snap = snapshot();
