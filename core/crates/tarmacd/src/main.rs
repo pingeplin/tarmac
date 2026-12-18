@@ -19,6 +19,7 @@ mod proc;
 mod reader;
 mod reports;
 mod resume;
+mod secrets;
 mod state;
 // Compiled out of release builds: only a test harness asks for it.
 #[cfg(debug_assertions)]
@@ -103,8 +104,12 @@ fn claim_socket(path: &PathBuf) -> anyhow::Result<()> {
     Ok(())
 }
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
+fn main() -> anyhow::Result<()> {
+    // The helper writes only its frames on stdout, and needs no runtime.
+    if std::env::args().nth(1).as_deref() == Some(secrets::broker::HELPER_ARG) {
+        secrets::helper::run();
+        return Ok(());
+    }
     if std::env::args().any(|a| a == "--version") {
         #[expect(
             clippy::print_stdout,
@@ -115,7 +120,11 @@ async fn main() -> anyhow::Result<()> {
         }
         std::process::exit(0);
     }
+    daemon_main()
+}
 
+#[tokio::main]
+async fn daemon_main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -161,6 +170,7 @@ async fn main() -> anyhow::Result<()> {
         // go then finds the state a new daemon restores.
         daemon_for_signal.final_save().await;
         let _ = std::fs::remove_file(&sock_for_signal);
+        #[expect(clippy::exit, reason = "the end of the daemon on a signal, after its last save")]
         std::process::exit(0);
     });
 

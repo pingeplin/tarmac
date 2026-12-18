@@ -120,6 +120,7 @@ present: go by the banner, and by which toolkit the page names.
 - [`designs/2611.0001_html_card_data_push.md`](designs/2611.0001_html_card_data_push.md) — data pushed into a loaded HTML card: the state file (phase 1, #313), `tarmac push` (phase 2, #326) and a data file in a subdirectory (phase 3, #333, which also refuses a hidden name: decision 23) are built.
 - [`designs/2611.0006_agent_reports_inbox_wait_resume.md`](designs/2611.0006_agent_reports_inbox_wait_resume.md) — `tarmac report`, the inbox, `tarmac events`/`wait`, resume after a restart and `tarmac hooks install` are built (slices 1–6); slice 7, Codex hooks (#369), is not.
 - [`designs/2612.0002_capture_a_doc_card_as_png.md`](designs/2612.0002_capture_a_doc_card_as_png.md) — `tarmac capture`: a PNG of a markdown or HTML doc card for agents is built (#569).
+- [`designs/2612.0004_secret_broker.md`](designs/2612.0004_secret_broker.md) — `tarmac secret run`: the daemon gets secrets from 1Password for a terminal, with one approval for each terminal. PROPOSED, not built (#586).
 - `.blueprint/specs/` (repo root) — the per-issue implementation specs the design records are derived from. Same rule: historical.
 
 ## Milestone vocabulary

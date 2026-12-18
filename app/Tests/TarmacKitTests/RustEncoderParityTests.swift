@@ -899,4 +899,60 @@ final class RustEncoderParityTests: XCTestCase {
             """
         )
     }
+
+    /// 2612.0004 "Secret frames round trip in both codecs". The spec's vectors 50 to 56: the Rust side's capture
+    /// of them is `tarmac-protocol`'s own vector test.
+    func testSecret() {
+        // Msg::SecretGet { term_id: "t1", refs: ["op://v/i/f", "op://i2"] } — conformance vector 50.
+        assertParity(
+            .secretGet(termID: "t1", refs: ["op://v/i/f", "op://i2"]),
+            """
+            83 a1 74 aa 73 65 63 72 65 74 5f 67 65 74 a7 74 65 72 6d 5f 69 64 a2 74
+            31 a4 72 65 66 73 92 aa 6f 70 3a 2f 2f 76 2f 69 2f 66 a7 6f 70 3a 2f 2f
+            69 32
+            """)
+        // Msg::SecretList { term_id: "t1", ref: Some("op://v") } — conformance vector 51.
+        assertParity(
+            .secretList(termID: "t1", ref: "op://v"),
+            """
+            83 a1 74 ab 73 65 63 72 65 74 5f 6c 69 73 74 a7 74 65 72 6d 5f 69 64 a2
+            74 31 a3 72 65 66 a6 6f 70 3a 2f 2f 76
+            """)
+        // Msg::SecretList { term_id: "t1", ref: None } — conformance vector 52.
+        assertParity(
+            .secretList(termID: "t1", ref: nil),
+            """
+            82 a1 74 ab 73 65 63 72 65 74 5f 6c 69 73 74 a7 74 65 72 6d 5f 69 64 a2
+            74 31
+            """)
+        // Msg::SecretOk { values: [b"s1", b"s2\n"] } — conformance vector 53.
+        assertParity(
+            .secretOK(values: [Data("s1".utf8), Data("s2\n".utf8)]),
+            """
+            82 a1 74 a9 73 65 63 72 65 74 5f 6f 6b a6 76 61 6c 75 65 73 92 c4 02 73
+            31 c4 03 73 32 0a
+            """)
+        // Msg::SecretListOk { rows: [["i1", "LOGIN", "a"], ["i2", "API_CREDENTIAL", "b"]] } — conformance vector 54.
+        assertParity(
+            .secretListOK(rows: [["i1", "LOGIN", "a"], ["i2", "API_CREDENTIAL", "b"]]),
+            """
+            82 a1 74 ae 73 65 63 72 65 74 5f 6c 69 73 74 5f 6f 6b a4 72 6f 77 73 92
+            93 a2 69 31 a5 4c 4f 47 49 4e a1 61 93 a2 69 32 ae 41 50 49 5f 43 52 45
+            44 45 4e 54 49 41 4c a1 62
+            """)
+        // Msg::TermSecret { term_id: "t1", waiting: Some("1Password") } — conformance vector 55.
+        assertParity(
+            .termSecret(termID: "t1", waiting: "1Password"),
+            """
+            83 a1 74 ab 74 65 72 6d 5f 73 65 63 72 65 74 a7 74 65 72 6d 5f 69 64 a2
+            74 31 a7 77 61 69 74 69 6e 67 a9 31 50 61 73 73 77 6f 72 64
+            """)
+        // Msg::TermSecret { term_id: "t1", waiting: None } — conformance vector 56.
+        assertParity(
+            .termSecret(termID: "t1", waiting: nil),
+            """
+            82 a1 74 ab 74 65 72 6d 5f 73 65 63 72 65 74 a7 74 65 72 6d 5f 69 64 a2
+            74 31
+            """)
+    }
 }

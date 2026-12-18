@@ -883,6 +883,101 @@ final class ConformanceTests: XCTestCase {
         )
     }
 
+    /// 2612.0004 "Secret frames round trip in both codecs" (cli → daemon): V50, two references.
+    func testVector50SecretGet() throws {
+        try assertVector(
+            """
+            83 a1 74 aa 73 65 63 72 65 74 5f 67 65 74 a7 74 65 72 6d 5f 69 64 a2 74
+            31 a4 72 65 66 73 92 aa 6f 70 3a 2f 2f 76 2f 69 2f 66 a7 6f 70 3a 2f 2f
+            69 32
+            """,
+            .map([
+                "t": .string("secret_get"), "term_id": .string("t1"),
+                "refs": .array([.string("op://v/i/f"), .string("op://i2")]),
+            ]),
+            .secretGet(termID: "t1", refs: ["op://v/i/f", "op://i2"])
+        )
+    }
+
+    /// 2612.0004 "Secret frames round trip in both codecs" (cli → daemon): V51, with a reference.
+    func testVector51SecretListWithARef() throws {
+        try assertVector(
+            """
+            83 a1 74 ab 73 65 63 72 65 74 5f 6c 69 73 74 a7 74 65 72 6d 5f 69 64 a2
+            74 31 a3 72 65 66 a6 6f 70 3a 2f 2f 76
+            """,
+            .map(["t": .string("secret_list"), "term_id": .string("t1"), "ref": .string("op://v")]),
+            .secretList(termID: "t1", ref: "op://v")
+        )
+    }
+
+    /// 2612.0004 "Secret frames round trip in both codecs" (cli → daemon): V52, no reference and no `ref` key.
+    func testVector52SecretListWithNoRef() throws {
+        try assertVector(
+            """
+            82 a1 74 ab 73 65 63 72 65 74 5f 6c 69 73 74 a7 74 65 72 6d 5f 69 64 a2
+            74 31
+            """,
+            .map(["t": .string("secret_list"), "term_id": .string("t1")]),
+            .secretList(termID: "t1", ref: nil)
+        )
+    }
+
+    /// 2612.0004 "Secret frames round trip in both codecs" (daemon → cli): V53, two values as `bin`.
+    func testVector53SecretOKWithTwoValues() throws {
+        try assertVector(
+            """
+            82 a1 74 a9 73 65 63 72 65 74 5f 6f 6b a6 76 61 6c 75 65 73 92 c4 02 73
+            31 c4 03 73 32 0a
+            """,
+            .map(["t": .string("secret_ok"), "values": .array([.binary(Data("s1".utf8)), .binary(Data("s2\n".utf8))])]),
+            .secretOK(values: [Data("s1".utf8), Data("s2\n".utf8)])
+        )
+    }
+
+    /// 2612.0004 "Secret frames round trip in both codecs" (daemon → cli): V54, two rows.
+    func testVector54SecretListOKWithTwoRows() throws {
+        try assertVector(
+            """
+            82 a1 74 ae 73 65 63 72 65 74 5f 6c 69 73 74 5f 6f 6b a4 72 6f 77 73 92
+            93 a2 69 31 a5 4c 4f 47 49 4e a1 61 93 a2 69 32 ae 41 50 49 5f 43 52 45
+            44 45 4e 54 49 41 4c a1 62
+            """,
+            .map([
+                "t": .string("secret_list_ok"),
+                "rows": .array([
+                    .array([.string("i1"), .string("LOGIN"), .string("a")]),
+                    .array([.string("i2"), .string("API_CREDENTIAL"), .string("b")]),
+                ]),
+            ]),
+            .secretListOK(rows: [["i1", "LOGIN", "a"], ["i2", "API_CREDENTIAL", "b"]])
+        )
+    }
+
+    /// 2612.0004 "Secret frames round trip in both codecs" (daemon → app): V55, a terminal waits for 1Password.
+    func testVector55TermSecretWaiting() throws {
+        try assertVector(
+            """
+            83 a1 74 ab 74 65 72 6d 5f 73 65 63 72 65 74 a7 74 65 72 6d 5f 69 64 a2
+            74 31 a7 77 61 69 74 69 6e 67 a9 31 50 61 73 73 77 6f 72 64
+            """,
+            .map(["t": .string("term_secret"), "term_id": .string("t1"), "waiting": .string("1Password")]),
+            .termSecret(termID: "t1", waiting: "1Password")
+        )
+    }
+
+    /// 2612.0004 "Secret frames round trip in both codecs" (daemon → app): V56, no `waiting` key.
+    func testVector56TermSecretNoLongerWaiting() throws {
+        try assertVector(
+            """
+            82 a1 74 ab 74 65 72 6d 5f 73 65 63 72 65 74 a7 74 65 72 6d 5f 69 64 a2
+            74 31
+            """,
+            .map(["t": .string("term_secret"), "term_id": .string("t1")]),
+            .termSecret(termID: "t1", waiting: nil)
+        )
+    }
+
     /// 2611.0015 "Resume push wire frames match in both codecs".
     func testATermResumeWithANilCmdHasNoCmdKey() throws {
         let fields = try MsgPack.decode(Message.termResume(termID: "t1", cmd: nil).encodedPayload()).mapValue

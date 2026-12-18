@@ -178,6 +178,12 @@ impl TermHandle {
         })
     }
 
+    /// The holder the walk from `peer` finds in this terminal, with no leader
+    /// fallback: a check that `peer` runs in it (spec 2612.0004).
+    pub(crate) fn walk_holder(&self, peer: Option<proc::Pid>) -> Option<Holder> {
+        Holder::walk(peer, self.pid, self.spawned_with_cmd, proc::proc_facts)
+    }
+
     /// The process a `report` or a `resume` from `peer` is tied to.
     pub(crate) fn resolve_holder(&self, peer: Option<proc::Pid>) -> Option<Holder> {
         Holder::resolve(peer, self.pid, self.spawned_with_cmd, proc::proc_facts, || self.foreground_pid())

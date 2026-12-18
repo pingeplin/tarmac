@@ -320,6 +320,16 @@ public enum Message: Equatable, Sendable {
     case captureOK(reqID: UInt64?, boardID: String, png: Data, width: Int, height: Int, scale: Int, animating: Bool)
     /// 2612.0002 (app → daemon): the capture was refused.
     case captureErr(reqID: UInt64, msg: String)
+    /// 2612.0004 (cli → daemon): the values of `refs`. The app never sends one.
+    case secretGet(termID: String, refs: [String])
+    /// 2612.0004 (cli → daemon): the vaults, a vault's items or an item's secret fields. The app never sends one.
+    case secretList(termID: String, ref: String?)
+    /// 2612.0004 (daemon → cli): one value for each reference. The app never gets one.
+    case secretOK(values: [Data])
+    /// 2612.0004 (daemon → cli): the rows of a listing. The app never gets one.
+    case secretListOK(rows: [[String]])
+    /// 2612.0004 (daemon → app): the terminal waits for the password manager `waiting`; nil is no longer waiting.
+    case termSecret(termID: String, waiting: String?)
     /// Unknown message types are ignored per the protocol (log and continue).
     case unknown(type: String)
 }
@@ -560,6 +570,27 @@ extension Message {
         case "capture_err":
             return .captureErr(
                 reqID: try fields.req("req_id", \.uint64Value), msg: try fields.req("msg", \.stringValue))
+        case "secret_get":
+            return .secretGet(
+                termID: try fields.req("term_id", \.stringValue), refs: try fields.req("refs", Self.stringArray))
+        case "secret_list":
+            return .secretList(
+                termID: try fields.req("term_id", \.stringValue), ref: try fields.opt("ref", \.stringValue))
+        case "secret_ok":
+            return .secretOK(
+                values: try fields.req("values", \.arrayValue).map { value in
+                    guard let bytes = value.binaryValue else { throw MessageError.badField("values") }
+                    return bytes
+                })
+        case "secret_list_ok":
+            return .secretListOK(
+                rows: try fields.req("rows", \.arrayValue).map { row in
+                    guard let cells = Self.stringArray(row) else { throw MessageError.badField("rows") }
+                    return cells
+                })
+        case "term_secret":
+            return .termSecret(
+                termID: try fields.req("term_id", \.stringValue), waiting: try fields.opt("waiting", \.stringValue))
         default:
             return .unknown(type: t)
         }
@@ -881,6 +912,25 @@ extension Message {
             return Self.tagged("scrollback") {
                 $0.put("term_id", .string(termID))
                 $0.put("bytes", .binary(bytes))
+            }
+        case .secretGet(let termID, let refs):
+            return Self.tagged("secret_get") {
+                $0.put("term_id", .string(termID))
+                $0.put("refs", Self.stringArrayValue(refs))
+            }
+        case .secretList(let termID, let ref):
+            return Self.tagged("secret_list") {
+                $0.put("term_id", .string(termID))
+                $0.put("ref", unlessNil: ref.map(MsgPackValue.string))
+            }
+        case .secretOK(let values):
+            return Self.tagged("secret_ok") { $0.put("values", .array(values.map(MsgPackValue.binary))) }
+        case .secretListOK(let rows):
+            return Self.tagged("secret_list_ok") { $0.put("rows", .array(rows.map(Self.stringArrayValue))) }
+        case .termSecret(let termID, let waiting):
+            return Self.tagged("term_secret") {
+                $0.put("term_id", .string(termID))
+                $0.put("waiting", unlessNil: waiting.map(MsgPackValue.string))
             }
         case .unknown(let type):
             return Self.tagged(type)

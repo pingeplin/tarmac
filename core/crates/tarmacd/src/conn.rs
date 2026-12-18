@@ -3,13 +3,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use tarmac_protocol::{self as proto, CAPTURE_DAEMON_WAIT, MAX_FRAME_LEN, Msg, PROTOCOL_VERSION, frame};
-use tokio::io::AsyncWrite;
+use tokio::io::{AsyncReadExt, AsyncWrite};
 use tokio::net::UnixStream;
 use tokio::sync::mpsc;
 use tracing::{debug, info, warn};
 
 use crate::boards::{BoardId, Boards};
 use crate::proc::Pid;
+use crate::secrets::Verb;
 use crate::state::{Daemon, TERM_NEW_APP_WAIT, capture_reply};
 use crate::{app_writer, docs, events, term};
 
@@ -110,11 +111,39 @@ async fn cli_session(daemon: Arc<Daemon>, mut stream: UnixStream, peer_pid: Opti
                 let answer = daemon.capture(&mut resolved, &path, CAPTURE_DAEMON_WAIT).await;
                 frame::write_async(&mut stream, &capture_reply(answer, MAX_FRAME_LEN as usize)?).await?;
             }
+            Ok(Msg::SecretGet { term_id, refs }) => {
+                return secret(&daemon, stream, peer_pid, Verb::Run, term_id, refs).await;
+            }
+            Ok(Msg::SecretList { term_id, r#ref }) => {
+                return secret(&daemon, stream, peer_pid, Verb::List, term_id, r#ref.into_iter().collect()).await;
+            }
             Ok(Msg::Unknown) => debug!("ignoring unknown message type from cli"),
             Ok(other) => debug!("ignoring unexpected cli message: {other:?}"),
             Err(e) => reject(&mut stream, format!("malformed frame: {e}")).await?,
         }
     }
+}
+
+/// The rest of a cli session that sent `secret_get` or `secret_list` (spec
+/// 2612.0004): `ack` at once (D18), then the answer, and the session ends.
+/// The client sends nothing more, so a read that ends means it left (D16).
+async fn secret(
+    daemon: &Daemon,
+    mut stream: UnixStream,
+    peer_pid: Option<Pid>,
+    verb: Verb,
+    term_id: String,
+    refs: Vec<String>,
+) -> anyhow::Result<()> {
+    let arrived = tokio::time::Instant::now();
+    write_msg(&mut stream, &Msg::Ack).await?;
+    let (mut read, mut write) = stream.split();
+    let gone = async move {
+        let mut byte = [0u8; 1];
+        while matches!(read.read(&mut byte).await, Ok(n) if n > 0) {}
+    };
+    let answer = daemon.secret(peer_pid, verb, &term_id, refs, arrived, gone).await;
+    write_msg(&mut write, &answer).await
 }
 
 /// The rest of a cli session that sent `subscribe` (spec 2611.0012): `err`,
@@ -261,6 +290,7 @@ async fn app_session(daemon: Arc<Daemon>, stream: UnixStream, app_version: Optio
 
     let mut conn = AppConn { tx, replayed: HashSet::new(), told_elsewhere: false };
     send_active_board(&daemon, &mut conn).await;
+    daemon.resend_secret_marks();
 
     loop {
         let payload = tokio::select! {

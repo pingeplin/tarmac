@@ -1604,3 +1604,93 @@ fn conformance_vector_49_capture_err() {
         &Msg::CaptureErr { req_id: 1, msg: "m".into() },
     );
 }
+
+// 2612.0004 "Secret frames round trip in both codecs": V50 to V56.
+fn secret_ok() -> Msg {
+    Msg::SecretOk { values: vec![SecretValue(b"s1".to_vec()), SecretValue(b"s2\n".to_vec())] }
+}
+
+#[test]
+fn conformance_vector_50_secret_get() {
+    assert_frame(
+        "83 a1 74 aa 73 65 63 72 65 74 5f 67 65 74 a7 74 65 72 6d 5f 69 64 a2 74 31 a4 72 65 \
+         66 73 92 aa 6f 70 3a 2f 2f 76 2f 69 2f 66 a7 6f 70 3a 2f 2f 69 32",
+        &Msg::SecretGet { term_id: "t1".into(), refs: vec!["op://v/i/f".into(), "op://i2".into()] },
+    );
+}
+
+#[test]
+fn conformance_vector_51_secret_list_with_a_ref() {
+    assert_frame(
+        "83 a1 74 ab 73 65 63 72 65 74 5f 6c 69 73 74 a7 74 65 72 6d 5f 69 64 a2 74 31 a3 72 \
+         65 66 a6 6f 70 3a 2f 2f 76",
+        &Msg::SecretList { term_id: "t1".into(), r#ref: Some("op://v".into()) },
+    );
+}
+
+#[test]
+fn conformance_vector_52_secret_list_with_no_ref() {
+    assert_frame(
+        "82 a1 74 ab 73 65 63 72 65 74 5f 6c 69 73 74 a7 74 65 72 6d 5f 69 64 a2 74 31",
+        &Msg::SecretList { term_id: "t1".into(), r#ref: None },
+    );
+}
+
+#[test]
+fn conformance_vector_53_secret_ok_with_two_values() {
+    assert_frame(
+        "82 a1 74 a9 73 65 63 72 65 74 5f 6f 6b a6 76 61 6c 75 65 73 92 c4 02 73 31 c4 03 73 \
+         32 0a",
+        &secret_ok(),
+    );
+}
+
+#[test]
+fn conformance_vector_54_secret_list_ok_with_two_rows() {
+    assert_frame(
+        "82 a1 74 ae 73 65 63 72 65 74 5f 6c 69 73 74 5f 6f 6b a4 72 6f 77 73 92 93 a2 69 31 \
+         a5 4c 4f 47 49 4e a1 61 93 a2 69 32 ae 41 50 49 5f 43 52 45 44 45 4e 54 49 41 4c a1 \
+         62",
+        &Msg::SecretListOk {
+            rows: vec![
+                vec!["i1".into(), "LOGIN".into(), "a".into()],
+                vec!["i2".into(), "API_CREDENTIAL".into(), "b".into()],
+            ],
+        },
+    );
+}
+
+#[test]
+fn conformance_vector_55_term_secret_waiting() {
+    assert_frame(
+        "83 a1 74 ab 74 65 72 6d 5f 73 65 63 72 65 74 a7 74 65 72 6d 5f 69 64 a2 74 31 a7 77 \
+         61 69 74 69 6e 67 a9 31 50 61 73 73 77 6f 72 64",
+        &Msg::TermSecret { term_id: "t1".into(), waiting: Some("1Password".into()) },
+    );
+}
+
+#[test]
+fn conformance_vector_56_term_secret_no_longer_waiting() {
+    assert_frame(
+        "82 a1 74 ab 74 65 72 6d 5f 73 65 63 72 65 74 a7 74 65 72 6d 5f 69 64 a2 74 31",
+        &Msg::TermSecret { term_id: "t1".into(), waiting: None },
+    );
+}
+
+/// 2612.0004 "Debug prints no value".
+#[test]
+fn debug_of_a_secret_frame_prints_no_value() {
+    let shown = format!("{:?}", Msg::SecretOk { values: vec![SecretValue(b"canary-7f3a".to_vec())] });
+    assert!(!shown.contains("canary"), "{shown}");
+    assert!(!shown.contains("99, 97, 110"), "{shown}");
+    assert!(shown.contains("11 bytes"), "{shown}");
+}
+
+/// 2612.0004 "Scheme table finds only op references".
+#[test]
+fn scheme_table_finds_only_op_references() {
+    assert_eq!(secret_backend_of("op://v/i"), Some("1Password"));
+    for other in ["OP://v/i", "xop://v/i", "https://x", "op:/v", ""] {
+        assert_eq!(secret_backend_of(other), None, "{other}");
+    }
+}

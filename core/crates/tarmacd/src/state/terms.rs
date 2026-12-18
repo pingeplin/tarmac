@@ -126,6 +126,7 @@ impl Daemon {
             tracing::warn!("term {term_id} missing from registry at exit");
         }
         let board_id = self.term_boards.lock().await.remove(term_id);
+        self.secrets.forget(term_id);
         // After the term left `terms`: a report or a resume command stored
         // after this is undone by its handler's own re-check.
         self.reports.lock().await.forget(term_id);

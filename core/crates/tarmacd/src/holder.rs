@@ -65,7 +65,9 @@ impl Holder {
         Self::walk(caller, child, child_is_cmd, facts_of).or_else(|| leader().map(|pid| Holder::Leader { pid }))
     }
 
-    fn walk(
+    /// The holder that the walk from `caller` finds, with no fallback: `None`
+    /// when the walk does not arrive at `child`.
+    pub(crate) fn walk(
         caller: Option<Pid>,
         child: Option<Pid>,
         child_is_cmd: bool,

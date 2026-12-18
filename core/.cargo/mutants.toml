@@ -21,9 +21,10 @@ exclude_re = [
   # build on macOS, the only target the daemon ships on (proc.rs). Their
   # macOS twins have the same names and are tested.
   "fd_limit\\.rs:22:5: replace max_files_per_proc ",
-  "proc\\.rs:109:5: replace process_name ",
-  "proc\\.rs:146:5: replace pid_cwd ",
-  "proc\\.rs:205:5: replace proc_facts ",
+  "proc\\.rs:142:5: replace process_name ",
+  "proc\\.rs:179:5: replace pid_cwd ",
+  "proc\\.rs:238:5: replace proc_facts ",
+  "proc\\.rs:114:5: replace argv ",
   # Each `!` decides only whether a `debug!` line is written; the call in the
   # condition runs either way. The daemon's default filter is `info`
   # (main.rs), so the line is not even written unless RUST_LOG asks for it.
@@ -43,4 +44,7 @@ exclude_re = [
   # req_id is only matched to its request (`TermNews::take`), never read
   # for its value; docs/protocol.md gives it no range.
   "replace \\+ with \\* in TermNews::wait",
+  # setsid(2) fails only in a process group leader, and the child of a fork
+  # never is one: `== 1` and `== -1` both never hold.
+  "secrets/broker\\.rs:\\d+:\\d+: delete - in start$",
 ]
