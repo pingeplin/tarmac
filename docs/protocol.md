@@ -99,7 +99,7 @@ no version of its own names none and restarts nothing.
     ← {t:"ack"}  |  {t:"err", msg}
 
 `tarmac push` sends `push` frames on the same session: see *Events for a loaded
-HTML card*. `tarmac report` sends one `report` frame: see *A terminal's report*. `tarmac resume` sends one `resume` frame: see *Resuming after a restart*. `tarmac events` and `tarmac wait` send one `subscribe` frame, and `tarmac terms` one `terms_list` frame: see *Events and terminals for scripts*. `tarmac term new` sends one `term_new` frame: see *A terminal card from the cli*. `tarmac capture` sends one `capture` frame: see *A PNG of a doc card*. `tarmac --version` also opens the socket. It completes the
+HTML card*. `tarmac report` sends one `report` frame: see *A terminal's report*. `tarmac resume` sends one `resume` frame: see *Resuming after a restart*. `tarmac events` and `tarmac wait` send one `subscribe` frame, and `tarmac terms` one `terms_list` frame: see *Events and terminals for scripts*. `tarmac term new` sends one `term_new` frame: see *A terminal card from the cli*. `tarmac capture` sends one `capture` frame: see *A PNG of a doc card*. `tarmac secret run` sends one `secret_get` frame, and `tarmac secret list` one `secret_list` frame: see *A secret for a command*. `tarmac --version` also opens the socket. It completes the
 handshake, renders `hello_ok`'s daemon and app keys, and closes without sending
 a second frame.
 
@@ -166,6 +166,7 @@ daemon → app:
                                             — see A terminal card from the cli
     {t:"capture", req_id, board_ids, path, budget_ms}
                                             — see A PNG of a doc card
+    {t:"term_secret", term_id, waiting?}    — see A secret for a command
     {t:"err", msg}                          — non-fatal notice
 
 ## File watching semantics
@@ -1096,6 +1097,59 @@ the cli gets `the app did not answer` at 9 s. A daemon that does not know
 `capture` ignores it and does not answer, and the cli reports
 `no answer from the daemon in 10 s (an older daemon)`.
 
+## A secret for a command (spec 2612.0004)
+
+    {t:"secret_get", term_id, refs}       — cli → daemon; ack, then secret_ok | err
+    {t:"secret_list", term_id, ref?}      — cli → daemon; ack, then secret_list_ok | err
+    {t:"secret_ok", values}               — daemon → cli
+    {t:"secret_list_ok", rows}            — daemon → cli
+    {t:"term_secret", term_id, waiting?}  — daemon → app
+
+`tarmac secret run -- <command>` sends the environment values that start with
+`op://` as `refs`, sets the values it gets back in their place, and runs the
+command. `tarmac secret list [<ref>]` prints the rows, the cells of a row
+joined by a tab. A password manager resolves each reference, through one
+long-lived helper process of the daemon for each terminal, so that its
+approval is asked once for each terminal (design 2612.0004).
+
+- **The daemon** sends `ack` as soon as it decodes the frame, before any
+  check, and then the answer within 90 s (`SECRET_DAEMON_WAIT`) of the
+  frame's arrival. It refuses with `err`: a terminal it does not have
+  (`unknown terminal: <id>`); a client whose parent processes do not lead to
+  that terminal's PTY child (`this process is not in terminal <id>`); an empty
+  `refs` (`no op:// reference in the environment`); a reference that the
+  backend does not take (`<ref>: not a reference that Tarmac takes`). The
+  other texts are in the spec's *Messages*. The connection ends after the
+  answer.
+- **`values`** are in the order of `refs`, each the value's bytes as the
+  password manager gave them.
+- **`rows`** hold no value: vaults `[id, name]`, items `[id, category,
+  title]`, secret fields `[id, type, label]`. A control character in a cell
+  is a space.
+- **`term_secret`** with `waiting` (the backend's name, `1Password`) is sent
+  when a request of the terminal has waited 2 s (`SECRET_MARK_AFTER`), and
+  again to an app that connects while one waits. With no `waiting` it is sent
+  when no request of the terminal waits. It is not an event of `subscribe`.
+- **The cli** waits `DAEMON_WAIT` (5 s) for `ack`
+  (`no answer from the daemon in 5 s (an older daemon)`), then 100 s
+  (`SECRET_CLI_WAIT`) for the answer.
+
+| message | key | type | missing ⇒ |
+|---|---|---|---|
+| `secret_get` | `term_id` | string (required) | — |
+| `secret_get` | `refs` | array of strings (required) | — |
+| `secret_list` | `term_id` | string (required) | — |
+| `secret_list` | `ref` | string | the vaults; omitted when nil |
+| `secret_ok` | `values` | array of bin (required) | — |
+| `secret_list_ok` | `rows` | array of arrays of strings (required) | — |
+| `term_secret` | `term_id` | string (required) | — |
+| `term_secret` | `waiting` | string | no request waits; omitted when nil |
+
+New **additive types**: an app that does not know `term_secret` ignores it. A
+daemon that does not know `secret_get` or `secret_list` ignores it and does not
+answer, and the cli reports `no answer from the daemon in 5 s (an older
+daemon)`.
+
 ## Conformance vectors
 
 Hex of the msgpack payload only (length prefix excluded). Decoding each vector MUST
@@ -1464,3 +1518,49 @@ round-trip. Byte-exact encoder output is NOT required (key order may legally dif
 
         83 a1 74 ab 63 61 70 74 75 72 65 5f 65 72 72 a6 72 65 71 5f
         69 64 01 a3 6d 73 67 a1 6d
+
+50. (spec 2612.0004) `{t:"secret_get", term_id:"t1", refs:["op://v/i/f","op://i2"]}` — new
+    additive cli→daemon type.
+
+        83 a1 74 aa 73 65 63 72 65 74 5f 67 65 74 a7 74 65 72 6d 5f
+        69 64 a2 74 31 a4 72 65 66 73 92 aa 6f 70 3a 2f 2f 76 2f 69
+        2f 66 a7 6f 70 3a 2f 2f 69 32
+
+51. (spec 2612.0004) `{t:"secret_list", term_id:"t1", ref:"op://v"}` — new additive
+    cli→daemon type.
+
+        83 a1 74 ab 73 65 63 72 65 74 5f 6c 69 73 74 a7 74 65 72 6d
+        5f 69 64 a2 74 31 a3 72 65 66 a6 6f 70 3a 2f 2f 76
+
+52. (spec 2612.0004) `{t:"secret_list", term_id:"t1"}` — `ref` is omitted, not nil: the
+    vaults.
+
+        82 a1 74 ab 73 65 63 72 65 74 5f 6c 69 73 74 a7 74 65 72 6d
+        5f 69 64 a2 74 31
+
+53. (spec 2612.0004) `{t:"secret_ok", values:[<73 31>, <73 32 0a>]}` — new additive
+    daemon→cli type; each value rides the bin family (c4), its bytes as they
+    are.
+
+        82 a1 74 a9 73 65 63 72 65 74 5f 6f 6b a6 76 61 6c 75 65 73
+        92 c4 02 73 31 c4 03 73 32 0a
+
+54. (spec 2612.0004) `{t:"secret_list_ok", rows:[["i1","LOGIN","a"],["i2","API_CREDENTIAL","b"]]}`
+    — new additive daemon→cli type.
+
+        82 a1 74 ae 73 65 63 72 65 74 5f 6c 69 73 74 5f 6f 6b a4 72
+        6f 77 73 92 93 a2 69 31 a5 4c 4f 47 49 4e a1 61 93 a2 69 32
+        ae 41 50 49 5f 43 52 45 44 45 4e 54 49 41 4c a1 62
+
+55. (spec 2612.0004) `{t:"term_secret", term_id:"t1", waiting:"1Password"}` — new
+    additive daemon→app type.
+
+        83 a1 74 ab 74 65 72 6d 5f 73 65 63 72 65 74 a7 74 65 72 6d
+        5f 69 64 a2 74 31 a7 77 61 69 74 69 6e 67 a9 31 50 61 73 73
+        77 6f 72 64
+
+56. (spec 2612.0004) `{t:"term_secret", term_id:"t1"}` — `waiting` is omitted, not nil: no
+    request of the terminal waits.
+
+        82 a1 74 ab 74 65 72 6d 5f 73 65 63 72 65 74 a7 74 65 72 6d
+        5f 69 64 a2 74 31

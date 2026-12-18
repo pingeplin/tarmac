@@ -207,6 +207,11 @@ reports.
 | | `Capture {req_id?, board_ids?, path, budget_ms?}` | cli→D→app | a PNG of the doc card `path`; the daemon numbers it, names the boards that hold the doc and sets the app's budget |
 | | `CaptureOk {req_id?, board_id, png, width, height, scale, animating}` | app→D→cli | the picture and the board it came from; the cli leg has no `req_id` |
 | | `CaptureErr {req_id, msg}` | app→D | the app refused; the cli gets `Err {msg}` |
+| | `SecretGet {term_id, refs}` | cli→D | the values of `op://` references for a command in the terminal; `ack`, then `SecretOk` or `Err` |
+| | `SecretList {term_id, ref?}` | cli→D | the vaults, a vault's items or an item's secret fields; `ack`, then `SecretListOk` or `Err` |
+| | `SecretOk {values}` | D→cli | one value per reference, in order, as bytes |
+| | `SecretListOk {rows}` | D→cli | the listing's rows; no value |
+| | `TermSecret {term_id, waiting?}` | D→app | a request of the terminal waits for the password manager `waiting`; no `waiting` is none |
 | | `ScrollbackRequest {term_id}` | app→D | re-send one term's scrollback ring now |
 | | `Scrollback {term_id, bytes}` | D→app | that ring, one frame per request |
 | Layout | `Layout {dock, tiles, board?, board_id?}` | app→D | layout snapshot for a board |

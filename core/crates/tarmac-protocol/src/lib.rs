@@ -29,6 +29,17 @@ pub const CAPTURE_DAEMON_WAIT: std::time::Duration = std::time::Duration::from_s
 pub const CAPTURE_CLI_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 const _: () = assert!(CAPTURE_DAEMON_WAIT.as_millis() < CAPTURE_CLI_WAIT.as_millis());
 
+/// The secret broker's limits (spec 2612.0004, D12, D13): one password
+/// manager call, the daemon's answer from a request's arrival, and the cli's
+/// wait after `ack`. The card mark shows once a request has waited
+/// `SECRET_MARK_AFTER`.
+pub const SECRET_OP_WAIT: std::time::Duration = std::time::Duration::from_secs(85);
+pub const SECRET_DAEMON_WAIT: std::time::Duration = std::time::Duration::from_secs(90);
+pub const SECRET_CLI_WAIT: std::time::Duration = std::time::Duration::from_secs(100);
+pub const SECRET_MARK_AFTER: std::time::Duration = std::time::Duration::from_secs(2);
+const _: () = assert!(SECRET_OP_WAIT.as_millis() < SECRET_DAEMON_WAIT.as_millis());
+const _: () = assert!(SECRET_DAEMON_WAIT.as_millis() < SECRET_CLI_WAIT.as_millis());
+
 // No `Eq` on Msg, Tile or BoardViewport: their geometry fields are f64.
 //
 // Optional keys are additive: a missing key decodes to `None`, and `None` is
@@ -350,9 +361,58 @@ pub enum Msg {
         req_id: u64,
         msg: String,
     },
+    /// cli -> daemon (spec 2612.0004): the values of `refs` for terminal
+    /// `term_id`; answered `ack`, then `secret_ok` or `err`.
+    SecretGet {
+        term_id: String,
+        refs: Vec<String>,
+    },
+    /// cli -> daemon: the vaults, a vault's items or an item's secret fields;
+    /// answered `ack`, then `secret_list_ok` or `err`.
+    SecretList {
+        term_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        r#ref: Option<String>,
+    },
+    /// Daemon -> cli: one value for each ref of `secret_get`, in order.
+    SecretOk {
+        values: Vec<SecretValue>,
+    },
+    /// Daemon -> cli: the rows of a `secret_list`, each a few text fields.
+    SecretListOk {
+        rows: Vec<Vec<String>>,
+    },
+    /// Daemon -> app: terminal `term_id` waits for the password manager
+    /// `waiting`, or no longer waits.
+    TermSecret {
+        term_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        waiting: Option<String>,
+    },
     /// A receiver ignores message types it does not know instead of failing.
     #[serde(other)]
     Unknown,
+}
+
+/// A secret's bytes, sent as msgpack `bin`. Its `Debug` shows the length
+/// only, so a frame logged with `{:?}` holds no secret.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[serde(transparent)]
+pub struct SecretValue(#[serde(with = "serde_bytes")] pub Vec<u8>);
+
+impl std::fmt::Debug for SecretValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "SecretValue({} bytes)", self.0.len())
+    }
+}
+
+/// The schemes of secret references, each with its password manager's name.
+/// The cli finds references by them and the daemon picks the backend.
+const SECRET_SCHEMES: [(&str, &str); 1] = [("op://", "1Password")];
+
+/// The password manager of a secret reference, or `None` for any other value.
+pub fn secret_backend_of(value: &str) -> Option<&'static str> {
+    SECRET_SCHEMES.iter().find(|(scheme, _)| value.starts_with(scheme)).map(|&(_, name)| name)
 }
 
 /// One board's identity for the switcher. Display order is the vec order.
