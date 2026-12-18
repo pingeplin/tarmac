@@ -85,7 +85,7 @@ pub(crate) fn not_answered() -> String {
     not_answered_in(DAEMON_WAIT)
 }
 
-fn not_answered_in(wait: Duration) -> String {
+pub(crate) fn not_answered_in(wait: Duration) -> String {
     format!("no answer from the daemon in {} s", wait.as_secs())
 }
 

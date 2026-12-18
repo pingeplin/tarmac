@@ -17,6 +17,7 @@ mod hooks;
 mod push;
 mod report;
 mod resume;
+mod secret;
 mod settings_file;
 mod skill;
 mod term;
@@ -111,6 +112,7 @@ fn run(args: &[String]) -> i32 {
         Some("capture") => capture::run(&args[1..]),
         Some("events") => events::run(&args[1..]),
         Some("wait") => wait::run(&args[1..]),
+        Some("secret") => secret::run(&args[1..]),
         Some(wait::STAT_HELPER) => wait::stat_helper(&args[1..]),
         Some("open") => {
             if let [path] = &args[1..] {

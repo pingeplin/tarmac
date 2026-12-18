@@ -107,6 +107,10 @@ USAGE:
     tarmac wait --exit ID | --bell ID | --report blocked|done --term ID
     tarmac wait --changed PATH [--settle MS]
                             wait for one fact; each takes [--timeout MS]
+    tarmac secret run -- <command> [<arg>...]
+                            run a command with the op:// values of its environment
+    tarmac secret list [op://<vault>[/<item>]]
+                            list vaults, items or secret fields, never a value
     tarmac --version        report the cli, daemon, and app versions
     tarmac skill            print the agent-facing Tarmac guide
     tarmac skill install    install a SKILL.md that points coding agents at it
@@ -205,6 +209,19 @@ hook sees only when claude started from the same shell. codex is skipped for now
 `tarmac hooks run` reads the hook's JSON on stdin and sends the report; outside
 a Tarmac terminal it does nothing. It never writes to stdout.
 
+`tarmac secret run` runs inside a Tarmac terminal. It takes each environment
+variable whose value starts with op://, asks the daemon for the values, and
+runs the command with each variable set to its value; the command's exit code
+is its own. The daemon asks 1Password once for each terminal: the first
+request shows 1Password's prompt, and the next ones use that approval until
+1Password's idle limit. A reference is op://<vault>/<item>/<field>, or
+op://<item> or op://<vault>/<item>, which take the item's password field or its
+only secret field. The card shows \"waiting for 1Password\" while a request
+waits. Each request is logged, with no value, in secrets.jsonl beside the
+daemon's state. `tarmac secret list` prints the vaults, the items of
+op://<vault> or the secret fields of op://<vault>/<item>, one tab-separated
+line each, and never a value.
+
 {DEV_HELP}`tarmac skill` never talks to the daemon. After the guide it names, on
 stderr, each installed SKILL.md that differs from this binary's, at either
 scope. `install` writes one SKILL.md per target — claude-code (~/.claude/skills)
@@ -230,10 +247,13 @@ EXIT STATUS:
        `terms`, `events` or `wait` was refused or lost the
        daemon, a bell or report wait saw its terminal exit, `wait --changed`
        could not stat its path, an install failed, `hooks install` or `hooks
-       uninstall` refused a settings file, or `hooks status` found one
-       unreadable
+       uninstall` refused a settings file, `hooks status` found one
+       unreadable, or `secret` was refused or ran outside a Tarmac terminal
     2  usage error, or a command that `resume set` or `term new` refused
+  126  the command of `secret run` could not run
+  127  the command of `secret run` was not found
   124  tarmac wait timed out
+`tarmac secret run` exits with its command's code once the command runs.
 `tarmac hooks run` always exits 0, so that a hook never blocks Claude.
 ";
 

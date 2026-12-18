@@ -11,7 +11,7 @@ file is the entire interface.
 
 This guide covers how to surface a file, how to say that you are blocked or
 done, how to let the user resume your session after a restart, how to wait on what Tarmac sees,
-how to open another terminal card, and how to write an HTML file that survives the board's sandbox and zoom model.
+how to open another terminal card, how to use a secret, and how to write an HTML file that survives the board's sandbox and zoom model.
 Read the part you need. Read all of *HTML cards* before you write one: a page
 that breaks its rules fails with no error.
 
@@ -259,6 +259,45 @@ Hazards:
 - **The edge lasts for this app run.** After a relaunch the card is a plain
   terminal. It does not move when your card moves.
 - **There is no limit on cards.** A loop that calls it fills the board.
+
+## Using a secret
+
+```sh
+ANTHROPIC_API_KEY=op://<vault>/<item>/<field> tarmac secret run -- <command> [<arg>...]
+tarmac secret list [op://<vault>[/<item>]]
+```
+
+`secret run` takes each environment variable whose value starts with `op://`,
+asks Tarmac for the values, and runs the command with each variable set to its
+value. Only that command sees the values. Tarmac asks 1Password once for each
+terminal: the first request shows 1Password's prompt to the user, and the
+next ones use that approval until 1Password's idle limit. While a request
+waits, the user's card shows `waiting for 1Password`. The exit code is the
+command's own; `1` is a refusal or a failure before the command (the line on
+stderr says which), `2` usage, `126` a command that cannot run and `127` one
+that is not found.
+
+A reference names a field, `op://<vault>/<item>/<field>`, or only an item,
+`op://<item>` or `op://<vault>/<item>`: Tarmac then takes the item's password
+field, or its only secret field. An item with several secret fields is
+refused with their labels and a full reference to use.
+
+`secret list` prints one tab-separated line for each vault (`<id> <name>`), for
+each item of `op://<vault>` (`<id> <category> <title>`), or for each secret
+field of `op://<vault>/<item>` (`<id> <type> <label>`). It never prints a value.
+
+Hazards:
+
+- **Never print a value, or write it to a file.** Pass the reference, and let
+  the command read the variable. Do not run `env`, `printenv` or `echo "$VAR"`
+  inside `secret run`: your output and your terminal's screen can be read.
+- **A refusal is the user's.** When 1Password's prompt is denied or a request
+  is refused, do not try again on your own: tell the user what you asked for
+  and why.
+- **Each request is logged** (the references, the command, never a value), in
+  `secrets.jsonl` beside Tarmac's state.
+- **It works only in a Tarmac terminal**, and only for a process of that
+  terminal: Tarmac checks the caller with the OS.
 
 ## Seeing a card
 

@@ -24,8 +24,11 @@ Unix socket:
 
 A third tiny binary, the **`tarmac` CLI**, is the universal doorbell: `tarmac
 open <path>` connects to the daemon, names a doc, and exits. `open`, `push`,
-`report`, `resume`, `term new`, `capture`, `terms`, `events`, `wait`, `--version` and
-`hooks run` are its verbs that talk to the daemon (`tarmac term new` has the app
+`report`, `resume`, `term new`, `capture`, `terms`, `events`, `wait`, `secret`, `--version` and
+`hooks run` are its verbs that talk to the daemon (`tarmac secret run` gets the
+values of the `op://` references of its environment through the daemon's secret
+broker and execs its command with them, and `tarmac secret list` lists vaults,
+items and secret fields, spec 2612.0004; `tarmac term new` has the app
 open a terminal card that types a command, spec 2611.0016; `tarmac capture` has
 the app take a PNG of an open doc card and writes it to a file, spec 2612.0002; `tarmac terms`, `events` and `wait` read the
 daemon's live terminals and its exits, bells, doc changes and reports, spec
