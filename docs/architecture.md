@@ -352,6 +352,48 @@ with no request waiting is dropped. `capture_reply` refuses a cli frame over
 `MAX_FRAME_LEN` (`the picture is too large (<w>x<h> px)`). The daemon reads no
 file for a capture: the app reads the doc and its data itself.
 
+A cli `SecretGet` or `SecretList` (spec 2612.0004, design 2612.0004) gets
+`Ack` at once, before any check, then its answer, and the session ends
+(`conn::secret`). `Daemon::secret` (`state/secrets.rs`) checks the caller from
+the OS: the terminal must be live (`unknown terminal: <id>`), and the walk
+from the peer pid must arrive at its PTY child (`TermHandle::walk_holder`,
+`Holder::walk` with no leader fallback; `this process is not in terminal
+<id>`). The backend then checks each reference (`SecretBackend::check`;
+`secrets/onepassword.rs` holds the 1Password forms and the field choice),
+and `secrets::allowed` decides, which in this version always says yes. Each
+request is logged in `secrets.jsonl` beside `state.json`, mode 0600
+(`secrets/log.rs`): an `asked` or `refused` line with the client's argv and
+folder as the OS shows them, then `ok` or `failed`. A log that cannot be
+written refuses the request. No value or environment is logged, and
+`SecretValue`'s `Debug` prints only a length.
+
+The password manager is asked by a helper process, one for each terminal
+that asked (`secrets/broker.rs`): `tarmacd secret-helper`, which `main`
+runs before the runtime starts (`secrets/helper.rs`). It leads its own
+session, is the parent of each `op` call, and so keeps 1Password's
+authorization for its terminal. Daemon and helper exchange their own msgpack
+frames (`ToHelper`, `FromHelper`), not `Msg`s. A terminal's requests take its
+helper in turn (a `tokio` mutex): one still queued 1 s before
+`SECRET_DAEMON_WAIT` (90 s from arrival) gets `another request of this
+terminal is waiting for 1Password`. The helper ends a call at
+`SECRET_OP_WAIT` (85 s) or 1 s before the request's own limit; a client that
+leaves, or a request past its limit, sends `cancel`, and the call's answer is
+still read, so the next request gets its own. A helper that ends gives `the
+1Password helper of this terminal ended`, and the next request starts a new
+one. One task owns each helper (`serve`). `term_ended` has it close the
+helper's stdin: the helper ends its `op` call and exits at that EOF, and is
+killed (`Child::start_kill`, its own child only) when it has not ended in
+1 s. A helper whose daemon is gone sees the same EOF. `op` is `TARMAC_OP` when set, else
+`/opt/homebrew/bin/op`, then `/usr/local/bin/op`; never a path from a
+request. A debug build reads `TARMAC_SECRET_OP_WAIT_MS` for its limits.
+
+A request that has waited `SECRET_MARK_AFTER` (2 s) marks its card:
+`TermSecret {term_id, waiting: "1Password"}`, then `TermSecret {term_id}` when
+no request of the terminal waits (`secrets/waits.rs`). The marks go through
+one queue to their own task (`push_marks`), so a request never waits for an
+app that does not read. An app that connects gets the marks of every
+terminal that waits, after its restore.
+
 ### State model
 
 ```

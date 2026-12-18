@@ -11,6 +11,8 @@ path = "src/main.rs"
 tarmac-protocol = { workspace = true, features = ["async"] }
 serde.workspace = true
 serde_json.workspace = true
+# The secret helper's own frames (spec 2612.0004, D20).
+rmp-serde.workspace = true
 tokio = { workspace = true, features = [
     "rt-multi-thread",
     "macros",
@@ -19,6 +21,7 @@ tokio = { workspace = true, features = [
     "io-util",
     "time",
     "signal",
+    "process",
 ] }
 tokio-util.workspace = true
 portable-pty.workspace = true

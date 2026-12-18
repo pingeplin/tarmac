@@ -535,6 +535,7 @@ dependencies = [
  "libc",
  "notify",
  "portable-pty",
+ "rmp-serde",
  "serde",
  "serde_json",
  "tarmac-protocol",

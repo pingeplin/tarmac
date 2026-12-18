@@ -19,6 +19,23 @@ fn argv0(procargs: &[u8]) -> Option<&[u8]> {
     Some(&rest[..rest.iter().position(|&b| b == 0)?])
 }
 
+/// Every argument in a `KERN_PROCARGS2` buffer, in order, each read as
+/// UTF-8 with any bad byte replaced. The environment after them is not read.
+/// `None` for no argument or a cut buffer.
+fn argv_all(procargs: &[u8]) -> Option<Vec<String>> {
+    let argc = usize::try_from(i32::from_ne_bytes(procargs.get(..4)?.try_into().ok()?)).ok().filter(|&n| n > 0)?;
+    let rest = &procargs[4..];
+    let rest = &rest[rest.iter().position(|&b| b == 0)?..];
+    let mut rest = &rest[rest.iter().position(|&b| b != 0)?..];
+    let mut args = Vec::with_capacity(argc);
+    for _ in 0..argc {
+        let end = rest.iter().position(|&b| b == 0)?;
+        args.push(String::from_utf8_lossy(&rest[..end]).into_owned());
+        rest = &rest[end + 1..];
+    }
+    Some(args)
+}
+
 /// The basename of argv[0], less a login shell's leading `-`.
 fn name_of_argv0(argv0: &[u8]) -> Option<String> {
     basename(argv0.strip_prefix(b"-").unwrap_or(argv0))
@@ -70,15 +87,31 @@ pub(crate) fn sysctl_i32(mib: &mut [libc::c_int]) -> Option<i32> {
 /// is no error: it came back as argc and zeros (measured, Darwin 25.6). The
 /// buffer is kept per thread, so a poll does not allocate it again.
 #[cfg(target_os = "macos")]
-fn argv0_name(pid: Pid) -> Option<String> {
+fn with_procargs<T>(pid: Pid, read: impl FnOnce(&[u8]) -> Option<T>) -> Option<T> {
     thread_local!(static PROCARGS: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) });
     PROCARGS.with_borrow_mut(|buf| {
         if buf.is_empty() {
             buf.resize(procargs_len(sysctl_i32(&mut [libc::CTL_KERN, libc::KERN_ARGMAX])?)?, 0);
         }
         let size = sysctl(&mut [libc::CTL_KERN, libc::KERN_PROCARGS2, pid], buf)?;
-        argv0(&buf[..size]).and_then(name_of_argv0)
+        read(&buf[..size])
     })
+}
+
+#[cfg(target_os = "macos")]
+fn argv0_name(pid: Pid) -> Option<String> {
+    with_procargs(pid, |procargs| argv0(procargs).and_then(name_of_argv0))
+}
+
+/// The whole argv of `pid` (`sysctl(KERN_PROCARGS2)`), never its environment.
+#[cfg(target_os = "macos")]
+pub(crate) fn argv(pid: Pid) -> Option<Vec<String>> {
+    with_procargs(pid, argv_all)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn argv(_pid: Pid) -> Option<Vec<String>> {
+    None
 }
 
 /// The argument buffer's length for a `KERN_ARGMAX` of `argmax`: `None` for
@@ -207,7 +240,7 @@ pub fn proc_facts(_pid: Pid) -> Facts {
 
 #[cfg(test)]
 mod parse_tests {
-    use super::{argv0, name_of_argv0};
+    use super::{argv_all, argv0, name_of_argv0};
 
     fn procargs(argc: i32, rest: &[u8]) -> Vec<u8> {
         let mut buf = argc.to_ne_bytes().to_vec();
@@ -272,6 +305,18 @@ mod parse_tests {
     #[test]
     fn a_name_that_is_not_utf8_is_read_lossily() {
         assert_eq!(name_of_argv0(b"a\xffb").as_deref(), Some("a\u{fffd}b"));
+    }
+
+    /// 2612.0004: the log's `argv` is the whole argv and never the environment.
+    #[test]
+    fn argv_all_reads_every_argument_and_no_environment() {
+        let mut buf = 3i32.to_ne_bytes().to_vec();
+        buf.extend_from_slice(b"/usr/bin/tarmac\0\0\0tarmac\0secret\0run\0SECRET=env\0");
+        assert_eq!(argv_all(&buf), Some(vec!["tarmac".into(), "secret".into(), "run".into()]));
+        let mut cut = 3i32.to_ne_bytes().to_vec();
+        cut.extend_from_slice(b"/x\0x\0y");
+        assert_eq!(argv_all(&cut), None);
+        assert_eq!(argv_all(&0i32.to_ne_bytes()), None);
     }
 }
 

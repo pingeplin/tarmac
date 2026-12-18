@@ -79,6 +79,15 @@ pub(crate) struct Daemon {
     pub term_news: TermNews,
     /// The `capture` requests waiting for the app (spec 2612.0002).
     pub captures: Captures,
+    /// The terminals' secret helpers (spec 2612.0004).
+    pub secrets: crate::secrets::broker::Broker,
+    /// The terminals whose secret request waits. Held for a change and the
+    /// send of its mark only, so the marks keep their order.
+    pub secret_waits: std::sync::Mutex<crate::secrets::waits::Waits>,
+    /// The `term_secret` marks, pushed in order by `secrets::push_marks`: a
+    /// request never waits for an app that does not read.
+    secret_marks: mpsc::UnboundedSender<Msg>,
+    pub secret_log: crate::secrets::log::AuditLog,
     doc_counts: Arc<DocCounts>,
     watcher: Watcher,
     /// Set by the watcher; `docs::watch_loop` waits on it.
@@ -169,6 +178,7 @@ impl Daemon {
             }
         }
         let (finals, final_requests) = mpsc::channel(1);
+        let (secret_marks, marks) = mpsc::unbounded_channel();
         let daemon = Arc::new(Daemon {
             app: Mutex::new(None),
             boards: Mutex::new(boards),
@@ -179,6 +189,10 @@ impl Daemon {
             exits: std::sync::Mutex::default(),
             term_news: TermNews::default(),
             captures: Captures::default(),
+            secrets: crate::secrets::broker::Broker::new(crate::secrets::broker::Times::from_env()),
+            secret_waits: std::sync::Mutex::default(),
+            secret_marks,
+            secret_log: crate::secrets::log::AuditLog::new(state_path.with_file_name("secrets.jsonl")),
             doc_counts,
             watcher,
             wake,
@@ -192,6 +206,7 @@ impl Daemon {
         });
         tokio::spawn(crate::docs::watch_loop(daemon.clone()));
         tokio::spawn(crate::persist::save_loop(daemon.clone(), final_requests));
+        tokio::spawn(secrets::push_marks(daemon.clone(), marks));
         daemon
     }
 
@@ -556,6 +571,7 @@ mod captures;
 mod reports;
 mod requests;
 mod resumes;
+mod secrets;
 mod subscriptions;
 mod term_news;
 mod terms;
