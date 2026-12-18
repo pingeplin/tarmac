@@ -404,6 +404,16 @@ app that does not read. An app that connects gets the marks of every
 terminal that waits, after its restore, through the same queue
 (`resend_secret_marks`), so no clear can pass a mark read before it.
 
+The app (`AppController+Secrets.swift`) keeps each terminal's wait by term id
+(`secretWaits`), so a card built later and a reconnect still see it. The card
+header shows the mark `waiting for <waiting>` (`CardHeader.setSecretMark`).
+`SecretWaitNotice` decides the toast: a wait that starts on a card with no part
+in the active board's visible area, or on another board, raises one toast,
+`<title> on <board>: waiting for <waiting>`, with no body line; a wait the app
+already shows (the resend on reconnect) raises none. A terminal on a board the
+app has not built yet is named `a terminal on another board`. Neither moves
+focus or the view.
+
 ### State model
 
 ```
@@ -2281,7 +2291,8 @@ inbox holds them, `card` is null and `overlay` and
 per-terminal `cols`/`rows`/`proc`/`selection`/`scrollback_tail`/`cursor_row` (the
 cursor's row from the top of the scrollback, #380) (and,
 only while its guard holds, `resuming: true`, only when the card offers one,
-`reopen: true`, and `resume_chip: <cmd>` while its header chip shows),
+`reopen: true`, `resume_chip: <cmd>` while its header chip shows, and
+`secret_mark: <text>` while it waits for a password manager),
 `toasts`: the titles on
 screen, oldest first, the
 quit guard's state, `fonts`: for each font role the family saved in

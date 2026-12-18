@@ -251,8 +251,8 @@ final class ChipView: PressControl, ThemeFollowing, FontFollowing {
         case signal(CardSignal, dimmed: Bool)
     }
 
-    private static let maxWidth: CGFloat = 120
-
+    /// The widest a chip grows, in chrome points, before its text truncates.
+    private let maxWidth: CGFloat
     private let label = NSTextField(labelWithString: "")
     private var size: NSSize = .zero
     private var scale = CardScale(zoom: 1, backing: 2)
@@ -262,7 +262,8 @@ final class ChipView: PressControl, ThemeFollowing, FontFollowing {
     /// no cursor.
     override var takesPress: Bool { onClick != nil }
 
-    init() {
+    init(maxWidth: CGFloat = 120) {
+        self.maxWidth = maxWidth
         super.init(frame: .zero)
         wantsLayer = true
         themeChanged()
@@ -321,7 +322,7 @@ final class ChipView: PressControl, ThemeFollowing, FontFollowing {
         let padY = scale.length(ChipMetrics.padY)
         let overhang = CardHeaderLayout.textOverhang(scale: scale.zoom)
         let natural = text.room + 2 * padX
-        let width = min(scale.length(Theme.chrome(Self.maxWidth)), natural)
+        let width = min(scale.length(Theme.chrome(maxWidth)), natural)
         size = NSSize(width: width, height: scale.aligned(text.size.height + 2 * padY))
         label.frame = NSRect(
             x: scale.aligned(padX - overhang),
@@ -381,6 +382,9 @@ final class CardHeaderView: NSView, FontFollowing, ThemeFollowing {
     private let label = NSTextField(labelWithString: "")
     private let ownerChip = ChipView()
     private let reportChip = ChipView()
+    /// Spec 2612.0004: a request of this terminal waits for its password
+    /// manager. Wide enough for `waiting for 1Password` whole.
+    private let secretChip = ChipView(maxWidth: 200)
     /// 2611.0015 D12: copies the terminal's recorded resume command.
     let resumeChip = ChipView()
     private var resumeChipModel: ResumeHeaderChip.Model?
@@ -412,6 +416,8 @@ final class CardHeaderView: NSView, FontFollowing, ThemeFollowing {
         label.lineBreakMode = .byTruncatingTail
         ownerChip.isHidden = true
         reportChip.isHidden = true
+        secretChip.isHidden = true
+        secretChip.setTone(.signal(.blocked, dimmed: false))
         resumeChip.isHidden = true
         freshMeta.isHidden = true
         recency.onUpdate = { [weak self] in self?.needsLayout = true }
@@ -420,7 +426,8 @@ final class CardHeaderView: NSView, FontFollowing, ThemeFollowing {
 
         let controls: [NSView?] = [refreshButton, closeButton]
         let views = [
-            hairline, kindGlyph, repoDot, label, ownerChip, freshMeta, recency, resumeChip, reportChip, bellDot,
+            hairline, kindGlyph, repoDot, label, ownerChip, freshMeta, recency, resumeChip, secretChip, reportChip,
+            bellDot,
         ]
         for view in views + controls.compactMap({ $0 }) {
             addSubview(view)
@@ -445,6 +452,7 @@ final class CardHeaderView: NSView, FontFollowing, ThemeFollowing {
         repoDot.layer?.cornerRadius = scale.length(Self.dotSize) / 2
         ownerChip.apply(scale)
         reportChip.apply(scale)
+        secretChip.apply(scale)
         resumeChip.apply(scale)
         refreshButton?.apply(scale)
         (accessory as? HeaderButton)?.apply(scale)
@@ -507,6 +515,18 @@ final class CardHeaderView: NSView, FontFollowing, ThemeFollowing {
         if let name { ownerChip.setLabel("← \(name)") }
         needsLayout = true
     }
+
+    /// Shows `text`, the wait for a password manager, or hides the mark with nil.
+    func setSecretMark(_ text: String?) {
+        guard text != secretMark else { return }
+        secretMark = text
+        secretChip.isHidden = text == nil
+        if let text { secretChip.setLabel(text) }
+        needsLayout = true
+    }
+
+    /// The mark shown, for the dev snapshot.
+    private(set) var secretMark: String?
 
     /// Shows a terminal's report as `report · <age>`, or hides the chip with nil.
     /// A shown chip reads its age again every `ReportChip.refreshInterval`.
@@ -585,7 +605,8 @@ final class CardHeaderView: NSView, FontFollowing, ThemeFollowing {
         let leading = [item(kindGlyph), Item(view: repoDot, room: dot, size: NSSize(width: dot, height: dot))]
             .filter { !$0.view.isHidden }
         let trailingViews: [NSView?] = [
-            ownerChip, freshMeta, recency, refreshButton, accessory, closeButton, resumeChip, reportChip, bellDot,
+            ownerChip, freshMeta, recency, refreshButton, accessory, closeButton, resumeChip, secretChip, reportChip,
+            bellDot,
         ]
         let trailing = trailingViews.compactMap { $0 }.filter { !$0.isHidden }.map(item)
         let title = item(label)

@@ -288,6 +288,7 @@ extension AppController {
         card?.onScrollTo = { [weak view = s.view] offset in view?.scroll(to: offset) }
         card?.setTermLabel(s.label)
         card?.setLive(true)
+        card?.header.setSecretMark(secretMark(of: termID))
         // The view enters the window at its default frame and measures a grid
         // there. Only once the card has given it its real size does the session
         // go live, so that first grid is never sent to a running PTY.

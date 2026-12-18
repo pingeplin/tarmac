@@ -321,6 +321,14 @@ final class DevSnapshotTests: XCTestCase {
         XCTAssertNil(facts(terminal())["resume_chip"])
     }
 
+    /// Spec 2612.0004: the card's mark while it waits for a password manager.
+    func testASecretMarkIsReportedAsItsTextAndNoMarkHasNoKey() {
+        var marked = terminal()
+        marked.secretMark = "waiting for 1Password"
+        XCTAssertEqual(facts(marked)["secret_mark"], "waiting for 1Password")
+        XCTAssertNil(facts(terminal())["secret_mark"])
+    }
+
     /// "Dev snapshot reports panel chip and choices".
     func testTheToastsOnScreenAreListedOldestFirst() {
         XCTAssertEqual(

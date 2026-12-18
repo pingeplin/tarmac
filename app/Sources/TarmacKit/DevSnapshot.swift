@@ -71,13 +71,17 @@ public enum DevSnapshot {
         public var reopen: Bool
         /// 2611.0015: the command the header chip copies, while it shows.
         public var resumeChip: String?
+        /// Spec 2612.0004: the card's mark while it waits for a password manager.
+        public var secretMark: String?
 
         public init(
             live: Bool, dead: Bool, cols: Int, rows: Int, proc: String?, selection: String?, scrollbackTail: String,
-            cursorRow: Int = 0, resuming: Bool = false, reopen: Bool = false, resumeChip: String? = nil
+            cursorRow: Int = 0, resuming: Bool = false, reopen: Bool = false, resumeChip: String? = nil,
+            secretMark: String? = nil
         ) {
             self.cursorRow = cursorRow
             self.resumeChip = resumeChip
+            self.secretMark = secretMark
             self.live = live
             self.dead = dead
             self.cols = cols

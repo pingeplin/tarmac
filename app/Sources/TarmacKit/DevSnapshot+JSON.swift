@@ -95,11 +95,13 @@ extension DevSnapshot {
                 "cursor_row": .number(Double(terminal.cursorRow)),
             ]
             // Present only while the guard holds (2612.0003), the dead card
-            // offers a reopen (2611.0011) or the header shows a chip
-            // (2611.0015): a terminal with none keeps its seven keys.
+            // offers a reopen (2611.0011), the header shows a chip
+            // (2611.0015) or a mark (2612.0004): a terminal with none keeps
+            // its seven keys.
             if terminal.resuming { term["resuming"] = true }
             if terminal.reopen { term["reopen"] = true }
             if let chip = terminal.resumeChip { term["resume_chip"] = .string(chip) }
+            if let mark = terminal.secretMark { term["secret_mark"] = .string(mark) }
             fields["term"] = .object(term)
         }
         return .object(fields)
