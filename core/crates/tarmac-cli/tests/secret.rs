@@ -2,7 +2,7 @@
 // sends, what the command gets, and the exit codes of env(1).
 
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
@@ -27,18 +27,17 @@ fn answering(values: &[&[u8]]) -> Streamer {
     ])
 }
 
-/// A file that the command `touch`es: its absence shows that the command did
-/// not run.
-fn marker() -> PathBuf {
-    scratch().join("ran")
-}
+/// In a Tarmac terminal, with one reference.
+const IN_TARMAC: [(&str, &str); 2] = [("TARMAC_TERM_ID", "t1"), ("K", "op://v/i/f")];
 
-fn touching(marker: &Path) -> Vec<String> {
-    ["--", "/usr/bin/touch", marker.to_str().unwrap()].map(String::from).to_vec()
-}
-
-fn args_of(v: &[String]) -> Vec<&str> {
-    v.iter().map(String::as_str).collect()
+/// `secret run` of a command that `touch`es a file, with `vars`: it exits 1
+/// with `line`, and the file's absence shows that the command did not run.
+#[track_caller]
+fn assert_run_refused(sock: &Path, vars: &[(&str, &str)], line: &str) {
+    let ran = scratch().join("ran");
+    let out = Report::of(&mut secret(sock, vars, &["run", "--", "/usr/bin/touch", ran.to_str().unwrap()]));
+    assert_eq!((out.code(), out.stderr.as_str()), (Some(1), line));
+    assert!(!ran.exists());
 }
 
 // "Secret run execs with the value"
@@ -87,9 +86,7 @@ fn each_reference_gets_its_own_value_with_its_exact_bytes() {
 #[test]
 fn secret_run_keeps_the_exit_code() {
     let daemon = answering(&[b"x"]);
-    let vars = [("TARMAC_TERM_ID", "t1"), ("K", "op://v/i/f")];
-
-    let out = Report::of(&mut secret(&daemon.double.sock, &vars, &["run", "--", "/bin/sh", "-c", "exit 3"]));
+    let out = Report::of(&mut secret(&daemon.double.sock, &IN_TARMAC, &["run", "--", "/bin/sh", "-c", "exit 3"]));
 
     assert_eq!(out.code(), Some(3));
 }
@@ -139,22 +136,12 @@ fn help_and_guide_name_the_secret_verbs() {
 #[test]
 fn older_daemon_is_named() {
     let daemon = Streamer::holding(vec![]);
-    let ran = marker();
     let started = Instant::now();
 
-    let out = Report::of(&mut secret(
-        &daemon.double.sock,
-        &[("TARMAC_TERM_ID", "t1"), ("K", "op://v/i/f")],
-        &[&["run"][..], &args_of(&touching(&ran))].concat(),
-    ));
+    assert_run_refused(&daemon.double.sock, &IN_TARMAC, "tarmac: no answer from the daemon in 5 s (an older daemon)\n");
 
-    assert_eq!(
-        (out.code(), out.stderr.as_str()),
-        (Some(1), "tarmac: no answer from the daemon in 5 s (an older daemon)\n")
-    );
     assert!(started.elapsed() >= Duration::from_secs(5), "gave up after {:?}", started.elapsed());
     assert!(started.elapsed() < Duration::from_secs(10), "waited {:?}", started.elapsed());
-    assert!(!ran.exists());
 }
 
 // "Silent daemon after ack times out"
@@ -162,19 +149,13 @@ fn older_daemon_is_named() {
 #[test]
 fn silent_daemon_after_ack_times_out() {
     let daemon = Streamer::holding(vec![Msg::Ack]);
-    let ran = marker();
     let started = Instant::now();
 
-    let out = Report::of(&mut secret(
-        &daemon.double.sock,
-        &[("TARMAC_TERM_ID", "t1"), ("K", "op://v/i/f"), ("TARMAC_SECRET_CLI_WAIT_MS", "1500")],
-        &[&["run"][..], &args_of(&touching(&ran))].concat(),
-    ));
+    let vars = [IN_TARMAC[0], IN_TARMAC[1], ("TARMAC_SECRET_CLI_WAIT_MS", "1500")];
+    assert_run_refused(&daemon.double.sock, &vars, "tarmac: no answer from the daemon in 1 s\n");
 
-    assert_eq!((out.code(), out.stderr.as_str()), (Some(1), "tarmac: no answer from the daemon in 1 s\n"));
     assert!(started.elapsed() >= Duration::from_millis(1500), "gave up after {:?}", started.elapsed());
     assert!(started.elapsed() < Duration::from_secs(5), "waited {:?}", started.elapsed());
-    assert!(!ran.exists());
 }
 
 /// The wait after the first `ack` is one deadline: another `ack` does not
@@ -189,13 +170,9 @@ fn a_second_ack_does_not_extend_the_wait() {
     let daemon = Streamer::start(steps, Then::Hold);
     let started = Instant::now();
 
-    let out = Report::of(&mut secret(
-        &daemon.double.sock,
-        &[("TARMAC_TERM_ID", "t1"), ("K", "op://v/i/f"), ("TARMAC_SECRET_CLI_WAIT_MS", "1000")],
-        &["run", "--", "/usr/bin/true"],
-    ));
+    let vars = [IN_TARMAC[0], IN_TARMAC[1], ("TARMAC_SECRET_CLI_WAIT_MS", "1000")];
+    assert_run_refused(&daemon.double.sock, &vars, "tarmac: no answer from the daemon in 1 s\n");
 
-    assert_eq!((out.code(), out.stderr.as_str()), (Some(1), "tarmac: no answer from the daemon in 1 s\n"));
     assert!(started.elapsed() < Duration::from_secs(3), "waited {:?}", started.elapsed());
 }
 
@@ -204,72 +181,37 @@ fn a_second_ack_does_not_extend_the_wait() {
 fn daemon_refusal_stops_the_run() {
     for frames in [vec![Msg::Err { msg: "m".into() }], vec![Msg::Ack, Msg::Err { msg: "m".into() }]] {
         let daemon = Streamer::writing(frames);
-        let ran = marker();
-
-        let out = Report::of(&mut secret(
-            &daemon.double.sock,
-            &[("TARMAC_TERM_ID", "t1"), ("K", "op://v/i/f")],
-            &[&["run"][..], &args_of(&touching(&ran))].concat(),
-        ));
-
-        assert_eq!((out.code(), out.stderr.as_str()), (Some(1), "tarmac: m\n"));
-        assert!(!ran.exists());
+        assert_run_refused(&daemon.double.sock, &IN_TARMAC, "tarmac: m\n");
     }
 }
 
 #[test]
 fn a_value_count_that_does_not_match_stops_the_run() {
     let daemon = answering(&[b"x", b"y"]);
-    let ran = marker();
-
-    let out = Report::of(&mut secret(
-        &daemon.double.sock,
-        &[("TARMAC_TERM_ID", "t1"), ("K", "op://v/i/f")],
-        &[&["run"][..], &args_of(&touching(&ran))].concat(),
-    ));
-
-    assert_eq!((out.code(), out.stderr.as_str()), (Some(1), "tarmac: the daemon gave 2 values for 1 reference\n"));
-    assert!(!ran.exists());
+    assert_run_refused(&daemon.double.sock, &IN_TARMAC, "tarmac: the daemon gave 2 values for 1 reference\n");
 }
 
 // "Run outside Tarmac is refused"
 #[test]
 fn run_outside_tarmac_is_refused() {
     let daemon = OneAnswer::acking();
-    let ran = marker();
-
-    let out = Report::of(&mut secret(
-        &daemon.double.sock,
-        &[("K", "op://v/i/f")],
-        &[&["run"][..], &args_of(&touching(&ran))].concat(),
-    ));
-
-    assert_eq!((out.code(), out.stderr.as_str()), (Some(1), NOT_IN_TARMAC));
+    assert_run_refused(&daemon.double.sock, &IN_TARMAC[1..], NOT_IN_TARMAC);
     assert!(untouched(&daemon.double));
-    assert!(!ran.exists());
 }
 
 // "Run with no reference is refused"
 #[test]
 fn run_with_no_reference_is_refused() {
     let daemon = OneAnswer::acking();
-    let ran = marker();
-
-    let out = Report::of(&mut secret(
-        &daemon.double.sock,
-        &[("TARMAC_TERM_ID", "t1"), ("K", "xop://v/i"), ("L", "plain")],
-        &[&["run"][..], &args_of(&touching(&ran))].concat(),
-    ));
-
-    assert_eq!((out.code(), out.stderr.as_str()), (Some(1), "tarmac: no op:// reference in the environment\n"));
+    let vars = [IN_TARMAC[0], ("K", "xop://v/i"), ("L", "plain")];
+    assert_run_refused(&daemon.double.sock, &vars, "tarmac: no op:// reference in the environment\n");
     assert!(untouched(&daemon.double));
-    assert!(!ran.exists());
 }
 
 #[track_caller]
 fn assert_usage_and_no_request(args: &[&str]) {
     let daemon = OneAnswer::acking();
-    let out = Report::of(&mut secret(&daemon.double.sock, &[("TARMAC_TERM_ID", "t1"), ("K", "op://v/i/f")], args));
+    let out = Report::of(&mut secret(&daemon.double.sock, &IN_TARMAC, args));
     assert_eq!(out.code(), Some(2), "{args:?}: {}", out.stderr);
     assert!(out.stderr.starts_with("tarmac: usage: tarmac secret"), "{args:?}: {}", out.stderr);
     assert!(untouched(&daemon.double), "{args:?} sent a request");
@@ -281,7 +223,7 @@ fn run_with_no_command_is_a_usage_error() {
     for args in [&["run"][..], &["run", "--"], &["run", "true"]] {
         assert_usage_and_no_request(args);
     }
-    let ran = marker();
+    let ran = scratch().join("ran");
     assert_usage_and_no_request(&["run", "/usr/bin/touch", ran.to_str().unwrap()]);
     assert!(!ran.exists());
 }
@@ -309,7 +251,7 @@ fn list_outside_tarmac_is_refused() {
 #[test]
 fn command_not_found_exits_127() {
     let daemon = answering(&[b"x"]);
-    let vars = [("TARMAC_TERM_ID", "t1"), ("K", "op://v/i/f"), ("PATH", "/usr/bin:/bin")];
+    let vars = [IN_TARMAC[0], IN_TARMAC[1], ("PATH", "/usr/bin:/bin")];
 
     let out = Report::of(&mut secret(&daemon.double.sock, &vars, &["run", "--", "tarmac-no-such-command"]));
 
@@ -325,11 +267,7 @@ fn command_that_cannot_run_exits_126() {
     std::fs::write(&file, "#!/bin/sh\n").unwrap();
     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
 
-    let out = Report::of(&mut secret(
-        &daemon.double.sock,
-        &[("TARMAC_TERM_ID", "t1"), ("K", "op://v/i/f")],
-        &["run", "--", file.to_str().unwrap()],
-    ));
+    let out = Report::of(&mut secret(&daemon.double.sock, &IN_TARMAC, &["run", "--", file.to_str().unwrap()]));
 
     assert_eq!(out.code(), Some(126), "{}", out.stderr);
 }

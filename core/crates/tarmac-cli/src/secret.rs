@@ -16,7 +16,6 @@ use crate::daemon::{connect_until, late_or_lost, no_answer_older_in, not_answere
 
 const USAGE: &str = "usage: tarmac secret run -- <command> [<arg>...] | tarmac secret list [op://<vault>[/<item>]]";
 const NOT_IN_TARMAC: &str = "not in a Tarmac terminal";
-const OTHER_KIND: &str = "the daemon gave an answer of another kind";
 
 pub(crate) fn run(args: &[String]) -> i32 {
     let Some((verb, rest)) = args.split_first() else { return usage() };
@@ -41,18 +40,7 @@ fn failed(why: &str) -> i32 {
 /// D11: the command's own exit code once it runs; 1 before it; 126 when it
 /// cannot run and 127 when it is not found, as env(1) does.
 fn run_command(cmd: &str, args: &[String]) -> i32 {
-    let Some(term_id) = crate::calling_term() else { return failed(NOT_IN_TARMAC) };
-    let found = references(std::env::vars_os());
-    if found.is_empty() {
-        return failed("no op:// reference in the environment");
-    }
-    let refs = found.iter().map(|(_, r)| r.clone()).collect();
-    let vars = match ask(&Msg::SecretGet { term_id, refs }) {
-        Ok(Msg::SecretOk { values }) => environment(found, values),
-        Ok(_) => Err(OTHER_KIND.into()),
-        Err(why) => Err(why),
-    };
-    match vars {
+    match secret_env() {
         Ok(vars) => {
             let error = Command::new(cmd).args(args).envs(vars).exec();
             eprintln!("tarmac: {cmd}: {error}");
@@ -62,16 +50,34 @@ fn run_command(cmd: &str, args: &[String]) -> i32 {
     }
 }
 
+/// The variables to set for the command, from the daemon.
+fn secret_env() -> Result<Vec<(OsString, OsString)>, String> {
+    let term_id = crate::calling_term().ok_or(NOT_IN_TARMAC)?;
+    let found = references(std::env::vars_os());
+    if found.is_empty() {
+        return Err("no op:// reference in the environment".into());
+    }
+    let refs = found.iter().map(|(_, r)| r.clone()).collect();
+    let values = ask(&Msg::SecretGet { term_id, refs }, |answer| match answer {
+        Msg::SecretOk { values } => Some(values),
+        _ => None,
+    })?;
+    environment(found, values)
+}
+
 fn list(r: Option<&str>) -> i32 {
     let Some(term_id) = crate::calling_term() else { return failed(NOT_IN_TARMAC) };
-    match ask(&Msg::SecretList { term_id, r#ref: r.map(str::to_string) }) {
-        Ok(Msg::SecretListOk { rows }) => {
+    let rows = ask(&Msg::SecretList { term_id, r#ref: r.map(str::to_string) }, |answer| match answer {
+        Msg::SecretListOk { rows } => Some(rows),
+        _ => None,
+    });
+    match rows {
+        Ok(rows) => {
             for row in rows {
                 println!("{}", row.join("\t"));
             }
             0
         }
-        Ok(_) => failed(OTHER_KIND),
         Err(why) => failed(&why),
     }
 }
@@ -120,41 +126,40 @@ fn counted(n: usize, noun: &str) -> String {
     format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
 }
 
-/// The daemon's answer to `msg`. D18: the daemon sends `ack` at once, so a
-/// daemon with no `ack` in `DAEMON_WAIT` predates the verb; after it, the
-/// answer comes within `SECRET_CLI_WAIT` (D21). Each wait is a deadline, not a
-/// limit on each read. The connection stays open until the answer: by D16 a
-/// client that leaves ends its request.
-fn ask(msg: &Msg) -> Result<Msg, String> {
-    let mut until = Instant::now() + DAEMON_WAIT;
-    let mut no_answer = no_answer_older_in(DAEMON_WAIT);
-    let mut stream = connect_until(until).map_err(|e| e.worded(&no_answer))?;
-    wait_until(&stream, until).map_err(|e| late_or_lost(e, &no_answer))?;
-    send(&mut stream, msg, &no_answer)?;
-    let mut acked = false;
-    loop {
-        wait_until(&stream, until).map_err(|e| late_or_lost(e, &no_answer))?;
-        match recv_or(&mut stream, |e| late_or_lost(e, &no_answer))? {
-            Msg::Ack if !acked => {
-                acked = true;
-                let wait = cli_wait();
-                until = Instant::now() + wait;
-                no_answer = not_answered_in(wait);
-            }
-            Msg::Err { msg } => return Err(msg),
-            answer @ (Msg::SecretOk { .. } | Msg::SecretListOk { .. }) => return Ok(answer),
-            _ => {}
-        }
-    }
+/// The daemon's answer to `msg`, as `answer` reads it. D18: the daemon sends
+/// `ack` at once, so a daemon with no `ack` in `DAEMON_WAIT` predates the
+/// verb; after it, the answer comes within `SECRET_CLI_WAIT` (D21). Each wait
+/// is a deadline, not a limit on each read. The connection stays open until
+/// the answer: by D16 a client that leaves ends its request.
+fn ask<T>(msg: &Msg, answer: impl Fn(Msg) -> Option<T>) -> Result<T, String> {
+    let until = Instant::now() + DAEMON_WAIT;
+    let older = no_answer_older_in(DAEMON_WAIT);
+    let mut stream = connect_until(until).map_err(|e| e.worded(&older))?;
+    time_out_at(&stream, until).map_err(|e| late_or_lost(e, &older))?;
+    send(&mut stream, msg, &older)?;
+    next(&mut stream, until, &older, |frame| matches!(frame, Msg::Ack).then_some(()))?;
+    let wait = cli_wait();
+    next(&mut stream, Instant::now() + wait, &not_answered_in(wait), answer)
 }
 
-/// `time_out_at`, but a socket that the daemon has closed keeps its last
-/// limit: macOS then refuses the option (EINVAL), and what the daemon sent
-/// before it closed is still read.
-fn wait_until(stream: &UnixStream, until: Instant) -> std::io::Result<()> {
-    match time_out_at(stream, until) {
-        Err(e) if e.kind() == std::io::ErrorKind::InvalidInput => Ok(()),
-        other => other,
+/// The first frame that `want` takes, or the daemon's `err`, by `until`;
+/// other frames are skipped.
+fn next<T>(
+    stream: &mut UnixStream,
+    until: Instant,
+    no_answer: &str,
+    want: impl Fn(Msg) -> Option<T>,
+) -> Result<T, String> {
+    loop {
+        time_out_at(stream, until).map_err(|e| late_or_lost(e, no_answer))?;
+        match recv_or(stream, |e| late_or_lost(e, no_answer))? {
+            Msg::Err { msg } => return Err(msg),
+            frame => {
+                if let Some(got) = want(frame) {
+                    return Ok(got);
+                }
+            }
+        }
     }
 }
 
