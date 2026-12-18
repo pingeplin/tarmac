@@ -334,6 +334,15 @@ mod tests {
         assert_eq!(backend().get(&["op://i1".into()], &mut op), Err("1Password: [ERROR] denied".into()));
     }
 
+    #[test]
+    fn an_answer_that_is_not_json_is_refused() {
+        let mut op = fake(vec![("item", Ok(b"<html>".to_vec()))]);
+        assert_eq!(
+            backend().get(&["op://i1".into()], &mut op),
+            Err("1Password gave an answer that Tarmac cannot read".into())
+        );
+    }
+
     /// "Missing op is reported", "Op that never answers is ended": each
     /// call error is its line of *Messages*.
     #[test]
