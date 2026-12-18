@@ -176,7 +176,8 @@
                     cursorRow: view?.engine.cursorRow ?? 0,
                     resuming: AutoResume.guards(session?.autoResume),
                     reopen: card.dead && session?.deadOffer != nil,
-                    resumeChip: session.flatMap { chip($0, card: card)?.toolTip }
+                    resumeChip: session.flatMap { chip($0, card: card)?.toolTip },
+                    secretMark: card.header.secretMark
                 ))
         }
     }

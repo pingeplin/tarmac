@@ -172,7 +172,8 @@ core/target/debug/tarmac dev snapshot | jq .
   A terminal that is resuming (its guard drops user bytes until its recorded
   command runs at the shell's first output, or 5 s after the spawn gives up)
   has `resuming: true`, and one whose header shows the `resume` chip has
-  `resume_chip: <cmd>`; with none the key is absent, so wait for it to go
+  `resume_chip: <cmd>`, and one that waits for a password manager has
+  `secret_mark: waiting for 1Password`; with none the key is absent, so wait for it to go
   by polling `snapshot`, not `--until` (an absent path is never true).
   `toasts` lists the titles of the toasts on screen, oldest first (a toast
   lives 7 s: read it within that; `restored`, `resume skipped`).

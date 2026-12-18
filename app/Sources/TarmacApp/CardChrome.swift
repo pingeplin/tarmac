@@ -235,8 +235,8 @@ enum ChipMetrics {
     static let cornerRadius: CGFloat = 4
 }
 
-/// A header chip: a 1 px border and mono text, no fill, at most 120 wide with
-/// the text cut at the tail. The doc card's `← <terminal>` chip is neutral; a
+/// A header chip: a 1 px border and mono text, no fill, at most `maxWidth`
+/// (120 unless its owner needs more) with the text cut at the tail. The doc card's `← <terminal>` chip is neutral; a
 /// terminal's report chip takes its kind's colour (spec 2611.0009), so one
 /// form reads the same on every card kind. Display only, unless it is given an
 /// action: the `resume` chip (2611.0015) acts on a release inside it, as
@@ -251,8 +251,11 @@ final class ChipView: PressControl, ThemeFollowing, FontFollowing {
         case signal(CardSignal, dimmed: Bool)
     }
 
-    private static let maxWidth: CGFloat = 120
-
+    /// The widest a chip grows, in chrome points, before its text truncates.
+    private let maxWidth: CGFloat
+    /// A narrower width on screen that its header asks of it, when the
+    /// header's right items do not fit.
+    private var limit: CGFloat?
     private let label = NSTextField(labelWithString: "")
     private var size: NSSize = .zero
     private var scale = CardScale(zoom: 1, backing: 2)
@@ -262,7 +265,8 @@ final class ChipView: PressControl, ThemeFollowing, FontFollowing {
     /// no cursor.
     override var takesPress: Bool { onClick != nil }
 
-    init() {
+    init(maxWidth: CGFloat = 120) {
+        self.maxWidth = maxWidth
         super.init(frame: .zero)
         wantsLayer = true
         themeChanged()
@@ -299,6 +303,12 @@ final class ChipView: PressControl, ThemeFollowing, FontFollowing {
         measure()
     }
 
+    func limit(to width: CGFloat?) {
+        guard width != limit else { return }
+        limit = width
+        if !isHidden { measure() }
+    }
+
     /// Sizes the chip for the board's zoom: its text, padding, border and
     /// corners. A hidden chip only notes the scale, and is sized when it is
     /// next given a label to show.
@@ -321,16 +331,25 @@ final class ChipView: PressControl, ThemeFollowing, FontFollowing {
         let padY = scale.length(ChipMetrics.padY)
         let overhang = CardHeaderLayout.textOverhang(scale: scale.zoom)
         let natural = text.room + 2 * padX
-        let width = min(scale.length(Theme.chrome(Self.maxWidth)), natural)
-        size = NSSize(width: width, height: scale.aligned(text.size.height + 2 * padY))
+        floorWidth = scale.aligned(2 * padX + text.size.height)
+        fullWidth = min(scale.length(Theme.chrome(maxWidth)), natural)
+        let width = min(fullWidth, limit.map(scale.aligned) ?? .infinity)
+        let measured = NSSize(width: width, height: scale.aligned(text.size.height + 2 * padY))
         label.frame = NSRect(
             x: scale.aligned(padX - overhang),
             y: scale.aligned(padY),
             width: width < natural ? width - 2 * padX + 2 * overhang : text.size.width,
             height: text.size.height
         )
+        guard measured != size else { return }
+        size = measured
         invalidateIntrinsicContentSize()
     }
+
+    /// The narrowest it is drawn when it gives way: its frame and an ellipsis.
+    private(set) var floorWidth: CGFloat = 0
+    /// Its width with no limit from its header.
+    private(set) var fullWidth: CGFloat = 0
 
     override var intrinsicContentSize: NSSize { size }
 }
@@ -381,6 +400,9 @@ final class CardHeaderView: NSView, FontFollowing, ThemeFollowing {
     private let label = NSTextField(labelWithString: "")
     private let ownerChip = ChipView()
     private let reportChip = ChipView()
+    /// Spec 2612.0004: a request of this terminal waits for its password
+    /// manager. Wide enough for `waiting for 1Password` whole.
+    private let secretChip = ChipView(maxWidth: 200)
     /// 2611.0015 D12: copies the terminal's recorded resume command.
     let resumeChip = ChipView()
     private var resumeChipModel: ResumeHeaderChip.Model?
@@ -412,6 +434,8 @@ final class CardHeaderView: NSView, FontFollowing, ThemeFollowing {
         label.lineBreakMode = .byTruncatingTail
         ownerChip.isHidden = true
         reportChip.isHidden = true
+        secretChip.isHidden = true
+        secretChip.setTone(.signal(.blocked, dimmed: false))
         resumeChip.isHidden = true
         freshMeta.isHidden = true
         recency.onUpdate = { [weak self] in self?.needsLayout = true }
@@ -420,7 +444,8 @@ final class CardHeaderView: NSView, FontFollowing, ThemeFollowing {
 
         let controls: [NSView?] = [refreshButton, closeButton]
         let views = [
-            hairline, kindGlyph, repoDot, label, ownerChip, freshMeta, recency, resumeChip, reportChip, bellDot,
+            hairline, kindGlyph, repoDot, label, ownerChip, freshMeta, recency, resumeChip, secretChip, reportChip,
+            bellDot,
         ]
         for view in views + controls.compactMap({ $0 }) {
             addSubview(view)
@@ -445,6 +470,7 @@ final class CardHeaderView: NSView, FontFollowing, ThemeFollowing {
         repoDot.layer?.cornerRadius = scale.length(Self.dotSize) / 2
         ownerChip.apply(scale)
         reportChip.apply(scale)
+        secretChip.apply(scale)
         resumeChip.apply(scale)
         refreshButton?.apply(scale)
         (accessory as? HeaderButton)?.apply(scale)
@@ -507,6 +533,18 @@ final class CardHeaderView: NSView, FontFollowing, ThemeFollowing {
         if let name { ownerChip.setLabel("← \(name)") }
         needsLayout = true
     }
+
+    /// Shows `text`, the wait for a password manager, or hides the mark with nil.
+    func setSecretMark(_ text: String?) {
+        guard text != secretMark else { return }
+        secretMark = text
+        secretChip.isHidden = text == nil
+        if let text { secretChip.setLabel(text) }
+        needsLayout = true
+    }
+
+    /// The mark shown, for the dev snapshot.
+    private(set) var secretMark: String?
 
     /// Shows a terminal's report as `report · <age>`, or hides the chip with nil.
     /// A shown chip reads its age again every `ReportChip.refreshInterval`.
@@ -585,18 +623,24 @@ final class CardHeaderView: NSView, FontFollowing, ThemeFollowing {
         let leading = [item(kindGlyph), Item(view: repoDot, room: dot, size: NSSize(width: dot, height: dot))]
             .filter { !$0.view.isHidden }
         let trailingViews: [NSView?] = [
-            ownerChip, freshMeta, recency, refreshButton, accessory, closeButton, resumeChip, reportChip, bellDot,
+            ownerChip, freshMeta, recency, refreshButton, accessory, closeButton, resumeChip, secretChip, reportChip,
+            bellDot,
         ]
-        let trailing = trailingViews.compactMap { $0 }.filter { !$0.isHidden }.map(item)
         let title = item(label)
-
-        let frames = CardHeaderLayout.frames(
-            width: bounds.width,
-            leading: leading.map(\.room),
-            label: title.room,
-            trailing: trailing.map(\.room),
-            scale: scale.zoom
-        )
+        let shown = trailingViews.compactMap { $0 }.filter { !$0.isHidden }
+        func frames(_ trailing: [CGFloat]) -> CardHeaderLayout.Frames {
+            CardHeaderLayout.frames(
+                width: bounds.width, leading: leading.map(\.room), label: title.room, trailing: trailing,
+                scale: scale.zoom)
+        }
+        // The secret mark is the one right item that gives way after the label.
+        let overflow = frames(shown.map { $0 === secretChip ? secretChip.fullWidth : item($0).room }).overflow
+        secretChip.limit(
+            to: overflow > 0
+                ? CardHeaderLayout.givingWay(
+                    width: secretChip.fullWidth, overflow: overflow, floor: secretChip.floorWidth) : nil)
+        let trailing = shown.map(item)
+        let frames = frames(trailing.map(\.room))
         for (item, span) in zip(leading, frames.leading) { place(item, at: span.x) }
         for (item, span) in zip(trailing, frames.trailing) { place(item, at: span.x) }
         // The label alone can be given less room than it takes, and is cut to it.

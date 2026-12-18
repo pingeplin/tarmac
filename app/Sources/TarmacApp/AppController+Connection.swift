@@ -44,6 +44,7 @@ extension AppController {
             connected = true
             showConnectionStatus()
             daemonSession.daemonPid = daemonPid.flatMap { Int32(exactly: $0) }
+            forgetSecretWaitsShownBefore()
             // The daemon keeps what a card reads in memory only: a daemon
             // that was restarted knows none of it.
             dataFiles.resent.forEach(client.send)
@@ -101,6 +102,8 @@ extension AppController {
             if let frame = TermReport.frame(message) { handleTermReport(frame) }
         case .termResume(let termID, let cmd):
             handleTermResume(termID: termID, cmd: cmd)
+        case .termSecret(let termID, let waiting):
+            handleTermSecret(termID: termID, waiting: waiting)
         case .termNew(let reqID?, let cmd, let cwd, let termID, let boardID?):
             handleTermNew(TermNewPlan.Request(reqID: reqID, cmd: cmd, cwd: cwd, ownerTermID: termID, boardID: boardID))
         case .capture(let reqID?, let boardIDs?, let path, let budgetMs?):
@@ -116,6 +119,7 @@ extension AppController {
         connected = false
         for capture in captures.linkDropped() { capture.abandon() }
         terminalsLostConnection()
+        secretsLostConnection()
         rootView.toasts.show(title: "tarmacd connection lost", bodyLines: reason.map { [$0] } ?? [])
         // Every board's glyph goes faint (no live pty); refresh an open switcher.
         refreshSwitcherIfOpen()

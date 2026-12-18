@@ -95,4 +95,35 @@ final class CardHeaderLayoutTests: XCTestCase {
         XCTAssertEqual(f.label.width, 0)
         XCTAssertEqual(f.trailing, [Span(x: 4, width: 60), Span(x: 70, width: 20)])
     }
+
+    func testRightItemsThatFitOverflowNothing() {
+        let f = CardHeaderLayout.frames(width: 392, leading: [12, 7], label: 900, trailing: [60, 20])
+        XCTAssertEqual(f.overflow, 0)
+    }
+
+    /// Spec 2612.0004: what the right items need beyond the room the label
+    /// gave up, so the secret mark can give it back.
+    func testRightItemsPastTheLeftOnesOverflowByWhatTheyLack() {
+        // labelX 41; right items end at 100 - 10 - 20 - 6 - 60 - 6 = -2; room = -2 - 6 - 41.
+        let f = CardHeaderLayout.frames(width: 100, leading: [12, 7], label: 80, trailing: [60, 20])
+        XCTAssertEqual(f.overflow, 49)
+        XCTAssertEqual(
+            CardHeaderLayout.frames(width: 100, leading: [12, 7], label: 0, trailing: [11, 20]).overflow, 0)
+        XCTAssertEqual(
+            CardHeaderLayout.frames(width: 100, leading: [12, 7], label: 0, trailing: [12, 20]).overflow, 1)
+    }
+
+    func testTheOverflowFollowsTheScale() {
+        let f = CardHeaderLayout.frames(width: 200, leading: [24, 14], label: 0, trailing: [120, 40], scale: 2)
+        // labelX 20 + 24 + 12 + 14 + 12 = 82; right items end at 200 - 20 - 40 - 12 - 120 - 12 = -4; room = -4 - 12 - 82.
+        XCTAssertEqual(f.overflow, 98)
+    }
+
+    /// Spec 2612.0004: the secret mark gives back what the row lacks, down to
+    /// a floor that still shows its frame.
+    func testAnItemGivingWayLosesTheOverflowDownToItsFloor() {
+        XCTAssertEqual(CardHeaderLayout.givingWay(width: 150, overflow: 40, floor: 30), 110)
+        XCTAssertEqual(CardHeaderLayout.givingWay(width: 150, overflow: 130, floor: 30), 30)
+        XCTAssertEqual(CardHeaderLayout.givingWay(width: 150, overflow: 0, floor: 30), 150)
+    }
 }

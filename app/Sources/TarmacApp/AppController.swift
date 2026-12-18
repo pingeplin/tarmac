@@ -119,6 +119,9 @@ final class AppController {
     /// board — so a backgrounded board's output feeds its detached view and its
     /// card signals update the right board, never the active one.
     var termIndex = TermBoardIndex()
+    /// The password manager each terminal waits for (spec 2612.0004), kept by
+    /// terminal so a card built later still shows it.
+    var secretWaits = SecretWaits()
 
     /// The active board's doc registry (each board owns its own). The chrome
     /// (card headers, counts) reads the active board's docs; the few
