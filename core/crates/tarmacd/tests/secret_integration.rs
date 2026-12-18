@@ -10,7 +10,7 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use common::{Conn, JOB_SHELL, LONG, Spawn, TestDaemon, canon_dir, none_within};
+use common::{Conn, FrameLog, JOB_SHELL, LONG, Spawn, TestDaemon, canon_dir, none_within};
 use serde_json::{Value, json};
 use tarmac_protocol::{self as proto, Msg, SecretValue, frame};
 
@@ -612,9 +612,11 @@ fn helpers_started_at_once_end_with_their_terminals() {
     let parents: Vec<i64> = op_calls(&daemon).iter().map(|c| c["ppid"].as_i64().unwrap()).collect();
     app.send(&Msg::TermClose { term_id: "A".into() });
     let deadline = Instant::now() + Duration::from_secs(2);
+    // The app is read while it waits, as a real app is: unread output would
+    // hold terminal A's exit until the daemon drops the app.
     while parents.iter().all(|p| alive(*p)) {
         assert!(Instant::now() < deadline, "no helper ended with terminal A");
-        std::thread::sleep(Duration::from_millis(20));
+        app.log_for(&mut FrameLog::default(), Duration::from_millis(20));
     }
     assert_eq!(b.send(&daemon, &mut app, &[get("B", &["op://v1/i1/password"])]).answer(), values(&["s3cret-value"]));
     assert_eq!(parents.iter().filter(|p| alive(**p)).count(), 1, "terminal B's helper still runs");
