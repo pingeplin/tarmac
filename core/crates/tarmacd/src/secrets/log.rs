@@ -133,6 +133,7 @@ mod tests {
         assert_eq!(rfc3339(0), "1970-01-01T00:00:00Z");
         assert_eq!(rfc3339(951_782_400_999), "2000-02-29T00:00:00Z");
         assert_eq!(rfc3339(AT), "2026-12-17T10:02:11Z");
+        assert_eq!(rfc3339(4_107_542_400_000), "2100-03-01T00:00:00Z");
     }
 
     /// "Each request is logged": the fields of an `asked` line.

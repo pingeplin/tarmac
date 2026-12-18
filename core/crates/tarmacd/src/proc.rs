@@ -317,12 +317,13 @@ mod parse_tests {
         cut.extend_from_slice(b"/x\0x\0y");
         assert_eq!(argv_all(&cut), None);
         assert_eq!(argv_all(&0i32.to_ne_bytes()), None);
+        assert_eq!(argv_all(&procargs(0, b"/bin/sleep\0\0PATH=/bin\0")), None);
     }
 }
 
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
-    use super::{Facts, pid_cwd, proc_facts, procargs_len, process_name, start_micros};
+    use super::{Facts, argv, pid_cwd, proc_facts, procargs_len, process_name, start_micros};
     use std::os::unix::process::CommandExt;
     use std::process::{Child, Command, Stdio};
     use std::time::{Duration, Instant};
@@ -366,6 +367,12 @@ mod tests {
     #[test]
     fn a_process_with_unreadable_argv_is_named_by_its_path() {
         assert_eq!(process_name(1).as_deref(), Some("launchd"));
+    }
+
+    #[test]
+    fn argv_of_a_live_process_is_its_whole_argv() {
+        let pid = libc::pid_t::try_from(std::process::id()).unwrap();
+        assert_eq!(argv(pid), Some(std::env::args().collect()));
     }
 
     #[test]

@@ -488,4 +488,12 @@ mod tests {
         let fields = rows(&OpRef::Fields { vault: "v1".into(), item: "i1".into() }, &i);
         assert_eq!(fields, vec![vec!["pw", "CONCEALED", "pw"], vec!["k", "CONCEALED", "k"]]);
     }
+
+    #[test]
+    fn each_marker_is_new_random_hex() {
+        let (a, b) = (random_marker().unwrap(), random_marker().unwrap());
+        assert_eq!(a.len(), 32);
+        assert!(a.bytes().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(a, b);
+    }
 }

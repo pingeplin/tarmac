@@ -43,4 +43,7 @@ exclude_re = [
   # req_id is only matched to its request (`TermNews::take`), never read
   # for its value; docs/protocol.md gives it no range.
   "replace \\+ with \\* in TermNews::wait",
+  # setsid(2) fails only in a process group leader, and the child of a fork
+  # never is one: `== 1` and `== -1` both never hold.
+  "secrets/broker\\.rs:\\d+:\\d+: delete - in start$",
 ]

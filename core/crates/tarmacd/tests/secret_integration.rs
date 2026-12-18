@@ -194,6 +194,13 @@ fn err(msg: &str) -> Msg {
     Msg::Err { msg: msg.into() }
 }
 
+/// The wall clock in the log's form, `2026-12-17T10:02:11Z`, which sorts as
+/// text.
+fn utc_now() -> String {
+    let out = std::process::Command::new("/bin/date").args(["-u", "+%Y-%m-%dT%H:%M:%SZ"]).output().unwrap();
+    String::from_utf8(out.stdout).unwrap().trim().to_string()
+}
+
 /// The lines of `secrets.jsonl`.
 fn log_lines(daemon: &TestDaemon) -> Vec<Value> {
     let text = std::fs::read_to_string(daemon.dir.join("secrets.jsonl")).unwrap_or_default();
@@ -399,9 +406,15 @@ fn each_request_is_logged() {
     let daemon = daemon_with_op(&item_fixtures());
     let mut app = daemon.connect_app_drained();
     let mut term = Term::new(&daemon, &mut app, "T");
+    let before = utc_now();
     term.send(&daemon, &mut app, &[get("T", &["op://v1/i1/k"])]).answer();
     term.send(&daemon, &mut app, &[list("T", Some("op://v1"))]).answer();
+    let after = utc_now();
     let lines = log_lines(&daemon);
+    for line in &lines {
+        let at = line["at"].as_str().unwrap();
+        assert!(before.as_str() <= at && at <= after.as_str(), "{at} is not between {before} and {after}");
+    }
     let events: Vec<&str> = lines.iter().map(|l| l["event"].as_str().unwrap()).collect();
     assert_eq!(events, ["asked", "ok", "asked", "ok"]);
     let asked = &lines[0];
@@ -1015,7 +1028,11 @@ fn helper_keeps_no_inherited_descriptor() {
         unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
     }
     let mut helper = std::process::Command::new(env!("CARGO_BIN_EXE_tarmacd"));
-    helper.arg("secret-helper").stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null());
+    helper
+        .arg("secret-helper")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped());
     // SAFETY: fcntl(2) in the child only: the write end is inherited as a
     // daemon's pipe that was made while the helper forked would be.
     unsafe {
@@ -1036,8 +1053,14 @@ fn helper_keeps_no_inherited_descriptor() {
     });
     let eof = rx.recv_timeout(Duration::from_secs(5));
     let running = helper.try_wait().unwrap().is_none();
+    let mut stderr = helper.stderr.take().unwrap();
+    // SAFETY: fcntl(2) on the test's own read end of the helper's stderr.
+    unsafe { libc::fcntl(std::os::fd::AsRawFd::as_raw_fd(&stderr), libc::F_SETFL, libc::O_NONBLOCK) };
+    let stderr_open =
+        std::io::Read::read(&mut stderr, &mut [0u8; 1]).is_err_and(|e| e.kind() == std::io::ErrorKind::WouldBlock);
     let _ = helper.kill();
     let _ = helper.wait();
     assert_eq!(eof, Ok(0), "the helper keeps the inherited write end open");
     assert!(running, "the helper ended, so its EOF proves nothing");
+    assert!(stderr_open, "the helper closed its stderr, where its errors go");
 }

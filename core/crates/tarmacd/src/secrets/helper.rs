@@ -66,24 +66,17 @@ fn close_inherited() {
     }
 }
 
-/// What the stdin thread hands to the main loop.
-enum Inbox {
-    Msg(ToHelper),
-    /// EOF or an unreadable frame: the daemon is gone.
-    Gone,
-}
-
 const POLL: Duration = Duration::from_millis(20);
 
 pub(crate) fn run() {
     close_inherited();
     let (tx, inbox) = std::sync::mpsc::channel();
+    // At EOF or an unreadable frame the thread ends, and the closed channel
+    // tells the main loop that the daemon is gone.
     std::thread::spawn(move || {
         let mut stdin = std::io::stdin().lock();
-        loop {
-            let msg = frame::read_sync(&mut stdin).ok().and_then(|p| decode::<ToHelper>(&p));
-            let gone = msg.is_none();
-            if tx.send(msg.map_or(Inbox::Gone, Inbox::Msg)).is_err() || gone {
+        while let Some(msg) = frame::read_sync(&mut stdin).ok().and_then(|p| decode::<ToHelper>(&p)) {
+            if tx.send(msg).is_err() {
                 return;
             }
         }
@@ -91,10 +84,7 @@ pub(crate) fn run() {
     let candidates = op_candidates(std::env::var_os("TARMAC_OP"));
     let mut stdout = std::io::stdout().lock();
     loop {
-        let request = match inbox.recv() {
-            Ok(Inbox::Msg(request)) => request,
-            Ok(Inbox::Gone) | Err(_) => return,
-        };
+        let Ok(request) = inbox.recv() else { return };
         let (ToHelper::Get { wait_ms, limit_ms, .. } | ToHelper::List { wait_ms, limit_ms, .. }) = request else {
             continue;
         };
@@ -126,7 +116,7 @@ pub(crate) fn run() {
 /// `cancel`, or when the daemon is gone.
 struct OpCall<'a> {
     candidates: &'a [PathBuf],
-    inbox: &'a Receiver<Inbox>,
+    inbox: &'a Receiver<ToHelper>,
     deadline: Instant,
     limit: Duration,
     gone: bool,
@@ -163,12 +153,12 @@ impl Call for OpCall<'_> {
                 return Err(end(&mut child, CallError::TimedOut(self.limit)));
             }
             match self.inbox.recv_timeout(POLL) {
-                Ok(Inbox::Msg(ToHelper::Cancel)) => return Err(end(&mut child, CallError::Cancelled)),
-                Ok(Inbox::Gone) | Err(RecvTimeoutError::Disconnected) => {
+                Ok(ToHelper::Cancel) => return Err(end(&mut child, CallError::Cancelled)),
+                Err(RecvTimeoutError::Disconnected) => {
                     self.gone = true;
                     return Err(end(&mut child, CallError::Cancelled));
                 }
-                Ok(Inbox::Msg(_)) | Err(RecvTimeoutError::Timeout) => {}
+                Ok(_) | Err(RecvTimeoutError::Timeout) => {}
             }
         };
         let stdout = out.join().unwrap_or_default();
