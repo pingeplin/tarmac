@@ -83,4 +83,10 @@ public enum CardHeaderLayout {
             overflow: max(0, -room)
         )
     }
+
+    /// The width of the one right item that gives way after the label: it
+    /// loses the overflow, but keeps `floor`.
+    public static func givingWay(width: CGFloat, overflow: CGFloat, floor: CGFloat) -> CGFloat {
+        max(floor, width - overflow)
+    }
 }

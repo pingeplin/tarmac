@@ -73,6 +73,7 @@ final class SecretWaitsTests: XCTestCase {
         XCTAssertEqual(waits.mark(of: "t1"), "waiting for 1Password")
     }
 
+    // "Link drop clears every mark"
     func testALinkDropClearsEveryMark() {
         var waits = SecretWaits()
         _ = waits.note(termID: "t1", waiting: "1Password") { .inView }
@@ -83,10 +84,39 @@ final class SecretWaitsTests: XCTestCase {
     func testAWaitThatEndedDuringADropToastsAgainAfterTheResend() {
         var waits = SecretWaits()
         _ = waits.note(termID: "t1", waiting: "1Password") { self.away }
-        waits.linkDropped()
-        waits.resendEnded()
+        let link = waits.linkDropped()
+        waits.resendEnded(link: link)
         let next = waits.note(termID: "t1", waiting: "1Password") { self.away }
         XCTAssertEqual(next.toast, "claude on work: waiting for 1Password")
+    }
+
+    func testTheResendWindowOfAnEarlierLinkKeepsTheShownWaits() {
+        var waits = SecretWaits()
+        let first = waits.linkDropped()
+        _ = waits.note(termID: "t1", waiting: "1Password") { self.away }
+        _ = waits.linkDropped()
+        waits.resendEnded(link: first)
+        let resent = waits.note(termID: "t1", waiting: "1Password") { self.away }
+        XCTAssertNil(resent.toast)
+    }
+
+    func testAWaitResentThenEndedToastsAtItsNextStart() {
+        var waits = SecretWaits()
+        _ = waits.note(termID: "t1", waiting: "1Password") { self.away }
+        _ = waits.linkDropped()
+        _ = waits.note(termID: "t1", waiting: "1Password") { self.away }
+        _ = waits.note(termID: "t1", waiting: nil) { self.away }
+        let next = waits.note(termID: "t1", waiting: "1Password") { self.away }
+        XCTAssertEqual(next.toast, "claude on work: waiting for 1Password")
+    }
+
+    func testASecondDropKeepsTheWaitsShownBeforeTheFirst() {
+        var waits = SecretWaits()
+        _ = waits.note(termID: "t1", waiting: "1Password") { self.away }
+        _ = waits.linkDropped()
+        _ = waits.linkDropped()
+        let resent = waits.note(termID: "t1", waiting: "1Password") { self.away }
+        XCTAssertNil(resent.toast)
     }
 
     func testThePlaceIsNotAskedForWhenNoToastCanShow() {

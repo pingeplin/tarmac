@@ -40,6 +40,8 @@ public struct SecretWaits {
     /// still open, which must not toast again; one that ended meanwhile sends
     /// nothing, so these are forgotten when the resend is over.
     private var shownBefore: [String: String] = [:]
+    /// Counts the drops, so a resend window knows the link it belongs to.
+    public private(set) var link = 0
 
     public init() {}
 
@@ -62,12 +64,19 @@ public struct SecretWaits {
 
     /// No mark is a fact once the link drops: a wait can end with no app to
     /// tell. The daemon resends the open ones after the reconnect.
-    public mutating func linkDropped() {
+    @discardableResult
+    public mutating func linkDropped() -> Int {
         shownBefore.merge(waits) { _, new in new }
         waits = [:]
+        link += 1
+        return link
     }
 
-    public mutating func resendEnded() { shownBefore = [:] }
+    /// Ends the resend of `link`; the window of a link that has dropped since
+    /// is not this one, and ends nothing.
+    public mutating func resendEnded(link: Int) {
+        if link == self.link { shownBefore = [:] }
+    }
 
     private static func mark(_ waiting: String?) -> String? { waiting.map { "waiting for \($0)" } }
 }

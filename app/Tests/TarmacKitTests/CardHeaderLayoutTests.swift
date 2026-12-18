@@ -118,4 +118,12 @@ final class CardHeaderLayoutTests: XCTestCase {
         // labelX 20 + 24 + 12 + 14 + 12 = 82; right items end at 200 - 20 - 40 - 12 - 120 - 12 = -4; room = -4 - 12 - 82.
         XCTAssertEqual(f.overflow, 98)
     }
+
+    /// Spec 2612.0004: the secret mark gives back what the row lacks, down to
+    /// a floor that still shows its frame.
+    func testAnItemGivingWayLosesTheOverflowDownToItsFloor() {
+        XCTAssertEqual(CardHeaderLayout.givingWay(width: 150, overflow: 40, floor: 30), 110)
+        XCTAssertEqual(CardHeaderLayout.givingWay(width: 150, overflow: 130, floor: 30), 30)
+        XCTAssertEqual(CardHeaderLayout.givingWay(width: 150, overflow: 0, floor: 30), 150)
+    }
 }

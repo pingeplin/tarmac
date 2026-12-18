@@ -16,8 +16,10 @@ extension AppController {
                 title: s.label,
                 board: board.name ?? board.boardID)
         }
-        if let (_, board) = found, let card = board.view.card(.term(termID)), !card.dead {
-            card.header.setSecretMark(notice.mark)
+        // A terminal's clear can come after its exit: its request ends when
+        // the exit cancels it. A dead card shows no mark either way.
+        if let (_, board) = found, let card = board.view.card(.term(termID)) {
+            card.header.setSecretMark(card.dead ? nil : notice.mark)
         }
         if let title = notice.toast {
             rootView.toasts.show(icon: SecretWaits.icon, title: title, bodyLines: [])
@@ -28,8 +30,9 @@ extension AppController {
     /// first); a wait shown before the drop that is not resent by then ended,
     /// so its next start toasts again.
     func forgetSecretWaitsShownBefore() {
+        let link = secretWaits.link
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.secretResendWindow) { [weak self] in
-            self?.secretWaits.resendEnded()
+            self?.secretWaits.resendEnded(link: link)
         }
     }
 

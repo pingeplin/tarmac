@@ -331,17 +331,22 @@ final class ChipView: PressControl, ThemeFollowing, FontFollowing {
         let padY = scale.length(ChipMetrics.padY)
         let overhang = CardHeaderLayout.textOverhang(scale: scale.zoom)
         let natural = text.room + 2 * padX
-        let floor = 2 * padX + text.size.height
-        let width = min(scale.length(Theme.chrome(maxWidth)), natural, max(floor, limit ?? .infinity))
-        size = NSSize(width: width, height: scale.aligned(text.size.height + 2 * padY))
+        floorWidth = 2 * padX + text.size.height
+        let width = min(scale.length(Theme.chrome(maxWidth)), natural, limit.map(scale.aligned) ?? .infinity)
+        let measured = NSSize(width: width, height: scale.aligned(text.size.height + 2 * padY))
         label.frame = NSRect(
             x: scale.aligned(padX - overhang),
             y: scale.aligned(padY),
             width: width < natural ? width - 2 * padX + 2 * overhang : text.size.width,
             height: text.size.height
         )
+        guard measured != size else { return }
+        size = measured
         invalidateIntrinsicContentSize()
     }
+
+    /// The narrowest it is drawn when it gives way: its frame and an ellipsis.
+    private(set) var floorWidth: CGFloat = 0
 
     override var intrinsicContentSize: NSSize { size }
 }
@@ -634,7 +639,10 @@ final class CardHeaderView: NSView, FontFollowing, ThemeFollowing {
         var (trailing, frames) = lay()
         // The secret mark is the one right item that gives way after the label.
         if frames.overflow > 0, !secretChip.isHidden {
-            secretChip.limit(to: secretChip.intrinsicContentSize.width - frames.overflow)
+            secretChip.limit(
+                to: CardHeaderLayout.givingWay(
+                    width: secretChip.intrinsicContentSize.width, overflow: frames.overflow,
+                    floor: secretChip.floorWidth))
             (trailing, frames) = lay()
         }
         for (item, span) in zip(leading, frames.leading) { place(item, at: span.x) }

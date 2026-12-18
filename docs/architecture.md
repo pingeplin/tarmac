@@ -410,10 +410,14 @@ header shows the mark `waiting for <waiting>` (`CardHeaderView.setSecretMark`).
 A wait that starts on a card with no part in the active board's visible area,
 or on another board, raises one toast, `<label> on <board>: waiting for
 <waiting>`, with no body line; a terminal on a board the app has not built yet
-is named `a terminal on another board`. Neither moves focus or the view. When
+is named `a terminal on another board`. Neither moves focus or the view, and a
+dead card shows no mark (its clear can come after its exit). On a narrow card
+the mark is the right item that gives way after the label
+(`CardHeaderLayout.givingWay`). When
 the link drops every mark goes, since a wait can end with no app to tell; the
 daemon's resend after the reconnect brings back the open ones with no second
-toast, and a wait not resent within 5 s of the `hello_ok` is forgotten.
+toast, and a wait not resent within 5 s of the `hello_ok` is forgotten (a
+window that a newer drop has replaced ends nothing).
 
 ### State model
 
