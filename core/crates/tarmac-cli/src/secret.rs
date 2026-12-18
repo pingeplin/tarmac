@@ -5,16 +5,18 @@
 
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::process::Command;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tarmac_protocol::{DAEMON_WAIT, Msg, SECRET_CLI_WAIT, SecretValue, secret_backend_of};
 
-use crate::daemon::{connect, late_or_lost, no_answer_older_in, not_answered_in, recv_or, send};
+use crate::daemon::{connect_until, late_or_lost, no_answer_older_in, not_answered_in, recv_or, send, time_out_at};
 
 const USAGE: &str = "usage: tarmac secret run -- <command> [<arg>...] | tarmac secret list [op://<vault>[/<item>]]";
 const NOT_IN_TARMAC: &str = "not in a Tarmac terminal";
+const OTHER_KIND: &str = "the daemon gave an answer of another kind";
 
 pub(crate) fn run(args: &[String]) -> i32 {
     let Some((verb, rest)) = args.split_first() else { return usage() };
@@ -47,7 +49,7 @@ fn run_command(cmd: &str, args: &[String]) -> i32 {
     let refs = found.iter().map(|(_, r)| r.clone()).collect();
     let vars = match ask(&Msg::SecretGet { term_id, refs }) {
         Ok(Msg::SecretOk { values }) => environment(found, values),
-        Ok(_) => Err("the daemon gave an answer of another kind".into()),
+        Ok(_) => Err(OTHER_KIND.into()),
         Err(why) => Err(why),
     };
     match vars {
@@ -69,7 +71,7 @@ fn list(r: Option<&str>) -> i32 {
             }
             0
         }
-        Ok(_) => failed("the daemon gave an answer of another kind"),
+        Ok(_) => failed(OTHER_KIND),
         Err(why) => failed(&why),
     }
 }
@@ -120,26 +122,37 @@ fn counted(n: usize, noun: &str) -> String {
 
 /// The daemon's answer to `msg`. D18: the daemon sends `ack` at once, so a
 /// daemon with no `ack` in `DAEMON_WAIT` predates the verb; after it, the
-/// answer comes within `SECRET_CLI_WAIT` (D21). The connection stays open
-/// until then: by D16 a client that leaves ends its request.
+/// answer comes within `SECRET_CLI_WAIT` (D21). Each wait is a deadline, not a
+/// limit on each read. The connection stays open until the answer: by D16 a
+/// client that leaves ends its request.
 fn ask(msg: &Msg) -> Result<Msg, String> {
-    let older = no_answer_older_in(DAEMON_WAIT);
-    let mut stream = connect(&older)?;
-    send(&mut stream, msg, &older)?;
-    let mut no_answer = older;
+    let mut until = Instant::now() + DAEMON_WAIT;
+    let mut no_answer = no_answer_older_in(DAEMON_WAIT);
+    let mut stream = connect_until(until).map_err(|e| e.worded(&no_answer))?;
+    wait_until(&stream, until).map_err(|e| late_or_lost(e, &no_answer))?;
+    send(&mut stream, msg, &no_answer)?;
     loop {
+        wait_until(&stream, until).map_err(|e| late_or_lost(e, &no_answer))?;
         match recv_or(&mut stream, |e| late_or_lost(e, &no_answer))? {
             Msg::Ack => {
                 let wait = cli_wait();
-                // macOS refuses the option (EINVAL) once the daemon has
-                // closed; the answer it sent first is still read.
-                let _ = stream.set_read_timeout(Some(wait));
+                until = Instant::now() + wait;
                 no_answer = not_answered_in(wait);
             }
             Msg::Err { msg } => return Err(msg),
             answer @ (Msg::SecretOk { .. } | Msg::SecretListOk { .. }) => return Ok(answer),
             _ => {}
         }
+    }
+}
+
+/// `time_out_at`, but a socket that the daemon has closed keeps its last
+/// limit: macOS then refuses the option (EINVAL), and what the daemon sent
+/// before it closed is still read.
+fn wait_until(stream: &UnixStream, until: Instant) -> std::io::Result<()> {
+    match time_out_at(stream, until) {
+        Err(e) if e.kind() == std::io::ErrorKind::InvalidInput => Ok(()),
+        other => other,
     }
 }
 
@@ -186,6 +199,11 @@ mod tests {
     fn a_value_with_a_nul_byte_is_refused() {
         let got = environment(references(vars(&[("K", "op://a")])), vec![SecretValue(b"a\0b".to_vec())]);
         assert_eq!(got, Err("K: the value has a NUL byte, which no environment variable can hold".into()));
+    }
+
+    #[test]
+    fn the_cli_waits_100_s_for_the_answer() {
+        assert_eq!(cli_wait(), Duration::from_secs(100));
     }
 
     #[test]

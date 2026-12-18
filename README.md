@@ -170,6 +170,7 @@ tarmac push <path> <json>  # hand one JSON value to the loaded HTML cards of an 
 tarmac report done "<text>"  # show blocked or done on this terminal's card (or clear it)
 tarmac term new "<command>"  # open a terminal card beside this one that types the command
 tarmac secret run -- <cmd>   # run a command with the 1Password values of its op:// variables
+tarmac secret list [<ref>]   # list 1Password vaults, items or secret fields, never a value
 tarmac --version       # report the cli, daemon, and app versions
 tarmac skill           # print the agent-facing guide to writing Tarmac cards
 tarmac skill install   # install a SKILL.md that points coding agents at that guide

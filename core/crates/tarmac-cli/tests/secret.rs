@@ -3,13 +3,13 @@
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 use tarmac_protocol::{Msg, SecretValue};
 
 mod common;
-use common::{OneAnswer, Report, Streamer, scratch, tarmac, untouched};
+use common::{OneAnswer, Report, Streamer, scratch, start, tarmac, untouched};
 
 const NOT_IN_TARMAC: &str = "tarmac: not in a Tarmac terminal\n";
 
@@ -47,11 +47,11 @@ fn secret_run_execs_with_the_value() {
     let daemon = answering(&[b"x"]);
     let vars = [("TARMAC_TERM_ID", "t1"), ("K", "op://v/i/f"), ("L", "plain")];
 
-    let child = secret(&daemon.double.sock, &vars, &["run", "--", "/bin/sh", "-c", "printf '%s %s' \"$K-$L\" \"$$\""])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let child = start(&mut secret(
+        &daemon.double.sock,
+        &vars,
+        &["run", "--", "/bin/sh", "-c", "printf '%s %s' \"$K-$L\" \"$$\""],
+    ));
     let pid = child.id();
     let out = child.wait_with_output().unwrap();
 
@@ -153,6 +153,7 @@ fn older_daemon_is_named() {
         (Some(1), "tarmac: no answer from the daemon in 5 s (an older daemon)\n")
     );
     assert!(started.elapsed() >= Duration::from_secs(5), "gave up after {:?}", started.elapsed());
+    assert!(started.elapsed() < Duration::from_secs(10), "waited {:?}", started.elapsed());
     assert!(!ran.exists());
 }
 
@@ -258,6 +259,9 @@ fn run_with_no_command_is_a_usage_error() {
     for args in [&["run"][..], &["run", "--"], &["run", "true"]] {
         assert_usage_and_no_request(args);
     }
+    let ran = marker();
+    assert_usage_and_no_request(&["run", "/usr/bin/touch", ran.to_str().unwrap()]);
+    assert!(!ran.exists());
 }
 
 // "List with bad arguments is a usage error"

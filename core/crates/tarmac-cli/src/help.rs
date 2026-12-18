@@ -216,8 +216,7 @@ is its own. The daemon asks 1Password once for each terminal: the first
 request shows 1Password's prompt, and the next ones use that approval until
 1Password's idle limit. A reference is op://<vault>/<item>/<field>, or
 op://<item> or op://<vault>/<item>, which take the item's password field or its
-only secret field. The card shows \"waiting for 1Password\" while a request
-waits. Each request is logged, with no value, in secrets.jsonl beside the
+only secret field. Each request is logged, with no value, in secrets.jsonl beside the
 daemon's state. `tarmac secret list` prints the vaults, the items of
 op://<vault> or the secret fields of op://<vault>/<item>, one tab-separated
 line each, and never a value.
@@ -248,11 +247,12 @@ EXIT STATUS:
        daemon, a bell or report wait saw its terminal exit, `wait --changed`
        could not stat its path, an install failed, `hooks install` or `hooks
        uninstall` refused a settings file, `hooks status` found one
-       unreadable, or `secret` was refused or ran outside a Tarmac terminal
+       unreadable, or `secret` was refused, failed before its command ran,
+       or ran outside a Tarmac terminal
     2  usage error, or a command that `resume set` or `term new` refused
+  124  tarmac wait timed out
   126  the command of `secret run` could not run
   127  the command of `secret run` was not found
-  124  tarmac wait timed out
 `tarmac secret run` exits with its command's code once the command runs.
 `tarmac hooks run` always exits 0, so that a hook never blocks Claude.
 ";

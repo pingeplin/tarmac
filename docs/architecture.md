@@ -393,7 +393,8 @@ helper's stdin: the helper ends its `op` call and exits at that EOF, and is
 killed (`Child::start_kill`, its own child only) when it has not ended in
 1 s. A helper whose daemon is gone sees the same EOF. `op` is `TARMAC_OP` when set, else
 `/opt/homebrew/bin/op`, then `/usr/local/bin/op`; never a path from a
-request. A debug build reads `TARMAC_SECRET_OP_WAIT_MS` for its limits.
+request. A debug build reads `TARMAC_SECRET_OP_WAIT_MS` for its limits, and a
+debug cli `TARMAC_SECRET_CLI_WAIT_MS` for its wait after the `ack`.
 
 A request that has waited `SECRET_MARK_AFTER` (2 s) marks its card:
 `TermSecret {term_id, waiting: "1Password"}`, then `TermSecret {term_id}` when
