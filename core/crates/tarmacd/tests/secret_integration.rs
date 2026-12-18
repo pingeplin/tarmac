@@ -638,6 +638,36 @@ fn helper_ends_with_the_daemon() {
     }
 }
 
+// "Busy helper ends its op call with the daemon"
+#[test]
+fn busy_helper_ends_its_op_call_with_the_daemon() {
+    let mut daemon = daemon_with_op(&json!({"hang": true}));
+    let mut app = daemon.connect_app_drained();
+    let mut term = Term::new(&daemon, &mut app, "T");
+    term.send(&daemon, &mut app, &[get("T", &["op://v/i/a"])]);
+    let call = op_calls_n(&daemon, 1)[0].clone();
+    let _reap = Reap(vec![pid_of(&call, "ppid"), pid_of(&call, "pid")]);
+    daemon.child.kill().unwrap();
+    daemon.child.wait().unwrap();
+    gone_within(pid_of(&call, "pid"), Duration::from_secs(2));
+}
+
+// "Idle helper that died is replaced"
+#[test]
+fn idle_helper_that_died_is_replaced() {
+    let daemon = daemon_with_op(&item_fixtures());
+    let mut app = daemon.connect_app_drained();
+    let mut term = Term::new(&daemon, &mut app, "T");
+    assert_eq!(term.send(&daemon, &mut app, &[get("T", &["op://v1/i1/k"])]).answer(), values(&["k-value"]));
+    let helper = pid_of(&op_calls(&daemon)[0], "ppid");
+    let reap = Reap(vec![helper]);
+    reap.signal(helper, libc::SIGKILL);
+    gone_within(helper, Duration::from_secs(2));
+    assert_eq!(term.send(&daemon, &mut app, &[get("T", &["op://v1/i1/k"])]).answer(), values(&["k-value"]));
+    assert_ne!(pid_of(&op_calls(&daemon)[1], "ppid"), helper);
+    assert_eq!(log_events(&daemon, 4), ["asked", "ok", "asked", "ok"]);
+}
+
 /// The fake `op` calls, `start` lines only, once there are `n`.
 fn op_calls_n(daemon: &TestDaemon, n: usize) -> Vec<Value> {
     let deadline = Instant::now() + LONG;

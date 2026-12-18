@@ -407,7 +407,7 @@ impl std::fmt::Debug for SecretValue {
 }
 
 /// The schemes of secret references, each with its password manager's name.
-/// The cli finds references by them and the daemon picks the backend.
+/// The cli finds references in its environment by them.
 const SECRET_SCHEMES: [(&str, &str); 1] = [("op://", "1Password")];
 
 /// The password manager of a secret reference, or `None` for any other value.

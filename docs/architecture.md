@@ -381,10 +381,11 @@ terminal is waiting for 1Password`, and one whose client leaves while queued
 asks nothing. The helper ends a call at `SECRET_OP_WAIT` (85 s) or 1 s before
 the request's own limit. A client that leaves during its call sends
 `cancel`, and the call's answer is still read, so the next request gets its
-own. A helper still silent at the request's limit does not work: it is ended
-at once, and an `op` call it started runs on. A helper that ends gives `the
-1Password helper of this terminal ended`, and the next request starts a new
-one. One task owns each helper (`serve`). `term_ended` has it close the
+own. A helper still silent at the request's limit does not work: it is dropped
+at once, and an `op` call it started runs on. A helper that ends during a
+request gives `the 1Password helper of this terminal ended`, and the next
+request starts a new one; one found ended when a request comes is replaced
+then. One task owns each helper (`serve`). `term_ended` has it close the
 helper's stdin: the helper ends its `op` call and exits at that EOF, and is
 killed (`Child::start_kill`, its own child only) when it has not ended in
 1 s. A helper whose daemon is gone sees the same EOF. `op` is `TARMAC_OP` when set, else

@@ -147,7 +147,12 @@ impl Call for OpCall<'_> {
             match child.try_wait() {
                 Ok(Some(status)) => break status,
                 Ok(None) => {}
-                Err(e) => return Err(end(&mut child, CallError::Failed(format!("cannot wait for 1Password: {e}")))),
+                Err(e) => {
+                    return Err(end(
+                        &mut child,
+                        CallError::Failed(format!("cannot wait for {}: {e}", backend().name())),
+                    ));
+                }
             }
             if Instant::now() >= self.deadline {
                 return Err(end(&mut child, CallError::TimedOut(self.limit)));

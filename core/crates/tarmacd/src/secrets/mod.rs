@@ -20,7 +20,7 @@ pub(crate) fn allowed(_term_id: &str, _refs: &[String]) -> bool {
 }
 
 /// The password manager's backend: 1Password is the only one (D6), and no
-/// other code names it.
+/// other code chooses it.
 pub(crate) fn backend() -> &'static dyn SecretBackend {
     &onepassword::OnePassword
 }
@@ -54,6 +54,8 @@ pub(crate) trait Call {
 /// *Backends*), so this is a seam by design. Each error is the line the
 /// client gets.
 pub(crate) trait SecretBackend {
+    /// The name the client's errors and the card's mark show.
+    fn name(&self) -> &'static str;
     /// Refuses before any call what the backend does not take.
     fn check(&self, verb: Verb, refs: &[String]) -> Result<(), String>;
     /// One value for each reference, in order.

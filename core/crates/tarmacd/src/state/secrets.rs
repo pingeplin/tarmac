@@ -156,7 +156,7 @@ pub(crate) async fn push_marks(daemon: Arc<Daemon>, mut news: mpsc::UnboundedRec
 }
 
 fn waiting(term_id: &str) -> Msg {
-    Msg::TermSecret { term_id: term_id.to_string(), waiting: Some("1Password".into()) }
+    Msg::TermSecret { term_id: term_id.to_string(), waiting: Some(backend().name().into()) }
 }
 
 fn now_ms() -> u64 {

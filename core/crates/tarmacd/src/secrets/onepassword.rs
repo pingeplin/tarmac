@@ -139,6 +139,10 @@ pub(crate) fn rows(listing: &OpRef, json: &Value) -> Vec<Vec<String>> {
 }
 
 impl SecretBackend for OnePassword {
+    fn name(&self) -> &'static str {
+        "1Password"
+    }
+
     fn check(&self, verb: Verb, refs: &[String]) -> Result<(), String> {
         refs.iter().try_for_each(|r| parse(verb, Some(r)).map(drop))
     }
@@ -297,7 +301,7 @@ mod tests {
         assert_eq!(op.calls[0].0, vec!["inject"]);
     }
 
-    /// "Field-less and full references mix in one request".
+    /// "Full and field-less references mix in order".
     #[test]
     fn item_and_full_references_mix_in_order() {
         let item = json!({"id": "i1", "vault": {"id": "v9"}, "fields": [

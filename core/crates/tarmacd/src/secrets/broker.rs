@@ -12,12 +12,11 @@ use tokio::sync::{Mutex, mpsc};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
+use super::backend;
 use super::helper::{FromHelper, ToHelper, decode, encode};
 
 pub(crate) const HELPER_ARG: &str = "secret-helper";
 
-const QUEUED: &str = "another request of this terminal is waiting for 1Password";
-const ENDED: &str = "the 1Password helper of this terminal ended";
 const LEFT: &str = "the client went away";
 
 /// The time a request keeps for its answer's way back: the helper's own
@@ -82,13 +81,14 @@ impl Broker {
         Broker { helpers: std::sync::Mutex::default(), times }
     }
 
-    /// `term_id`'s helper, started when it has none.
+    /// `term_id`'s helper, started when it has none or its helper ended
+    /// while idle.
     pub(crate) fn helper(&self, term_id: &str) -> Result<Arc<Helper>, String> {
         let mut helpers = self.helpers.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(helper) = helpers.get(term_id) {
+        if let Some(helper) = helpers.get(term_id).filter(|h| !h.frames.is_closed()) {
             return Ok(helper.clone());
         }
-        let helper = Arc::new(start().map_err(|e| format!("cannot start the 1Password helper: {e}"))?);
+        let helper = Arc::new(start().map_err(|e| format!("cannot start the {} helper: {e}", backend().name()))?);
         helpers.insert(term_id.to_string(), helper.clone());
         Ok(helper)
     }
@@ -125,7 +125,7 @@ impl Broker {
         let last_call_end = deadline - MARGIN;
         let mut answers = tokio::select! {
             answers = tokio::time::timeout_at(last_call_end, helper.answers.lock()) => {
-                answers.map_err(|_| QUEUED.to_string())?
+                answers.map_err(|_| format!("another request of this terminal is waiting for {}", backend().name()))?
             }
             () = &mut gone => return Err(LEFT.into()),
         };
@@ -137,7 +137,7 @@ impl Broker {
         };
         if helper.frames.send(encode(&request)).await.is_err() {
             self.drop_helper(term_id, helper);
-            return Err(ENDED.into());
+            return Err(ended());
         }
         let answer = tokio::select! {
             answer = answers.recv() => answer,
@@ -146,16 +146,16 @@ impl Broker {
                 return Err(LEFT.into());
             }
             // The helper ends its own call 1 s before this, so a helper still
-            // silent here does not work, and is ended with no wait.
+            // silent here does not work, and is dropped now.
             () = tokio::time::sleep_until(deadline) => {
                 self.drop_helper(term_id, helper);
-                return Err(format!("1Password did not answer in {} s", self.times.op.as_secs()));
+                return Err(format!("{} did not answer in {} s", backend().name(), self.times.op.as_secs()));
             }
         };
         match answer {
             None => {
                 self.drop_helper(term_id, helper);
-                Err(ENDED.into())
+                Err(ended())
             }
             Some(FromHelper::Failed { msg }) => Err(msg),
             Some(FromHelper::Values { values }) => Ok(Answer::Values(values)),
@@ -175,6 +175,10 @@ impl Broker {
 
 fn millis(d: Duration) -> u64 {
     u64::try_from(d.as_millis()).unwrap_or(u64::MAX)
+}
+
+fn ended() -> String {
+    format!("the {} helper of this terminal ended", backend().name())
 }
 
 /// Starts a helper in a session of its own, so that a terminal's hangup
