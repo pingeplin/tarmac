@@ -119,6 +119,13 @@ final class SecretWaitsTests: XCTestCase {
         XCTAssertNil(resent.toast)
     }
 
+    // A terminal's clear can come after its exit.
+    func testADeadCardShowsNoMark() {
+        let waiting = SecretWaits.Notice(mark: "waiting for 1Password", toast: nil)
+        XCTAssertNil(waiting.mark(onDeadCard: true))
+        XCTAssertEqual(waiting.mark(onDeadCard: false), "waiting for 1Password")
+    }
+
     func testThePlaceIsNotAskedForWhenNoToastCanShow() {
         var waits = SecretWaits()
         _ = waits.note(termID: "t1", waiting: "1Password") { .inView }

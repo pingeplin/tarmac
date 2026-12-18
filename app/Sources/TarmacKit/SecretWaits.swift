@@ -17,6 +17,10 @@ public struct SecretWaits {
             self.mark = mark
             self.toast = toast
         }
+
+        /// The mark for a card: a dead one shows none, since a terminal's
+        /// clear can come after its exit.
+        public func mark(onDeadCard dead: Bool) -> String? { dead ? nil : mark }
     }
 
     public enum Place: Equatable, Sendable {

@@ -331,8 +331,9 @@ final class ChipView: PressControl, ThemeFollowing, FontFollowing {
         let padY = scale.length(ChipMetrics.padY)
         let overhang = CardHeaderLayout.textOverhang(scale: scale.zoom)
         let natural = text.room + 2 * padX
-        floorWidth = 2 * padX + text.size.height
-        let width = min(scale.length(Theme.chrome(maxWidth)), natural, limit.map(scale.aligned) ?? .infinity)
+        floorWidth = scale.aligned(2 * padX + text.size.height)
+        fullWidth = min(scale.length(Theme.chrome(maxWidth)), natural)
+        let width = min(fullWidth, limit.map(scale.aligned) ?? .infinity)
         let measured = NSSize(width: width, height: scale.aligned(text.size.height + 2 * padY))
         label.frame = NSRect(
             x: scale.aligned(padX - overhang),
@@ -347,6 +348,8 @@ final class ChipView: PressControl, ThemeFollowing, FontFollowing {
 
     /// The narrowest it is drawn when it gives way: its frame and an ellipsis.
     private(set) var floorWidth: CGFloat = 0
+    /// Its width with no limit from its header.
+    private(set) var fullWidth: CGFloat = 0
 
     override var intrinsicContentSize: NSSize { size }
 }
@@ -624,27 +627,20 @@ final class CardHeaderView: NSView, FontFollowing, ThemeFollowing {
             bellDot,
         ]
         let title = item(label)
-        func lay() -> ([Item], CardHeaderLayout.Frames) {
-            let trailing = trailingViews.compactMap { $0 }.filter { !$0.isHidden }.map(item)
-            let frames = CardHeaderLayout.frames(
-                width: bounds.width,
-                leading: leading.map(\.room),
-                label: title.room,
-                trailing: trailing.map(\.room),
-                scale: scale.zoom
-            )
-            return (trailing, frames)
+        let shown = trailingViews.compactMap { $0 }.filter { !$0.isHidden }
+        func frames(_ trailing: [CGFloat]) -> CardHeaderLayout.Frames {
+            CardHeaderLayout.frames(
+                width: bounds.width, leading: leading.map(\.room), label: title.room, trailing: trailing,
+                scale: scale.zoom)
         }
-        secretChip.limit(to: nil)
-        var (trailing, frames) = lay()
         // The secret mark is the one right item that gives way after the label.
-        if frames.overflow > 0, !secretChip.isHidden {
-            secretChip.limit(
-                to: CardHeaderLayout.givingWay(
-                    width: secretChip.intrinsicContentSize.width, overflow: frames.overflow,
-                    floor: secretChip.floorWidth))
-            (trailing, frames) = lay()
-        }
+        let overflow = frames(shown.map { $0 === secretChip ? secretChip.fullWidth : item($0).room }).overflow
+        secretChip.limit(
+            to: overflow > 0
+                ? CardHeaderLayout.givingWay(
+                    width: secretChip.fullWidth, overflow: overflow, floor: secretChip.floorWidth) : nil)
+        let trailing = shown.map(item)
+        let frames = frames(trailing.map(\.room))
         for (item, span) in zip(leading, frames.leading) { place(item, at: span.x) }
         for (item, span) in zip(trailing, frames.trailing) { place(item, at: span.x) }
         // The label alone can be given less room than it takes, and is cut to it.

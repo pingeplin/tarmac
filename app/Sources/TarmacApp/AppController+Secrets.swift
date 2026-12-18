@@ -16,10 +16,8 @@ extension AppController {
                 title: s.label,
                 board: board.name ?? board.boardID)
         }
-        // A terminal's clear can come after its exit: its request ends when
-        // the exit cancels it. A dead card shows no mark either way.
         if let (_, board) = found, let card = board.view.card(.term(termID)) {
-            card.header.setSecretMark(card.dead ? nil : notice.mark)
+            card.header.setSecretMark(notice.mark(onDeadCard: card.dead))
         }
         if let title = notice.toast {
             rootView.toasts.show(icon: SecretWaits.icon, title: title, bodyLines: [])
