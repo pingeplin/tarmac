@@ -233,11 +233,9 @@ fn split<'a>(bytes: &'a [u8], marker: &[u8]) -> Vec<&'a [u8]> {
 /// chance.
 fn random_marker() -> Result<String, String> {
     let mut bytes = [0u8; 16];
-    std::io::Read::read_exact(
-        &mut std::fs::File::open("/dev/urandom").map_err(|e| format!("cannot read /dev/urandom: {e}"))?,
-        &mut bytes,
-    )
-    .map_err(|e| format!("cannot read /dev/urandom: {e}"))?;
+    std::fs::File::open("/dev/urandom")
+        .and_then(|mut f| std::io::Read::read_exact(&mut f, &mut bytes))
+        .map_err(|e| format!("cannot read /dev/urandom: {e}"))?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 

@@ -39,22 +39,26 @@ impl Daemon {
             .or_else(|| backend().check(verb, &refs).err())
             .or_else(|| (!allowed(term_id, &refs)).then(|| format!("terminal {term_id} may not ask for these")));
         if let Some(reason) = refusal {
-            if let Err(e) = self.secret_log.write(&audit::refused(id, now_ms(), verb, &who, &refs, &reason)) {
-                tracing::warn!("{e}");
-            }
+            self.log_or_warn(&audit::refused(id, now_ms(), verb, &who, &refs, &reason));
             return Msg::Err { msg: reason };
         }
         if let Err(msg) = self.secret_log.write(&audit::asked(id, now_ms(), verb, &who, &refs)) {
             return Msg::Err { msg };
         }
         let answer = self.ask_helper(term_id, verb, refs, arrived, gone).await;
-        if let Err(e) = self.secret_log.write(&audit::ended(id, now_ms(), answer.is_ok())) {
-            tracing::warn!("{e}");
-        }
+        self.log_or_warn(&audit::ended(id, now_ms(), answer.is_ok()));
         match answer {
             Ok(Answer::Values(values)) => Msg::SecretOk { values },
             Ok(Answer::Rows(rows)) => Msg::SecretListOk { rows },
             Err(msg) => Msg::Err { msg },
+        }
+    }
+
+    /// Writes a line whose loss does not change the answer: a refusal or an
+    /// end. Only the `asked` line must be written before the request goes on.
+    fn log_or_warn(&self, line: &serde_json::Value) {
+        if let Err(e) = self.secret_log.write(line) {
+            tracing::warn!("{e}");
         }
     }
 
