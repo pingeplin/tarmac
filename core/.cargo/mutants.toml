@@ -47,4 +47,9 @@ exclude_re = [
   # setsid(2) fails only in a process group leader, and the child of a fork
   # never is one: `== 1` and `== -1` both never hold.
   "secrets/broker\\.rs:\\d+:\\d+: delete - in start$",
+  # With `true`, `wait_until` also ignores the TimedOut of a deadline that has
+  # passed. The next read keeps the limit set last, at most the time that was
+  # left, so the cli waits longer only while the daemon sends frames that it
+  # skips more often than that. After its `ack` a daemon sends one answer.
+  "secret\\.rs:\\d+:\\d+: replace match guard e\\.kind\\(\\) == std::io::ErrorKind::InvalidInput with true in wait_until$",
 ]

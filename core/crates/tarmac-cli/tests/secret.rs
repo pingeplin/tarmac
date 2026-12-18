@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use tarmac_protocol::{Msg, SecretValue};
 
 mod common;
-use common::{OneAnswer, Report, Streamer, scratch, start, tarmac, untouched};
+use common::{OneAnswer, Report, Step, Streamer, Then, scratch, start, tarmac, untouched};
 
 const NOT_IN_TARMAC: &str = "tarmac: not in a Tarmac terminal\n";
 
@@ -175,6 +175,28 @@ fn silent_daemon_after_ack_times_out() {
     assert!(started.elapsed() >= Duration::from_millis(1500), "gave up after {:?}", started.elapsed());
     assert!(started.elapsed() < Duration::from_secs(5), "waited {:?}", started.elapsed());
     assert!(!ran.exists());
+}
+
+/// The wait after the first `ack` is one deadline: another `ack` does not
+/// start it again.
+#[cfg(debug_assertions)]
+#[test]
+fn a_second_ack_does_not_extend_the_wait() {
+    let mut steps = vec![Step::Write(Msg::Ack)];
+    for _ in 0..10 {
+        steps.extend([Step::Pause(Duration::from_millis(400)), Step::Write(Msg::Ack)]);
+    }
+    let daemon = Streamer::start(steps, Then::Hold);
+    let started = Instant::now();
+
+    let out = Report::of(&mut secret(
+        &daemon.double.sock,
+        &[("TARMAC_TERM_ID", "t1"), ("K", "op://v/i/f"), ("TARMAC_SECRET_CLI_WAIT_MS", "1000")],
+        &["run", "--", "/usr/bin/true"],
+    ));
+
+    assert_eq!((out.code(), out.stderr.as_str()), (Some(1), "tarmac: no answer from the daemon in 1 s\n"));
+    assert!(started.elapsed() < Duration::from_secs(3), "waited {:?}", started.elapsed());
 }
 
 // "Daemon refusal stops the run"

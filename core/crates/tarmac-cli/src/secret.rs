@@ -131,10 +131,12 @@ fn ask(msg: &Msg) -> Result<Msg, String> {
     let mut stream = connect_until(until).map_err(|e| e.worded(&no_answer))?;
     wait_until(&stream, until).map_err(|e| late_or_lost(e, &no_answer))?;
     send(&mut stream, msg, &no_answer)?;
+    let mut acked = false;
     loop {
         wait_until(&stream, until).map_err(|e| late_or_lost(e, &no_answer))?;
         match recv_or(&mut stream, |e| late_or_lost(e, &no_answer))? {
-            Msg::Ack => {
+            Msg::Ack if !acked => {
+                acked = true;
                 let wait = cli_wait();
                 until = Instant::now() + wait;
                 no_answer = not_answered_in(wait);
