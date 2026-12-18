@@ -1106,8 +1106,8 @@ the cli gets `the app did not answer` at 9 s. A daemon that does not know
     {t:"term_secret", term_id, waiting?}  — daemon → app
 
 `tarmac secret run -- <command>` sends the environment values that start with
-`op://` as `refs`, sets the values it gets back in their place, and runs the
-command. `tarmac secret list [<ref>]` prints the rows, the cells of a row
+`op://` as `refs`, in the order of their variables' names, sets the values
+it gets back in their place, and execs the command. `tarmac secret list [<ref>]` prints the rows, the cells of a row
 joined by a tab. A password manager resolves each reference, through one
 long-lived helper process of the daemon for each terminal, so that its
 approval is asked once for each terminal (design 2612.0004).

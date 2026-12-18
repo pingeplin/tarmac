@@ -24,8 +24,11 @@ Unix socket:
 
 A third tiny binary, the **`tarmac` CLI**, is the universal doorbell: `tarmac
 open <path>` connects to the daemon, names a doc, and exits. `open`, `push`,
-`report`, `resume`, `term new`, `capture`, `terms`, `events`, `wait`, `--version` and
-`hooks run` are its verbs that talk to the daemon (`tarmac term new` has the app
+`report`, `resume`, `term new`, `capture`, `terms`, `events`, `wait`, `secret`, `--version` and
+`hooks run` are its verbs that talk to the daemon (`tarmac secret run` gets the
+values of the `op://` references of its environment through the daemon's secret
+broker and execs its command with them, and `tarmac secret list` lists vaults,
+items and secret fields, spec 2612.0004; `tarmac term new` has the app
 open a terminal card that types a command, spec 2611.0016; `tarmac capture` has
 the app take a PNG of an open doc card and writes it to a file, spec 2612.0002; `tarmac terms`, `events` and `wait` read the
 daemon's live terminals and its exits, bells, doc changes and reports, spec
@@ -390,7 +393,8 @@ helper's stdin: the helper ends its `op` call and exits at that EOF, and is
 killed (`Child::start_kill`, its own child only) when it has not ended in
 1 s. A helper whose daemon is gone sees the same EOF. `op` is `TARMAC_OP` when set, else
 `/opt/homebrew/bin/op`, then `/usr/local/bin/op`; never a path from a
-request. A debug build reads `TARMAC_SECRET_OP_WAIT_MS` for its limits.
+request. A debug build reads `TARMAC_SECRET_OP_WAIT_MS` for its limits, and a
+debug cli `TARMAC_SECRET_CLI_WAIT_MS` for its wait after the `ack`.
 
 A request that has waited `SECRET_MARK_AFTER` (2 s) marks its card:
 `TermSecret {term_id, waiting: "1Password"}`, then `TermSecret {term_id}` when

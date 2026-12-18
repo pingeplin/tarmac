@@ -47,4 +47,8 @@ exclude_re = [
   # setsid(2) fails only in a process group leader, and the child of a fork
   # never is one: `== 1` and `== -1` both never hold.
   "secrets/broker\\.rs:\\d+:\\d+: delete - in start$",
+  # The time-out of a passed deadline returns before the options are set, so
+  # the guard sees only setsockopt's errors. On a socket the cli holds open,
+  # the only one that happens is the EINVAL of a peer that closed.
+  "daemon\\.rs:\\d+:\\d+: replace match guard e\\.kind\\(\\) == io::ErrorKind::InvalidInput with true in time_out_at$",
 ]

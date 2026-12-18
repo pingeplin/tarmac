@@ -65,14 +65,19 @@ pub(crate) fn is_timeout(e: &io::Error) -> bool {
 }
 
 /// Gives the next read and write the time left until `until`. With none
-/// left it is the time-out itself: the socket refuses a zero timeout.
+/// left it is the time-out itself: the socket refuses a zero timeout. Once
+/// the daemon has closed, macOS refuses the option (EINVAL): the socket keeps
+/// its last limit, and the next read gets what the daemon sent, then EOF.
 pub(crate) fn time_out_at(stream: &UnixStream, until: Instant) -> io::Result<()> {
     let left = until.saturating_duration_since(Instant::now());
     if left.is_zero() {
         return Err(io::ErrorKind::TimedOut.into());
     }
-    stream.set_read_timeout(Some(left))?;
-    stream.set_write_timeout(Some(left))
+    let set = stream.set_read_timeout(Some(left)).and_then(|()| stream.set_write_timeout(Some(left)));
+    match set {
+        Err(e) if e.kind() == io::ErrorKind::InvalidInput => Ok(()),
+        other => other,
+    }
 }
 
 /// How long `open`, `push`, `report`, `resume`, `--version` and the first answer to
@@ -85,7 +90,7 @@ pub(crate) fn not_answered() -> String {
     not_answered_in(DAEMON_WAIT)
 }
 
-fn not_answered_in(wait: Duration) -> String {
+pub(crate) fn not_answered_in(wait: Duration) -> String {
     format!("no answer from the daemon in {} s", wait.as_secs())
 }
 
@@ -213,4 +218,29 @@ pub(crate) fn send_acked(stream: &mut UnixStream, msg: &Msg, until: Instant, no_
     frame::write_sync(stream, &payload).map_err(worded)?;
     time_out_at(stream, until).map_err(worded)?;
     answer(stream, worded)?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn a_socket_whose_daemon_closed_still_reads_what_it_sent() {
+        let (mut daemon, mut cli) = UnixStream::pair().unwrap();
+        let payload = proto::encode(&Msg::Ack).unwrap();
+        frame::write_sync(&mut daemon, &payload).unwrap();
+        daemon.flush().unwrap();
+        drop(daemon);
+
+        time_out_at(&cli, Instant::now() + Duration::from_secs(1)).unwrap();
+        assert_eq!(recv_or(&mut cli, lost), Ok(Msg::Ack));
+    }
+
+    #[test]
+    fn a_passed_deadline_is_a_time_out() {
+        let (_daemon, cli) = UnixStream::pair().unwrap();
+        let e = time_out_at(&cli, Instant::now()).unwrap_err();
+        assert!(is_timeout(&e), "{e:?}");
+    }
 }
