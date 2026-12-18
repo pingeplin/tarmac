@@ -225,6 +225,17 @@ fn alive(pid: i64) -> bool {
     unsafe { libc::kill(libc::pid_t::try_from(pid).unwrap(), 0) == 0 }
 }
 
+/// Waits for `pid` to be gone, and reads the app meanwhile, as a real app
+/// does: unread output would hold a terminal's exit.
+#[track_caller]
+fn gone_within_reading(app: &mut Conn, pid: i64, wait: Duration) {
+    let deadline = Instant::now() + wait;
+    while alive(pid) {
+        assert!(Instant::now() < deadline, "process {pid} is still there after {wait:?}");
+        app.log_for(&mut FrameLog::default(), Duration::from_millis(20));
+    }
+}
+
 #[track_caller]
 fn gone_within(pid: i64, wait: Duration) {
     let deadline = Instant::now() + wait;
@@ -590,9 +601,9 @@ fn helper_ends_with_its_terminal() {
     exited.send(&daemon, &mut app, &[get("B", &["op://v1/i1/k"])]).answer();
     let helpers: Vec<i64> = op_calls(&daemon).iter().map(|c| c["ppid"].as_i64().unwrap()).collect();
     app.send(&Msg::TermClose { term_id: "A".into() });
-    gone_within(helpers[0], Duration::from_secs(2));
+    gone_within_reading(&mut app, helpers[0], Duration::from_secs(2));
     app.type_line("B", "kill -9 $$");
-    gone_within(helpers[1], Duration::from_secs(2));
+    gone_within_reading(&mut app, helpers[1], Duration::from_secs(2));
 }
 
 // "Helpers started at once end with their terminals"
@@ -828,9 +839,13 @@ fn caller_outside_the_terminal_is_refused() {
 #[test]
 fn unknown_terminal_is_refused() {
     let daemon = daemon_with_op(&item_fixtures());
+    let before = utc_now();
     assert_eq!(one(&daemon, get("nobody", &["op://v1/i1/k"])), err("unknown terminal: nobody"));
+    let after = utc_now();
     let refused = &log_lines(&daemon)[0];
     assert_eq!(refused["event"], "refused");
+    let at = refused["at"].as_str().unwrap();
+    assert!(before.as_str() <= at && at <= after.as_str(), "{at} is not between {before} and {after}");
     assert_eq!(refused["term"], "nobody");
     assert!(refused.get("board").is_none(), "{refused}");
 }

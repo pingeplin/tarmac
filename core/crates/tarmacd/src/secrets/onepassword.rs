@@ -140,7 +140,7 @@ pub(crate) fn rows(listing: &OpRef, json: &Value) -> Vec<Vec<String>> {
 
 impl SecretBackend for OnePassword {
     fn name(&self) -> &'static str {
-        "1Password"
+        NAME
     }
 
     fn check(&self, verb: Verb, refs: &[String]) -> Result<(), String> {
@@ -163,7 +163,7 @@ impl SecretBackend for OnePassword {
             .iter()
             .map(|p| match p {
                 OpRef::Item { vault, item } => chosen_value(&item_json(vault.as_deref(), item, op)?),
-                _ => injected.next().ok_or_else(|| "1Password gave fewer values than asked".to_string()),
+                _ => injected.next().ok_or_else(|| format!("{NAME} gave fewer values than asked")),
             })
             .collect()
     }
@@ -182,15 +182,21 @@ impl SecretBackend for OnePassword {
     }
 }
 
+const NAME: &str = "1Password";
+
+fn unreadable() -> String {
+    format!("{NAME} gave an answer that Tarmac cannot read")
+}
+
 /// The line the client gets for a call that gave no output.
 fn message(error: CallError) -> String {
     match error {
         CallError::NotFound(paths) => {
             let paths: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
-            format!("1Password CLI not found (looked in {})", paths.join(", "))
+            format!("{NAME} CLI not found (looked in {})", paths.join(", "))
         }
-        CallError::Failed(line) => format!("1Password: {line}"),
-        CallError::TimedOut(limit) => format!("1Password did not answer in {} s", limit.as_secs()),
+        CallError::Failed(line) => format!("{NAME}: {line}"),
+        CallError::TimedOut(limit) => format!("{NAME} did not answer in {} s", limit.as_secs()),
         CallError::Cancelled => "the request was cancelled".into(),
     }
 }
@@ -207,7 +213,7 @@ fn inject(refs: &[&str], op: &mut dyn Call) -> Result<Vec<SecretValue>, String> 
     let mut parts: Vec<&[u8]> = split(&out, marker.as_bytes());
     parts.pop();
     if parts.len() != refs.len() {
-        return Err("1Password gave an answer that Tarmac cannot read".into());
+        return Err(unreadable());
     }
     Ok(parts.into_iter().map(|p| SecretValue(p.to_vec())).collect())
 }
@@ -245,7 +251,7 @@ fn item_json(vault: Option<&str>, item: &str, op: &mut dyn Call) -> Result<Value
 }
 
 fn json_of(out: &[u8]) -> Result<Value, String> {
-    serde_json::from_slice(out).map_err(|_| "1Password gave an answer that Tarmac cannot read".to_string())
+    serde_json::from_slice(out).map_err(|_| unreadable())
 }
 
 #[cfg(test)]
