@@ -235,8 +235,8 @@ enum ChipMetrics {
     static let cornerRadius: CGFloat = 4
 }
 
-/// A header chip: a 1 px border and mono text, no fill, at most 120 wide with
-/// the text cut at the tail. The doc card's `← <terminal>` chip is neutral; a
+/// A header chip: a 1 px border and mono text, no fill, at most `maxWidth`
+/// (120 unless its owner needs more) with the text cut at the tail. The doc card's `← <terminal>` chip is neutral; a
 /// terminal's report chip takes its kind's colour (spec 2611.0009), so one
 /// form reads the same on every card kind. Display only, unless it is given an
 /// action: the `resume` chip (2611.0015) acts on a release inside it, as
@@ -253,6 +253,9 @@ final class ChipView: PressControl, ThemeFollowing, FontFollowing {
 
     /// The widest a chip grows, in chrome points, before its text truncates.
     private let maxWidth: CGFloat
+    /// A narrower width on screen that its header asks of it, when the
+    /// header's right items do not fit.
+    private var limit: CGFloat?
     private let label = NSTextField(labelWithString: "")
     private var size: NSSize = .zero
     private var scale = CardScale(zoom: 1, backing: 2)
@@ -300,6 +303,12 @@ final class ChipView: PressControl, ThemeFollowing, FontFollowing {
         measure()
     }
 
+    func limit(to width: CGFloat?) {
+        guard width != limit else { return }
+        limit = width
+        if !isHidden { measure() }
+    }
+
     /// Sizes the chip for the board's zoom: its text, padding, border and
     /// corners. A hidden chip only notes the scale, and is sized when it is
     /// next given a label to show.
@@ -322,7 +331,8 @@ final class ChipView: PressControl, ThemeFollowing, FontFollowing {
         let padY = scale.length(ChipMetrics.padY)
         let overhang = CardHeaderLayout.textOverhang(scale: scale.zoom)
         let natural = text.room + 2 * padX
-        let width = min(scale.length(Theme.chrome(maxWidth)), natural)
+        let floor = 2 * padX + text.size.height
+        let width = min(scale.length(Theme.chrome(maxWidth)), natural, max(floor, limit ?? .infinity))
         size = NSSize(width: width, height: scale.aligned(text.size.height + 2 * padY))
         label.frame = NSRect(
             x: scale.aligned(padX - overhang),
@@ -608,16 +618,25 @@ final class CardHeaderView: NSView, FontFollowing, ThemeFollowing {
             ownerChip, freshMeta, recency, refreshButton, accessory, closeButton, resumeChip, secretChip, reportChip,
             bellDot,
         ]
-        let trailing = trailingViews.compactMap { $0 }.filter { !$0.isHidden }.map(item)
         let title = item(label)
-
-        let frames = CardHeaderLayout.frames(
-            width: bounds.width,
-            leading: leading.map(\.room),
-            label: title.room,
-            trailing: trailing.map(\.room),
-            scale: scale.zoom
-        )
+        func lay() -> ([Item], CardHeaderLayout.Frames) {
+            let trailing = trailingViews.compactMap { $0 }.filter { !$0.isHidden }.map(item)
+            let frames = CardHeaderLayout.frames(
+                width: bounds.width,
+                leading: leading.map(\.room),
+                label: title.room,
+                trailing: trailing.map(\.room),
+                scale: scale.zoom
+            )
+            return (trailing, frames)
+        }
+        secretChip.limit(to: nil)
+        var (trailing, frames) = lay()
+        // The secret mark is the one right item that gives way after the label.
+        if frames.overflow > 0, !secretChip.isHidden {
+            secretChip.limit(to: secretChip.intrinsicContentSize.width - frames.overflow)
+            (trailing, frames) = lay()
+        }
         for (item, span) in zip(leading, frames.leading) { place(item, at: span.x) }
         for (item, span) in zip(trailing, frames.trailing) { place(item, at: span.x) }
         // The label alone can be given less room than it takes, and is cut to it.

@@ -6,30 +6,43 @@ extension AppController {
     /// a wait starts on a card that is not in view. Neither moves focus or the
     /// view.
     func handleTermSecret(termID: String, waiting: String?) {
-        let previous = secretWaits[termID]
-        secretWaits[termID] = waiting
-        let notice = SecretWaitNotice.notice(previous: previous, waiting: waiting, place: secretPlace(of: termID))
-        if let (_, board) = anySession(termID) {
-            board.view.card(.term(termID))?.header.setSecretMark(notice.mark)
+        let found = anySession(termID)
+        let notice = secretWaits.note(termID: termID, waiting: waiting) {
+            guard let (s, board) = found else { return .unknown }
+            return .of(
+                activeBoard: board.boardID == activeBoardID,
+                card: board.view.card(.term(termID))?.worldFrame.rect,
+                viewport: board.view.viewportWorldRect,
+                title: s.label,
+                board: board.name ?? board.boardID)
+        }
+        if let (_, board) = found, let card = board.view.card(.term(termID)), !card.dead {
+            card.header.setSecretMark(notice.mark)
         }
         if let title = notice.toast {
-            rootView.toasts.show(icon: SecretWaitNotice.icon, title: title, bodyLines: [])
+            rootView.toasts.show(icon: SecretWaits.icon, title: title, bodyLines: [])
         }
     }
 
-    /// The mark of `termID`'s card, for a card that is built after its wait began.
-    func secretMark(of termID: String) -> String? {
-        SecretWaitNotice.notice(previous: nil, waiting: secretWaits[termID], place: .inView).mark
+    /// The daemon resends the open waits at once after the hello (its restore
+    /// first); a wait shown before the drop that is not resent by then ended,
+    /// so its next start toasts again.
+    func forgetSecretWaitsShownBefore() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.secretResendWindow) { [weak self] in
+            self?.secretWaits.resendEnded()
+        }
     }
 
-    private func secretPlace(of termID: String) -> SecretWaitNotice.Place {
-        guard let (s, board) = anySession(termID) else { return .unknown }
-        if board.boardID == activeBoardID, let card = board.view.card(.term(termID)),
-            SecretWaitNotice.isInView(card: card.worldFrame.rect, viewport: board.view.viewportWorldRect)
-        {
-            return .inView
+    private static let secretResendWindow: TimeInterval = 5
+
+    /// The link dropped: every mark goes, and the daemon resends the waits
+    /// still open once the app is back.
+    func secretsLostConnection() {
+        secretWaits.linkDropped()
+        for board in boards.values {
+            for termID in board.sessions.keys {
+                board.view.card(.term(termID))?.header.setSecretMark(nil)
+            }
         }
-        let name = boardMetas.first { $0.boardID == board.boardID }?.name ?? board.boardID
-        return .outOfView(title: s.label, board: name)
     }
 }

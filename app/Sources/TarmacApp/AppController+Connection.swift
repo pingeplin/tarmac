@@ -44,6 +44,7 @@ extension AppController {
             connected = true
             showConnectionStatus()
             daemonSession.daemonPid = daemonPid.flatMap { Int32(exactly: $0) }
+            forgetSecretWaitsShownBefore()
             // The daemon keeps what a card reads in memory only: a daemon
             // that was restarted knows none of it.
             dataFiles.resent.forEach(client.send)
@@ -118,6 +119,7 @@ extension AppController {
         connected = false
         for capture in captures.linkDropped() { capture.abandon() }
         terminalsLostConnection()
+        secretsLostConnection()
         rootView.toasts.show(title: "tarmacd connection lost", bodyLines: reason.map { [$0] } ?? [])
         // Every board's glyph goes faint (no live pty); refresh an open switcher.
         refreshSwitcherIfOpen()

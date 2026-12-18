@@ -272,7 +272,7 @@ asks Tarmac for the values, and runs the command with each variable set to its
 value. Only that command and its children see the values. Tarmac asks
 1Password once for each terminal: the first request shows 1Password's prompt
 to the user, and the next ones use that approval until 1Password's idle
-limit. While a request waits, your card shows `waiting for 1Password`. The
+limit. When a request waits more than 2 s, your card shows `waiting for 1Password`. The
 exit code is the
 command's own; `1` is a refusal or a failure before the command (the line on
 stderr says which), `2` usage, `126` a command that cannot run and `127` one

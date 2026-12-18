@@ -120,8 +120,8 @@ final class AppController {
     /// card signals update the right board, never the active one.
     var termIndex = TermBoardIndex()
     /// The password manager each terminal waits for (spec 2612.0004), kept by
-    /// terminal so a card built later, and an app reconnect, still see it.
-    var secretWaits: [String: String] = [:]
+    /// terminal so a card built later still shows it.
+    var secretWaits = SecretWaits()
 
     /// The active board's doc registry (each board owns its own). The chrome
     /// (card headers, counts) reads the active board's docs; the few

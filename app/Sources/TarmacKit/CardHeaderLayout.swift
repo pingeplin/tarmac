@@ -47,6 +47,9 @@ public enum CardHeaderLayout {
         public var leading: [Span]
         public var label: Span
         public var trailing: [Span]
+        /// How much wider the right items are than the row leaves them once
+        /// the label has given way; 0 when they fit.
+        public var overflow: CGFloat
     }
 
     /// `leading` and `trailing` are the widths of the items present, in reading
@@ -76,7 +79,8 @@ public enum CardHeaderLayout {
         return Frames(
             leading: leadingSpans,
             label: Span(x: labelX, width: min(label, max(0, room))),
-            trailing: trailingSpans
+            trailing: trailingSpans,
+            overflow: max(0, -room)
         )
     }
 }

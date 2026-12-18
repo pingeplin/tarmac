@@ -216,9 +216,9 @@ is its own. The daemon asks 1Password once for each terminal: the first
 request shows 1Password's prompt, and the next ones use that approval until
 1Password's idle limit. A reference is op://<vault>/<item>/<field>, or
 op://<item> or op://<vault>/<item>, which take the item's password field or its
-only secret field. The card shows \"waiting for 1Password\" while a request
-waits, and a toast names the terminal when its card is not in view. Each
-request is logged, with no value, in secrets.jsonl beside the
+only secret field. The card shows \"waiting for 1Password\" when a request
+waits more than 2 s, and a toast names the terminal when its card is not in
+view. Each request is logged, with no value, in secrets.jsonl beside the
 daemon's state. `tarmac secret list` prints the vaults, the items of
 op://<vault> or the secret fields of op://<vault>/<item>, one tab-separated
 line each, and never a value.

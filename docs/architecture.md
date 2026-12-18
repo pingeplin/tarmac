@@ -404,15 +404,16 @@ app that does not read. An app that connects gets the marks of every
 terminal that waits, after its restore, through the same queue
 (`resend_secret_marks`), so no clear can pass a mark read before it.
 
-The app (`AppController+Secrets.swift`) keeps each terminal's wait by term id
-(`secretWaits`), so a card built later and a reconnect still see it. The card
-header shows the mark `waiting for <waiting>` (`CardHeader.setSecretMark`).
-`SecretWaitNotice` decides the toast: a wait that starts on a card with no part
-in the active board's visible area, or on another board, raises one toast,
-`<title> on <board>: waiting for <waiting>`, with no body line; a wait the app
-already shows (the resend on reconnect) raises none. A terminal on a board the
-app has not built yet is named `a terminal on another board`. Neither moves
-focus or the view.
+The app (`AppController+Secrets.swift`) keeps each terminal's wait in
+`SecretWaits` (TarmacKit), so a card built later still shows it. The card
+header shows the mark `waiting for <waiting>` (`CardHeaderView.setSecretMark`).
+A wait that starts on a card with no part in the active board's visible area,
+or on another board, raises one toast, `<label> on <board>: waiting for
+<waiting>`, with no body line; a terminal on a board the app has not built yet
+is named `a terminal on another board`. Neither moves focus or the view. When
+the link drops every mark goes, since a wait can end with no app to tell; the
+daemon's resend after the reconnect brings back the open ones with no second
+toast, and a wait not resent within 5 s of the `hello_ok` is forgotten.
 
 ### State model
 
