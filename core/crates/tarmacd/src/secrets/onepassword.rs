@@ -55,7 +55,8 @@ pub(crate) fn parse(verb: Verb, reference: Option<&str>) -> Result<OpRef, String
     let refuse = || format!("{reference}: not a reference that Tarmac takes");
     let path = reference.strip_prefix("op://").ok_or_else(refuse)?;
     let parts: Vec<&str> = path.split('/').collect();
-    if parts.iter().any(|p| p.is_empty()) || path.chars().any(refused_char) {
+    // A part that starts with `-` would reach `op item get` as a flag.
+    if parts.iter().any(|p| p.is_empty() || p.starts_with('-')) || path.chars().any(refused_char) {
         return Err(refuse());
     }
     let owned = |i: usize| parts[i].to_string();
@@ -415,6 +416,10 @@ mod tests {
             assert_eq!(run(&bad), refused(&bad), "{c:?}");
         }
         assert_eq!(run("https://v/i/f"), refused("https://v/i/f"));
+        for flag in ["op://-x", "op://v/-i", "op://-v/i/f"] {
+            assert_eq!(run(flag), refused(flag), "{flag}: a part that `op` would read as a flag");
+        }
+        assert_eq!(list(Some("op://--vault")), refused("op://--vault"));
     }
 
     /// "Op path comes from TARMAC_OP alone when it is set".

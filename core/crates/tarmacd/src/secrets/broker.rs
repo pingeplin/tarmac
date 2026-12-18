@@ -32,10 +32,6 @@ const CANCEL_WAIT: Duration = Duration::from_secs(1);
 /// stdin another process still holds.
 const END_WAIT: Duration = Duration::from_secs(1);
 
-/// `std` makes a pipe close-on-exec only after it has made it, so two
-/// helpers started at once could each keep the other's stdin open (#531).
-static SPAWN: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
 /// The limits of D12, or in a debug build those of
 /// `TARMAC_SECRET_OP_WAIT_MS`: that for `op`, and 2 s more for the daemon.
 #[derive(Clone, Copy)]
@@ -115,8 +111,8 @@ impl Broker {
     }
 
     /// The answer of `term_id`'s `helper` to `ask`, by `deadline`. A request
-    /// still in the queue 1 s before it is refused; one whose client goes
-    /// (`gone`) or whose time ends has its call ended (D16, D17).
+    /// still in the queue 1 s before it is refused, and one whose client goes
+    /// (`gone`) leaves the queue or has its call ended (D16, D17).
     pub(crate) async fn ask(
         &self,
         term_id: &str,
@@ -125,9 +121,13 @@ impl Broker {
         deadline: Instant,
         gone: impl Future<Output = ()>,
     ) -> Result<Answer, String> {
+        tokio::pin!(gone);
         let last_call_end = deadline - MARGIN;
-        let Ok(mut answers) = tokio::time::timeout_at(last_call_end, helper.answers.lock()).await else {
-            return Err(QUEUED.into());
+        let mut answers = tokio::select! {
+            answers = tokio::time::timeout_at(last_call_end, helper.answers.lock()) => {
+                answers.map_err(|_| QUEUED.to_string())?
+            }
+            () = &mut gone => return Err(LEFT.into()),
         };
         let wait_ms = millis(self.times.op.min(last_call_end.saturating_duration_since(Instant::now())));
         let limit_ms = millis(self.times.op);
@@ -141,12 +141,14 @@ impl Broker {
         }
         let answer = tokio::select! {
             answer = answers.recv() => answer,
-            () = gone => {
+            () = &mut gone => {
                 self.cancel(term_id, helper, &mut answers).await;
                 return Err(LEFT.into());
             }
+            // The helper ends its own call 1 s before this, so a helper still
+            // silent here does not work, and is ended with no wait.
             () = tokio::time::sleep_until(deadline) => {
-                self.cancel(term_id, helper, &mut answers).await;
+                self.drop_helper(term_id, helper);
                 return Err(format!("1Password did not answer in {} s", self.times.op.as_secs()));
             }
         };
@@ -193,10 +195,7 @@ fn start() -> std::io::Result<Helper> {
             Ok(())
         });
     }
-    let mut child = {
-        let _alone = SPAWN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        cmd.spawn()?
-    };
+    let mut child = cmd.spawn()?;
     let stdin = child.stdin.take().ok_or_else(|| std::io::Error::other("no stdin"))?;
     let stdout = child.stdout.take().ok_or_else(|| std::io::Error::other("no stdout"))?;
     let (frames, to_helper) = mpsc::channel(1);

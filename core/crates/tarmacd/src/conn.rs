@@ -290,9 +290,7 @@ async fn app_session(daemon: Arc<Daemon>, stream: UnixStream, app_version: Optio
 
     let mut conn = AppConn { tx, replayed: HashSet::new(), told_elsewhere: false };
     send_active_board(&daemon, &mut conn).await;
-    for mark in daemon.secret_marks() {
-        let _ = conn.tx.send(mark).await;
-    }
+    daemon.resend_secret_marks();
 
     loop {
         let payload = tokio::select! {

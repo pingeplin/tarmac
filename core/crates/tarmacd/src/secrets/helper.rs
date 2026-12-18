@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use tarmac_protocol::{SecretValue, frame};
 
-use super::onepassword::{OnePassword, op_candidates};
-use super::{Call, CallError, SecretBackend};
+use super::onepassword::op_candidates;
+use super::{Call, CallError, backend};
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
@@ -52,6 +52,20 @@ pub(crate) fn decode<'a, T: Deserialize<'a>>(payload: &'a [u8]) -> Option<T> {
     rmp_serde::from_slice(payload).ok()
 }
 
+/// Closes every descriptor above 2. On macOS a pipe or a PTY is close-on-exec
+/// only after it is made, so one the daemon made while it forked this helper
+/// came with it, and would stay open as long as the helper lives.
+fn close_inherited() {
+    let Ok(dir) = std::fs::read_dir("/dev/fd") else { return };
+    let fds: Vec<libc::c_int> =
+        dir.filter_map(|e| e.ok()?.file_name().to_str()?.parse().ok()).filter(|&fd| fd > 2).collect();
+    for fd in fds {
+        // SAFETY: close(2) of a descriptor number; the one `read_dir` used is
+        // already closed, and a closed one gives EBADF.
+        unsafe { libc::close(fd) };
+    }
+}
+
 /// What the stdin thread hands to the main loop.
 enum Inbox {
     Msg(ToHelper),
@@ -62,6 +76,7 @@ enum Inbox {
 const POLL: Duration = Duration::from_millis(20);
 
 pub(crate) fn run() {
+    close_inherited();
     let (tx, inbox) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let mut stdin = std::io::stdin().lock();
@@ -91,9 +106,9 @@ pub(crate) fn run() {
             gone: false,
         };
         let answer = match request {
-            ToHelper::Get { refs, .. } => OnePassword.get(&refs, &mut op).map(|values| FromHelper::Values { values }),
+            ToHelper::Get { refs, .. } => backend().get(&refs, &mut op).map(|values| FromHelper::Values { values }),
             ToHelper::List { reference, .. } => {
-                OnePassword.list(reference.as_deref(), &mut op).map(|rows| FromHelper::Rows { rows })
+                backend().list(reference.as_deref(), &mut op).map(|rows| FromHelper::Rows { rows })
             }
             ToHelper::Cancel => continue,
         }

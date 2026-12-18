@@ -19,6 +19,12 @@ pub(crate) fn allowed(_term_id: &str, _refs: &[String]) -> bool {
     true
 }
 
+/// The password manager's backend: 1Password is the only one (D6), and no
+/// other code names it.
+pub(crate) fn backend() -> &'static dyn SecretBackend {
+    &onepassword::OnePassword
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Verb {
     Run,

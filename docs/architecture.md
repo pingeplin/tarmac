@@ -369,16 +369,20 @@ written refuses the request. No value or environment is logged, and
 
 The password manager is asked by a helper process, one for each terminal
 that asked (`secrets/broker.rs`): `tarmacd secret-helper`, which `main`
-runs before the runtime starts (`secrets/helper.rs`). It leads its own
-session, is the parent of each `op` call, and so keeps 1Password's
+runs before the runtime starts (`secrets/helper.rs`). It first closes every
+descriptor above 2: on macOS a pipe or a PTY is close-on-exec only after it
+is made, so one made while the daemon forked would stay open in it. It leads
+its own session, is the parent of each `op` call, and so keeps 1Password's
 authorization for its terminal. Daemon and helper exchange their own msgpack
 frames (`ToHelper`, `FromHelper`), not `Msg`s. A terminal's requests take its
 helper in turn (a `tokio` mutex): one still queued 1 s before
 `SECRET_DAEMON_WAIT` (90 s from arrival) gets `another request of this
-terminal is waiting for 1Password`. The helper ends a call at
-`SECRET_OP_WAIT` (85 s) or 1 s before the request's own limit; a client that
-leaves, or a request past its limit, sends `cancel`, and the call's answer is
-still read, so the next request gets its own. A helper that ends gives `the
+terminal is waiting for 1Password`, and one whose client leaves while queued
+asks nothing. The helper ends a call at `SECRET_OP_WAIT` (85 s) or 1 s before
+the request's own limit. A client that leaves during its call sends
+`cancel`, and the call's answer is still read, so the next request gets its
+own. A helper still silent at the request's limit does not work: it is ended
+at once, and an `op` call it started runs on. A helper that ends gives `the
 1Password helper of this terminal ended`, and the next request starts a new
 one. One task owns each helper (`serve`). `term_ended` has it close the
 helper's stdin: the helper ends its `op` call and exits at that EOF, and is
@@ -392,7 +396,8 @@ A request that has waited `SECRET_MARK_AFTER` (2 s) marks its card:
 no request of the terminal waits (`secrets/waits.rs`). The marks go through
 one queue to their own task (`push_marks`), so a request never waits for an
 app that does not read. An app that connects gets the marks of every
-terminal that waits, after its restore.
+terminal that waits, after its restore, through the same queue
+(`resend_secret_marks`), so no clear can pass a mark read before it.
 
 ### State model
 

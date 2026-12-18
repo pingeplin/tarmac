@@ -13,9 +13,8 @@ use super::Daemon;
 use crate::proc::{self, Pid};
 use crate::secrets::broker::{Answer, Ask};
 use crate::secrets::log::{self as audit, Who};
-use crate::secrets::onepassword::OnePassword;
 use crate::secrets::waits::Waits;
-use crate::secrets::{SecretBackend, Verb, allowed};
+use crate::secrets::{Verb, allowed, backend};
 
 const NO_REFERENCE: &str = "no op:// reference in the environment";
 
@@ -37,7 +36,7 @@ impl Daemon {
         let refusal = placed
             .err()
             .or_else(|| (verb == Verb::Run && refs.is_empty()).then(|| NO_REFERENCE.to_string()))
-            .or_else(|| OnePassword.check(verb, &refs).err())
+            .or_else(|| backend().check(verb, &refs).err())
             .or_else(|| (!allowed(term_id, &refs)).then(|| format!("terminal {term_id} may not ask for these")));
         if let Some(reason) = refusal {
             if let Err(e) = self.secret_log.write(&audit::refused(id, now_ms(), verb, &who, &refs, &reason)) {
@@ -121,7 +120,7 @@ impl Daemon {
     fn note_wait(&self, term_id: &str, change: fn(&mut Waits, &str) -> bool, mark: Msg) {
         let mut waits = self.waits();
         if change(&mut waits, term_id) {
-            let _ = self.secret_marks.send(mark);
+            let _ = self.secret_marks.send(MarkNews::Change(mark));
         }
     }
 
@@ -129,17 +128,30 @@ impl Daemon {
         self.secret_waits.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// The marks an app that connects is given: one for each terminal with a
-    /// request that waits, on every board.
-    pub(crate) fn secret_marks(&self) -> Vec<Msg> {
-        self.waits().marked().iter().map(|term_id| waiting(term_id)).collect()
+    /// Gives the app that connected a mark for each terminal with a request
+    /// that waits, on every board. It goes through the marks' own queue: sent
+    /// by its caller, a mark read before a request ends could reach the app
+    /// after that request's clear.
+    pub(crate) fn resend_secret_marks(&self) {
+        let _ = self.secret_marks.send(MarkNews::AppConnected);
     }
 }
 
+pub(crate) enum MarkNews {
+    Change(Msg),
+    AppConnected,
+}
+
 /// Pushes each mark in the order the requests sent it.
-pub(crate) async fn push_marks(daemon: Arc<Daemon>, mut marks: mpsc::UnboundedReceiver<Msg>) {
-    while let Some(mark) = marks.recv().await {
-        daemon.push(mark).await;
+pub(crate) async fn push_marks(daemon: Arc<Daemon>, mut news: mpsc::UnboundedReceiver<MarkNews>) {
+    while let Some(news) = news.recv().await {
+        let marks = match news {
+            MarkNews::Change(mark) => vec![mark],
+            MarkNews::AppConnected => daemon.waits().marked().iter().map(|term_id| waiting(term_id)).collect(),
+        };
+        for mark in marks {
+            daemon.push(mark).await;
+        }
     }
 }
 

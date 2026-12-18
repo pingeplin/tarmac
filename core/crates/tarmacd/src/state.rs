@@ -86,7 +86,7 @@ pub(crate) struct Daemon {
     pub secret_waits: std::sync::Mutex<crate::secrets::waits::Waits>,
     /// The `term_secret` marks, pushed in order by `secrets::push_marks`: a
     /// request never waits for an app that does not read.
-    secret_marks: mpsc::UnboundedSender<Msg>,
+    secret_marks: mpsc::UnboundedSender<secrets::MarkNews>,
     pub secret_log: crate::secrets::log::AuditLog,
     doc_counts: Arc<DocCounts>,
     watcher: Watcher,

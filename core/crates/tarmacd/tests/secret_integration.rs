@@ -144,6 +144,22 @@ impl Client {
         got[1].clone()
     }
 
+    /// The time from the `ack`, which the daemon sends on arrival, to the
+    /// answer, polled every 10 ms.
+    fn ack_to_answer(&self) -> Duration {
+        let deadline = Instant::now() + LONG;
+        while self.got() < 1 {
+            assert!(Instant::now() < deadline, "no ack");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let acked = Instant::now();
+        while self.got() < 2 {
+            assert!(Instant::now() < deadline, "no answer");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        acked.elapsed()
+    }
+
     /// The frames got so far after `hello_ok`.
     fn got(&self) -> usize {
         decode_all(&std::fs::read(&self.answers).unwrap_or_default()).len().saturating_sub(1)
@@ -406,12 +422,23 @@ fn each_request_is_logged() {
 // "Log names the agent the walk finds"
 #[test]
 fn log_names_the_agent_the_walk_finds() {
-    let daemon = daemon_with_op(&item_fixtures());
+    // A terminal with no `cmd` (a login `/bin/sh`), so the walk names the
+    // member just below the shell, not the terminal's own child.
+    let daemon = TestDaemon::start_with_dir(|cmd, dir| {
+        let home = dir.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        cmd.env("TARMAC_OP", dir.join("op")).env("SHELL", "/bin/sh").env("HOME", home);
+    });
+    write_fake_op(&daemon.dir, &item_fixtures());
     let mut app = daemon.connect_app_drained();
+    app.spawn_term_with("T", &[], Spawn { login_shell: true, ..Spawn::default() });
+    app.recv_output_containing("T", "$ ");
     let agent = daemon.dir.join("agent-x");
     std::os::unix::fs::symlink("/bin/zsh", &agent).unwrap();
-    let mut term = Term::new_with(&daemon, &mut app, "T", &[agent.to_str().unwrap(), "-f", "-i"]);
-    term.send(&daemon, &mut app, &[get("T", &["op://v1/i1/k"])]).answer();
+    let (line, client) = client_line(&daemon, "T-1", &[get("T", &["op://v1/i1/k"])], 60);
+    // `; true` keeps agent-x from exec-ing the client in its own place.
+    app.type_line("T", &format!("'{}' -f -c \"{line}; true\" &", agent.display()));
+    client.answer();
     let asked = &log_lines(&daemon)[0];
     assert_eq!(asked["proc"], "agent-x");
     assert_eq!(asked["argv"][0], "/usr/bin/nc");
@@ -456,11 +483,14 @@ fn mark_stays_while_a_request_of_the_terminal_waits() {
     let daemon = daemon_with_op(&fixtures);
     let mut app = daemon.connect_app_drained();
     let mut term = Term::new(&daemon, &mut app, "T");
-    let first = term.send(&daemon, &mut app, &[get("T", &["op://v1/i1/k"])]);
-    let second = term.send(&daemon, &mut app, &[get("T", &["op://v1/i1/password"])]);
+    term.send(&daemon, &mut app, &[get("T", &["op://v1/i1/k"])]);
+    term.send(&daemon, &mut app, &[get("T", &["op://v1/i1/password"])]);
     app.recv_until("the waiting mark", |m| is_term_secret(m, "T", Some("1Password")));
     app.recv_until("the cleared mark", |m| is_term_secret(m, "T", None));
-    assert!(first.has_answer() && second.has_answer(), "the mark was cleared while a request waited");
+    // Each fake `op` records its end before it answers; the clear may pass
+    // the clients' answers, but not the second call's end.
+    let ends = std::fs::read_to_string(daemon.dir.join("op-calls.jsonl")).unwrap().matches(r#""event": "end""#).count();
+    assert_eq!(ends, 2, "the mark was cleared while a request waited");
 }
 
 // "Requests in one terminal wait in turn"
@@ -648,9 +678,11 @@ fn dead_helper_is_replaced() {
     let mut app = daemon.connect_app_drained();
     let mut term = Term::new(&daemon, &mut app, "T");
     let client = term.send(&daemon, &mut app, &[get("T", &["op://v/i/a"])]);
-    let helper = pid_of(&op_calls_n(&daemon, 1)[0], "ppid");
-    // SAFETY: kill(2) on the helper the fake op names as its parent.
-    unsafe { libc::kill(libc::pid_t::try_from(helper).unwrap(), libc::SIGKILL) };
+    let call = op_calls_n(&daemon, 1)[0].clone();
+    let helper = pid_of(&call, "ppid");
+    // The op call of a killed helper runs on: the guard ends it.
+    let reap = Reap(vec![helper, pid_of(&call, "pid")]);
+    reap.signal(helper, libc::SIGKILL);
     assert_eq!(client.answer(), err("the 1Password helper of this terminal ended"));
     assert_eq!(log_events(&daemon, 2), ["asked", "failed"]);
     write_fake_op(&daemon.dir, &item_fixtures());
@@ -701,14 +733,16 @@ fn no_value_reaches_any_log() {
     raw.send(&Msg::SecretOk { values: vec![SecretValue(CANARY.as_bytes().to_vec())] });
     raw.send(&Msg::TermsList);
     raw.recv(Instant::now() + LONG, "the terms after the stray secret_ok");
-    let _ = daemon.child.kill();
+    // SIGTERM, not a kill: the daemon saves state.json at its end.
+    // SAFETY: kill(2) on the daemon this test started.
+    unsafe { libc::kill(libc::pid_t::try_from(daemon.child.id()).unwrap(), libc::SIGTERM) };
     let _ = daemon.child.wait();
     let stderr = reader.join().unwrap();
     assert!(stderr.contains("ignoring unexpected cli message: SecretOk"), "the stray frame was not logged");
     for (name, text) in [
         ("stderr", stderr),
         ("secrets.jsonl", std::fs::read_to_string(daemon.dir.join("secrets.jsonl")).unwrap()),
-        ("state.json", std::fs::read_to_string(daemon.dir.join("state.json")).unwrap_or_default()),
+        ("state.json", std::fs::read_to_string(daemon.dir.join("state.json")).unwrap()),
     ] {
         assert!(!text.contains(CANARY), "the value is in {name}");
     }
@@ -829,6 +863,9 @@ fn op_that_never_answers_is_ended() {
     assert!(matches!(&answer, Msg::Err { msg } if msg.starts_with("1Password did not answer in")), "{answer:?}");
     gone_within(pid_of(&call, "pid"), Duration::from_secs(2));
     assert_eq!(log_events(&daemon, 2), ["asked", "failed"]);
+    write_fake_op(&daemon.dir, &item_fixtures());
+    assert_eq!(term.send(&daemon, &mut app, &[get("T", &["op://v1/i1/k"])]).answer(), values(&["k-value"]));
+    assert_eq!(pid_of(&op_calls(&daemon)[1], "ppid"), pid_of(&call, "ppid"), "the helper was replaced");
 }
 
 // "Unwritable log refuses the request"
@@ -852,17 +889,155 @@ fn unread_app_does_not_delay_the_answer() {
     // Output that the app never reads: its socket and its frame queue fill.
     app.type_line("T", "head -c 4000000 /dev/zero | tr '\\0' x &");
     let client = term.send(&daemon, &mut app, &[get("T", &["op://v1/i1/k"])]);
-    let deadline = Instant::now() + LONG;
-    while client.got() < 1 {
-        assert!(Instant::now() < deadline, "no ack");
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    let acked = Instant::now();
-    while client.got() < 2 {
-        assert!(Instant::now() < deadline, "no answer");
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    let took = acked.elapsed();
+    let took = client.ack_to_answer();
     assert!(took < Duration::from_secs(6), "answered {took:?} after the ack");
     assert_eq!(client.answer(), values(&["k-value"]));
+}
+
+// "Queued client that leaves asks nothing"
+#[test]
+fn queued_client_that_leaves_asks_nothing() {
+    let daemon = daemon_with_op(&json!({"hang": true}));
+    let mut app = daemon.connect_app_drained();
+    let mut term = Term::new(&daemon, &mut app, "T");
+    term.send(&daemon, &mut app, &[get("T", &["op://v/i/a"])]);
+    let first = op_calls_n(&daemon, 1)[0].clone();
+    let queued = term.send(&daemon, &mut app, &[get("T", &["op://v/i/b"])]);
+    let deadline = Instant::now() + LONG;
+    while queued.got() < 1 {
+        assert!(Instant::now() < deadline, "no ack for the queued request");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    app.type_line("T", "kill %2");
+    let left = Instant::now();
+    assert_eq!(log_events(&daemon, 3), ["asked", "asked", "failed"]);
+    assert!(
+        left.elapsed() < Duration::from_secs(2),
+        "the queued request ended {:?} after its client left",
+        left.elapsed()
+    );
+    app.type_line("T", "kill %1");
+    gone_within(pid_of(&first, "pid"), Duration::from_secs(2));
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(op_calls(&daemon).len(), 1, "the request whose client left asked op");
+}
+
+/// Processes this test signals, killed when it ends, even by a failed
+/// assert: a stopped helper holds the test binary's stderr open.
+struct Reap(Vec<i64>);
+
+impl Reap {
+    fn signal(&self, pid: i64, sig: libc::c_int) {
+        assert!(self.0.contains(&pid));
+        // SAFETY: kill(2) on a process this test's daemon started.
+        unsafe { libc::kill(libc::pid_t::try_from(pid).unwrap(), sig) };
+    }
+}
+
+impl Drop for Reap {
+    fn drop(&mut self) {
+        for &pid in &self.0 {
+            if alive(pid) {
+                self.signal(pid, libc::SIGKILL);
+            }
+        }
+    }
+}
+
+/// The fake `op` call and the helper of a request that `op` holds, with the
+/// helper stopped.
+fn stopped_call(daemon: &TestDaemon) -> (Value, Reap) {
+    let call = op_calls_n(daemon, 1)[0].clone();
+    let reap = Reap(vec![pid_of(&call, "ppid"), pid_of(&call, "pid")]);
+    reap.signal(pid_of(&call, "ppid"), libc::SIGSTOP);
+    (call, reap)
+}
+
+// "Stopped helper is answered at the daemon wait"
+#[test]
+fn stopped_helper_is_answered_at_the_daemon_wait() {
+    let daemon = daemon_with_op_wait(&json!({"hang": true}), 1000);
+    let mut app = daemon.connect_app_drained();
+    let mut term = Term::new(&daemon, &mut app, "T");
+    let client = term.send(&daemon, &mut app, &[get("T", &["op://v/i/a"])]);
+    let (call, _reap) = stopped_call(&daemon);
+    let took = client.ack_to_answer();
+    assert_eq!(client.answer(), err("1Password did not answer in 1 s"));
+    assert!(took < Duration::from_millis(3500), "answered {took:?} after the ack; the daemon's wait is 3 s");
+    let helper = pid_of(&call, "ppid");
+    gone_within(helper, Duration::from_secs(4));
+    write_fake_op(&daemon.dir, &item_fixtures());
+    assert_eq!(term.send(&daemon, &mut app, &[get("T", &["op://v1/i1/k"])]).answer(), values(&["k-value"]));
+    assert_ne!(pid_of(&op_calls(&daemon)[1], "ppid"), helper);
+}
+
+// "Request still queued at its time gets the queue error"
+#[test]
+fn request_still_queued_at_its_time_gets_the_queue_error() {
+    let daemon = daemon_with_op_wait(&json!({"hang": true}), 1000);
+    let mut app = daemon.connect_app_drained();
+    let mut term = Term::new(&daemon, &mut app, "T");
+    let first = term.send(&daemon, &mut app, &[get("T", &["op://v/i/a"])]);
+    let _reap = stopped_call(&daemon).1;
+    let queued = term.send(&daemon, &mut app, &[get("T", &["op://v/i/b"])]);
+    let took = queued.ack_to_answer();
+    assert_eq!(queued.answer(), err("another request of this terminal is waiting for 1Password"));
+    assert!(took < Duration::from_millis(2500), "answered {took:?} after the ack; its queue time is 2 s");
+    first.answer();
+    assert_eq!(op_calls(&daemon).len(), 1);
+}
+
+// "Queued call gets only the time left"
+#[test]
+fn queued_call_gets_only_the_time_left() {
+    let daemon = daemon_with_op_wait(&json!({"hang": true}), 3000);
+    let mut app = daemon.connect_app_drained();
+    let mut term = Term::new(&daemon, &mut app, "T");
+    term.send(&daemon, &mut app, &[get("T", &["op://v/i/a"])]);
+    op_calls_n(&daemon, 1);
+    let queued = term.send(&daemon, &mut app, &[get("T", &["op://v/i/b"])]);
+    let took = queued.ack_to_answer();
+    assert_eq!(queued.answer(), err("1Password did not answer in 3 s"));
+    assert!(took < Duration::from_millis(4600), "answered {took:?} after the ack; its call must end at 4 s");
+}
+
+// "Helper keeps no inherited descriptor"
+#[test]
+fn helper_keeps_no_inherited_descriptor() {
+    use std::os::unix::process::CommandExt;
+    let mut ends = [0; 2];
+    // SAFETY: pipe(2) writes two descriptors into `ends`.
+    assert_eq!(unsafe { libc::pipe(ends.as_mut_ptr()) }, 0);
+    let [read, write] = ends;
+    for fd in ends {
+        // SAFETY: fcntl(2) on a descriptor this test owns; close-on-exec keeps
+        // it from the processes that other tests start at the same time.
+        unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
+    }
+    let mut helper = std::process::Command::new(env!("CARGO_BIN_EXE_tarmacd"));
+    helper.arg("secret-helper").stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null());
+    // SAFETY: fcntl(2) in the child only: the write end is inherited as a
+    // daemon's pipe that was made while the helper forked would be.
+    unsafe {
+        helper.pre_exec(move || {
+            libc::fcntl(write, libc::F_SETFD, 0);
+            Ok(())
+        });
+    }
+    let mut helper = helper.spawn().unwrap();
+    // SAFETY: closes this test's own copy of the write end.
+    unsafe { libc::close(write) };
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut byte = 0u8;
+        // SAFETY: read(2) of one byte into `byte`, from the test's read end.
+        let n = unsafe { libc::read(read, (&raw mut byte).cast(), 1) };
+        let _ = tx.send(n);
+    });
+    let eof = rx.recv_timeout(Duration::from_secs(5));
+    let running = helper.try_wait().unwrap().is_none();
+    let _ = helper.kill();
+    let _ = helper.wait();
+    assert_eq!(eof, Ok(0), "the helper keeps the inherited write end open");
+    assert!(running, "the helper ended, so its EOF proves nothing");
 }
