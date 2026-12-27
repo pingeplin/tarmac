@@ -105,11 +105,10 @@ scenario suite is `scripts/qa/smoke.mjs`, run by `make qa` against a live
    terminal, and the board viewport are persisted per board; the exact spatial
    layout returns on restart.
 
-4. **The protocol grows by additive keys only.** Every key added after M0 is
-   optional with a missing⇒nil/default decode, and both sides ignore unknown
-   message *types* and unknown *keys*. So persistence and new features never
-   break an older client, and a daemon restart produces a restore
-   indistinguishable from no restart.
+4. **The protocol grows by additive keys only** (the rule:
+   [`protocol.md`](protocol.md)). So persistence and new features never break
+   an older client, and a daemon restart produces a restore indistinguishable
+   from no restart.
 
 5. **Never block the user for performance.** There is no hard card cap per
    board. Cost is managed by offloading offscreen work (viewport culling hides
@@ -144,13 +143,13 @@ the PTY pump keeps running and filling scrollback even with the UI gone.
 `HelloOk.daemon_version` carries `env!("CARGO_PKG_VERSION")` — the workspace
 version in `core/Cargo.toml`, which `scripts/dmg.sh` stamps before the build —
 so the app can detect a stale daemon after a brew upgrade and restart it.
-(`make dmg` stamps the version before its build; `make release` commits the bump,
-so an ad-hoc build carries the last released version.) The app names the same
+(`make release` commits that bump, so an ad-hoc build carries the last released
+version.) The app names the same
 string in `Hello.app_version` (`AppVersion`,
 `app/Sources/TarmacKit/AppVersion.swift`): a bundle reads its
 `CFBundleShortVersionString`, which `scripts/bundle.sh` stamps with the version
 of the daemon it carries; `make run` passes `TARMAC_APP_VERSION` to the unbundled
-binary; an app that has neither names no version and never restarts a daemon.
+binary; an app that has neither names no version.
 
 **The message set** (one tagged `Msg` enum; unknown tags decode to `Unknown`):
 
@@ -214,8 +213,7 @@ and the hand-written `MsgPack` / `Message` codec in `TarmacKit` (Swift) — carr
 the hex vectors of [`protocol.md`](protocol.md) as mandatory tests, and the
 Swift encoder is pinned byte for byte to `rmp_serde::to_vec_named`
 (`RustEncoderParityTests.swift`). The serde stack is pinned to exact versions
-because the tagged-enum + `serde_bytes` interaction is fragile; vectors only
-grow, and an existing one is never edited.
+because the tagged-enum + `serde_bytes` interaction is fragile.
 
 ---
 
@@ -423,18 +421,15 @@ next**. Where one lock is taken while another is held, the order is fixed and
 **never reversed**: `looking` → `boards`; `reports` → `app`; and `app` →
 `boards`, only in `install_app` and `remove_app`. `boards` and `terms` are
 never taken while `reports` is held. A
-`std::sync::Mutex` (`busy`, `resume_holder`, a terminal's `master`, `term_news`,
-`captures`, `doc_counts`) is a leaf: taken last and released before any `.await`; the one
+`std::sync::Mutex` (`busy`, `resume_holder`, a terminal's `master` and its
+scrollback ring, `term_news`, `captures`, `doc_counts`) is a leaf: taken last and released before any `.await`; the one
 pair of them is `batch` → `busy` in the reader. A closure that runs under
 `boards` is synchronous, so it takes no other async lock. The clearest example
 of the first rule is `BoardDelete`: snapshot the board's term_ids under `term_boards` and
 drop; clone their `Arc<TermHandle>`s under `terms` and drop; **kill with no lock
-held**; then `Daemon::delete_board`; then recompute counts and re-push. The
-per-terminal scrollback ring uses a `std::sync::Mutex` that is **never held
-across an `.await`** — locked only for a synchronous push/snapshot. The
-`doc_counts` mutex is a `std::sync::Mutex` too, held for a map update only:
-no notify call and no file-system call is made under it, or under any other
-lock. notify is called on the watcher thread alone. `Daemon::look` takes its own lock before
+held**; then `Daemon::delete_board`; then recompute counts and re-push. No
+notify or file-system call is made under `doc_counts` or any other lock; notify
+is called on the watcher thread alone. `Daemon::look` takes its own lock before
 `boards`, never while `boards` is held, and releases it before any push.
 
 ### Terminal sessions
@@ -1343,7 +1338,8 @@ and from each `term_resume` push. Every value passes `ResumeCommand.check`.
 
 A dead card with a record, or one that died of its own exit while the app ran,
 shows a strip of `reopen here  ⏎` and `in <folder>` (`DeadCardOffer`; it names
-no command, spec 2612.0003 D12) (see *Restore and reconnect*, *The records*).
+no command, spec 2612.0003 D12; a press or Return reopens it: *Restore and
+reconnect*, *The records*).
 `↻` means refresh only: no resume or reopen text uses
 it. The `resuming…` line and the strip are one view (`OfferStripView`), a sibling of its card in the card layer,
 stacked just above it, so it is drawn at full opacity on a dimmed dead card,
@@ -2147,7 +2143,7 @@ The daemon sends `Restore` for its active board on connect, and after every
   on the first visit and on every later restore (spec 2611.0011, D11). After a
   later restore each dead card of that board gets the reopen offer its record
   allows. A press on the offer, or Return, replaces the card in place with a
-  cold spawn in that folder that succeeds the dead id and resumes the dead
+  cold spawn in the record's folder that succeeds the dead id and resumes the dead
   id's recorded command, if any (none for a card that ended in this run). A
   card that dies of its own exit gets an offer at once
   (`DeadCardOffer.make(record:endedHere:lastCwd:home:)`), and each later
@@ -2305,8 +2301,6 @@ viewport.
 ---
 
 ## 7 · Milestones & status
-
-### Shipped milestones (all closed)
 
 Milestone plans: [`archive/`](archive/).
 

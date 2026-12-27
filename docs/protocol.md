@@ -107,6 +107,7 @@ a second frame.
   hung volume cannot hang it. The daemon refuses a non-absolute path,
   canonicalizes it, and owns every error text, which the CLI prints as
   `tarmac: {msg}`. On `ack` the CLI prints `opened` with the path it sent.
+- Inside a tarmac pty the CLI also sends `term_id`: see *`open` (extended)*.
 - The file must exist; otherwise `err`.
 - Daemon effects: upsert doc-registry entry `{path, via:"cli", last_changed_ms:nil}`;
   start watching the file (see *File watching*); push `doc_opened` to the connected
@@ -122,6 +123,9 @@ After `hello_ok` the daemon sends `board_list`, then the active board's `restore
 
     {t:"restore", docs:[{path, via:"cli"|"user", last_changed_ms:<uint ms-epoch>|nil}, ...]}
 
+(all keys: *`restore` (extended)*, *`board` viewport*, *Additive `board_id` keys on
+existing messages*, *`restore.live_terms`*, *A terminal's last folder*)
+
 app → daemon:
 
     {t:"spawn_term", term_id, cols, rows, cwd, cmd}
@@ -136,7 +140,7 @@ app → daemon:
     {t:"resize", term_id, cols, rows}
     {t:"open", path}    — same effects as CLI open but via:"user"; no reply frame;
                           doc_opened is still pushed (single code path)
-                          (an optional `term_id`: see *Provenance*)
+                          (an optional `term_id`: see *`open` (extended)*)
     {t:"resume", term_id}                    — a skip; no reply. See Resuming after a restart
     {t:"term_new_ok", req_id, term_id}      — see A terminal card from the cli
     {t:"term_new_err", req_id, msg}          — see A terminal card from the cli
@@ -229,8 +233,7 @@ The desk layout element, used in `restore.tiles[]` and `layout.tiles[]`:
     {kind:"doc", path:<string>}    — a pinned doc, by registry path
 
 `kind` is required. Receivers MUST skip a tile whose `kind` they do not recognize
-(drop the tile, keep the rest) and MUST ignore unknown keys inside a tile — later keys
-(`term_id`, the sidebar keys) are added under this rule.
+(drop the tile, keep the rest) and MUST ignore unknown keys inside a tile.
 
 ### `restore` (extended)
 
@@ -279,8 +282,7 @@ on insertion order).
 ## Card geometry and viewport
 
 Each strip is an infinite canvas: cards carry a world-space frame and the
-viewport (pan + zoom) is persisted. A tile with no geometry and a
-`layout`/`restore` with no `board` are exactly the M1 shapes.
+viewport (pan + zoom) is persisted.
 
 ### Tile (extended)
 
@@ -298,8 +300,7 @@ required; `path` and the new keys are all optional (missing ⇒ nil).
 | `z` | int \| nil | nil | stacking order (z-index) |
 | `term_id` | string \| nil | nil | the terminal tile this card belongs to. The board holds N terminal cards (one per pty), each persisting its own position; the daemon keys them by `term_id`. Absent on doc tiles and on legacy single-terminal layouts |
 
-A tile without `x/y/w/h/z` behaves exactly as an M1 tile (the app falls back to grid
-placement).
+A tile without `x/y/w/h/z` falls back to grid placement.
 
 **Multiple terminal tiles.** A `layout`/`restore` may carry more than
 one `{kind:"term"}` tile, each with a distinct `term_id` (e.g. `{kind:"term", x, y,
@@ -352,8 +353,8 @@ reads it from the `TARMAC_TERM_ID` env var, which the daemon sets in every pty
 it spawns, so a `tarmac open` run
 inside a tarmac terminal attributes itself to that terminal card. The app's own
 `open` arm passes `term_id` (or nil). The daemon stores it on the doc registry
-entry and surfaces it via the doc entry's `term_id` (above) in `doc_opened` and
-`restore`. The daemon persists it.
+entry, persists it, and surfaces it via the doc entry's `term_id` (above) in
+`doc_opened` and `restore`.
 
 A `term_id` that names no live terminal of the daemon is taken as nil: it names
 no board, a new doc gets no owner, and a doc that is open keeps the owner it has
@@ -365,8 +366,7 @@ so a process that outlived its terminal opens a doc with no owner.
 
 These daemon→app message types carry the real terminal signals the wayfinding
 chrome is built around: the foreground process name, the terminal bell, and exit.
-They carry no state through persist — they are live notifications about a running
-pty.
+They are live notifications about a running pty, and none is persisted.
 
     {t:"term_proc", term_id, name, pid:<int>|nil}   — daemon → app
 
@@ -447,8 +447,8 @@ The app re-binds those cards to the running shells instead of cold-spawning.
 Their history comes from a `scrollback` reply; the `output` replay that follows
 the restore is held and discarded in its favour.
 Missing or empty means cold-spawn: the daemon-restart case, where the shells
-really are gone. This is what makes an app reconnect
-survive with live terminals while a daemon restart does not.
+really are gone. So an app reconnect keeps live terminals, but a daemon restart
+does not.
 
 ### `spawn_term.inherit_cwd_from` (issue #77)
 
@@ -573,7 +573,8 @@ are refused; the doc's own directory may be hidden.
   `file_event`. A file that is gone pushes nothing and is a change when it is
   back. One change of a path gives one `file_event`, also when two docs name it
   or when it is a doc of the board too.
-- **The watch.** See [`architecture.md`](architecture.md), *Docs & file watching*.
+- **The watch.** See [`architecture.md`](architecture.md), *Docs & file watching*,
+  the paragraph that starts "A data file beside its doc needs no watch".
 - **A board in the background** is not answered at once. Each `data_file` with a
   `file` starts from nothing seen, so when that board is made active a
   `file_event` for the data file follows its `restore`, if the file is there;
@@ -581,9 +582,8 @@ are refused; the doc's own directory may be hidden.
 - A data `file_event` that reaches no app is not held: the app sends `data_file`
   again after it connects, and the answer brings the content.
 
-`doc_refresh` does not look at data files. New **additive app→daemon type**: a
-daemon that does not know it ignores it under the unknown-type rule, and the card
-gets no data; all existing vectors decode unchanged.
+`doc_refresh` does not look at data files. A daemon that does not know
+`data_file` ignores it, and the card gets no data.
 
 | key | type | missing ⇒ | semantics |
 |---|---|---|---|
@@ -642,9 +642,8 @@ answer, `err {msg}`; `<path>` is the path as given:
   (more when the resolved path is longer), so the daemon checks it again.
 
 A `push` on an app connection is ignored, as any message the app session does
-not take. New **additive types**: a daemon that does not know `push` ignores it
-under the unknown-type rule and does not answer, and the cli reports that no
-answer came in 5 s. All existing vectors decode unchanged.
+not take. A daemon that does not know `push` does not answer, and the cli
+reports that no answer came in 5 s.
 
 | key | type | missing ⇒ | semantics |
 |---|---|---|---|
@@ -718,12 +717,9 @@ answer:
 | `term_report` | `cwd` | string | no folder recorded; never sent with no `kind` |
 | `input` | `typed` | bool | false; written only as `true` |
 
-New **additive types and key**: a daemon that does not know `report` ignores it
-and does not answer, and the cli reports that no answer came in 5 s. An app that
-does not know `term_report` ignores it. A daemon that does not know `typed`
-ignores it. An `input` with `typed: false` encodes as before, byte for byte
-(vector 3). An app that does not know `board_id` or `cwd` ignores them; a
-`term_report`, `bell` or `exit` with neither encodes as before, byte for byte
+A daemon that does not know `report` does not answer, and the cli reports that
+no answer came in 5 s. An `input` with `typed: false` encodes as before, byte for byte
+(vector 3). A `term_report`, `bell` or `exit` with neither encodes as before, byte for byte
 (vectors 22, 23).
 
 ## Resuming after a restart (spec 2611.0011, spec 2611.0015)
@@ -807,11 +803,9 @@ answer:
 | `term_resume` | `cmd` | string | no command; omitted when nil |
 | `TermRecord` | `resume.cmd` | string (required in `resume`) | — |
 
-New **additive type and key**: a daemon that does not know `resume` ignores it
-and does not answer; the cli reports that no answer came in 5 s, and
-`hooks run claude` gives up at its 500 ms deadline. A daemon or app that does
-not know `TermRecord.resume` ignores it. An app that does not know
-`term_resume` ignores it. A daemon that ignores the app's `resume` keeps a
+A daemon that does not know `resume` does not answer; the cli reports that no
+answer came in 5 s, and `hooks run claude` gives up at its 500 ms deadline. A
+daemon that ignores the app's `resume` keeps a
 skipped command until the first typed key, as before.
 
 ## Events and terminals for scripts (spec 2611.0012)
@@ -869,9 +863,8 @@ list is a valid answer.
 | row | `cwd` | string | not read; omitted when nil |
 | row | `proc` | string | not read; omitted when nil |
 
-New **additive types**: a daemon that does not know `subscribe` or
-`terms_list` ignores it and does not answer, and the cli reports that no answer
-came in 5 s.
+A daemon that does not know `subscribe` or `terms_list` does not answer, and
+the cli reports that no answer came in 5 s.
 
 ## A terminal card from the cli (spec 2611.0016)
 
@@ -929,9 +922,9 @@ does for ⌘T; the daemon spawns nothing by itself.
 | `term_new_err` | `req_id`, `msg` | uint, string (required) | — |
 | `input` | `hold` | bool | written at once; omitted when false |
 
-New **additive types and key**: a daemon that does not know `term_new` ignores
-it and does not answer, and the cli reports that no answer came in 5 s. A
-daemon that does not know `hold` writes the bytes at once.
+A daemon that does not know `term_new` does not answer, and the cli reports
+that no answer came in 5 s. A daemon that does not know `hold` writes the bytes
+at once.
 
 ## Replaying a terminal's scrollback on demand (issue #41)
 
@@ -1030,9 +1023,9 @@ current folder).
 | `capture_ok` | `animating` | bool (required, also when false) | — |
 | `capture_err` | `req_id`, `msg` | uint, string (required) | — |
 
-New **additive types**: an app that does not know `capture` ignores it, and
-the cli gets `the app did not answer` at 9 s. A daemon that does not know
-`capture` ignores it and does not answer, and the cli reports
+An app that does not know `capture` does not answer, and the cli gets
+`the app did not answer` at 9 s. A daemon that does not know `capture` does
+not answer, and the cli reports
 `no answer from the daemon in 10 s (an older daemon)`.
 
 ## A secret for a command (spec 2612.0004)
@@ -1083,9 +1076,8 @@ approval is asked once for each terminal (design 2612.0004).
 | `term_secret` | `term_id` | string (required) | — |
 | `term_secret` | `waiting` | string | no request waits; omitted when nil |
 
-New **additive types**: an app that does not know `term_secret` ignores it. A
-daemon that does not know `secret_get` or `secret_list` ignores it and does not
-answer, and the cli reports `no answer from the daemon in 5 s (an older
+A daemon that does not know `secret_get` or `secret_list` does not answer, and
+the cli reports `no answer from the daemon in 5 s (an older
 daemon)`.
 
 ## Conformance vectors
@@ -1157,32 +1149,28 @@ codecs' tests also pin encoder bytes (Rust from vector 14, Swift all but vector 
        a2 63 78 cb 40 84 00 00 00 00 00 00
        a2 63 79 cb 40 76 80 00 00 00 00 00
 
-9. (issue #15) `{t:"term_close", term_id:"t1"}` — new additive app→daemon type;
-   decodes by tag and round-trips.
+9. (issue #15) `{t:"term_close", term_id:"t1"}` — app→daemon.
 
        82 a1 74 aa 74 65 72 6d 5f 63 6c 6f 73 65
        a7 74 65 72 6d 5f 69 64 a2 74 31
 
-10. (issue #34) `{t:"doc_close", path:"/a.md"}` — new additive app→daemon type;
-    decodes by tag and round-trips.
+10. (issue #34) `{t:"doc_close", path:"/a.md"}` — app→daemon.
 
         82 a1 74 a9 64 6f 63 5f 63 6c 6f 73 65
         a4 70 61 74 68 a5 2f 61 2e 6d 64
 
-11. (issue #89) `{t:"doc_refresh", path:"/a.md"}` — new additive app→daemon type;
-    decodes by tag and round-trips.
+11. (issue #89) `{t:"doc_refresh", path:"/a.md"}` — app→daemon.
 
         82 a1 74 ab 64 6f 63 5f 72 65 66 72 65 73 68
         a4 70 61 74 68 a5 2f 61 2e 6d 64
 
-12. (issue #41) `{t:"scrollback_request", term_id:"t1"}` — new additive app→daemon
-    type; decodes by tag and round-trips.
+12. (issue #41) `{t:"scrollback_request", term_id:"t1"}` — app→daemon.
 
         82 a1 74 b2 73 63 72 6f 6c 6c 62 61 63 6b 5f 72 65 71 75 65 73 74
         a7 74 65 72 6d 5f 69 64 a2 74 31
 
 13. (issue #41) `{t:"scrollback", term_id:"t1", bytes:"hi\n"}` (3 payload bytes) —
-    new additive daemon→app type; `bytes` is the msgpack **bin** family (`c4`), as
+    daemon→app; `bytes` is the msgpack **bin** family (`c4`), as
     in vector 3. An empty ring is the same frame with `c4 00`.
 
         83 a1 74 aa 73 63 72 6f 6c 6c 62 61 63 6b
@@ -1190,8 +1178,8 @@ codecs' tests also pin encoder bytes (Rust from vector 14, Swift all but vector 
         a5 62 79 74 65 73 c4 03 68 69 0a
 
 14. (issue #311) `{t:"data_file", board_id:"board-0", path:"/a/dash.html",
-    file:"/a/stats.json"}` — new additive app→daemon type; decodes by tag and
-    round-trips. Keys in the order `rmp_serde::to_vec_named` writes them.
+    file:"/a/stats.json"}` — app→daemon. Keys in the order
+    `rmp_serde::to_vec_named` writes them.
 
         84 a1 74 a9 64 61 74 61 5f 66 69 6c 65 a8 62 6f 61 72 64 5f
         69 64 a7 62 6f 61 72 64 2d 30 a4 70 61 74 68 ac 2f 61 2f 64
@@ -1206,40 +1194,39 @@ codecs' tests also pin encoder bytes (Rust from vector 14, Swift all but vector 
         69 64 a7 62 6f 61 72 64 2d 30 a4 70 61 74 68 ac 2f 61 2f 64
         61 73 68 2e 68 74 6d 6c
 
-16. (issue #326) `{t:"push", path:"/a/dash.html", value:"{\"n\":1}"}` — new
-    additive cli→daemon type; decodes by tag and round-trips. Keys in the order
-    `rmp_serde::to_vec_named` writes them.
+16. (issue #326) `{t:"push", path:"/a/dash.html", value:"{\"n\":1}"}` —
+    cli→daemon. Keys in the order `rmp_serde::to_vec_named` writes them.
 
         83 a1 74 a4 70 75 73 68 a4 70 61 74 68 ac 2f 61 2f 64 61 73
         68 2e 68 74 6d 6c a5 76 61 6c 75 65 a7 7b 22 6e 22 3a 31 7d
 
-17. (issue #326) `{t:"doc_event", path:"/a/dash.html", value:"{\"n\":1}"}` — new
-    additive daemon→app type, the same keys in the same order.
+17. (issue #326) `{t:"doc_event", path:"/a/dash.html", value:"{\"n\":1}"}` —
+    daemon→app, the same keys in the same order.
 
         83 a1 74 a9 64 6f 63 5f 65 76 65 6e 74 a4 70 61 74 68 ac 2f
         61 2f 64 61 73 68 2e 68 74 6d 6c a5 76 61 6c 75 65 a7 7b 22
         6e 22 3a 31 7d
 
-18. (issue #345) `{t:"restore", docs:[], tiles:[], term_records:{"t1":{last_cwd:"/w"}}}`
-    — the additive `term_records` key. `docs` is required and `tiles` is always
-    written; `board`, `board_id` and `live_terms` are omitted. Keys in the order
-    `rmp_serde::to_vec_named` writes them.
+18. (issue #345) `{t:"restore", docs:[], tiles:[],
+    term_records:{"t1":{last_cwd:"/w"}}}` — the additive `term_records` key.
+    `docs` is required and `tiles` is always written; `board`, `board_id` and
+    `live_terms` are omitted. Keys in the order `rmp_serde::to_vec_named` writes
+    them.
 
         84 a1 74 a7 72 65 73 74 6f 72 65 a4 64 6f 63 73 90 a5 74 69
         6c 65 73 90 ac 74 65 72 6d 5f 72 65 63 6f 72 64 73 81 a2 74
         31 81 a8 6c 61 73 74 5f 63 77 64 a2 2f 77
 
-19. (issue #345) `{t:"spawn_term", term_id:"t1", cols:80, rows:24, cwd:nil, cmd:nil, succeeds:"t0"}`
-    — the additive `succeeds` key. `cwd` and `cmd` are written as nil;
-    `board_id` and `inherit_cwd_from` are omitted.
+19. (issue #345) `{t:"spawn_term", term_id:"t1", cols:80, rows:24, cwd:nil,
+    cmd:nil, succeeds:"t0"}` — the additive `succeeds` key. `cwd` and `cmd` are
+    written as nil; `board_id` and `inherit_cwd_from` are omitted.
 
         87 a1 74 aa 73 70 61 77 6e 5f 74 65 72 6d a7 74 65 72 6d 5f
         69 64 a2 74 31 a4 63 6f 6c 73 50 a4 72 6f 77 73 18 a3 63 77
         64 c0 a3 63 6d 64 c0 a8 73 75 63 63 65 65 64 73 a2 74 30
 
-20. (issue #348) `{t:"report", term_id:"t1", kind:"blocked", text:"ok?"}` — new
-    additive cli→daemon type. Keys in the order `rmp_serde::to_vec_named` writes
-    them.
+20. (issue #348) `{t:"report", term_id:"t1", kind:"blocked", text:"ok?"}` —
+    cli→daemon. Keys in the order `rmp_serde::to_vec_named` writes them.
 
         84 a1 74 a6 72 65 70 6f 72 74 a7 74 65 72 6d 5f 69 64 a2 74
         31 a4 6b 69 6e 64 a7 62 6c 6f 63 6b 65 64 a4 74 65 78 74 a3
@@ -1252,8 +1239,8 @@ codecs' tests also pin encoder bytes (Rust from vector 14, Swift all but vector 
         31 a4 6b 69 6e 64 a5 63 6c 65 61 72
 
 22. (issue #348) `{t:"term_report", term_id:"t1", kind:"done", text:"ok",
-    at_ms:1700000000000, proc:"claude", read:true}` — new additive daemon→app
-    type with every key; `at_ms` is a msgpack uint64 (`cf`).
+    at_ms:1700000000000, proc:"claude", read:true}` — daemon→app with every key;
+    `at_ms` is a msgpack uint64 (`cf`).
 
         87 a1 74 ab 74 65 72 6d 5f 72 65 70 6f 72 74 a7 74 65 72 6d
         5f 69 64 a2 74 31 a4 6b 69 6e 64 a4 64 6f 6e 65 a4 74 65 78
@@ -1274,7 +1261,7 @@ codecs' tests also pin encoder bytes (Rust from vector 14, Swift all but vector 
         a5 62 79 74 65 73 c4 01 61 a5 74 79 70 65 64 c3
 
 25. (spec 2611.0011) `{t:"resume", term_id:"t1", cmd:"claude --resume ab-12"}` —
-    new additive cli→daemon type. Keys in the order `rmp_serde::to_vec_named`
+    cli→daemon. Keys in the order `rmp_serde::to_vec_named`
     writes them.
 
         83 a1 74 a6 72 65 73 75 6d 65 a7 74 65 72 6d 5f 69 64 a2 74
@@ -1287,9 +1274,9 @@ codecs' tests also pin encoder bytes (Rust from vector 14, Swift all but vector 
         82 a1 74 a6 72 65 73 75 6d 65 a7 74 65 72 6d 5f 69 64 a2 74
         31
 
-27. (spec 2611.0011) `{t:"restore", docs:[], tiles:[], term_records:{"t1":{last_cwd:"/w",
-    resume:{cmd:"claude --resume ab-12"}}}}` — the additive `TermRecord.resume`
-    key, written after `last_cwd`.
+27. (spec 2611.0011) `{t:"restore", docs:[], tiles:[],
+    term_records:{"t1":{last_cwd:"/w", resume:{cmd:"claude --resume ab-12"}}}}`
+    — the additive `TermRecord.resume` key, written after `last_cwd`.
 
         84 a1 74 a7 72 65 73 74 6f 72 65 a4 64 6f 63 73 90 a5 74 69
         6c 65 73 90 ac 74 65 72 6d 5f 72 65 63 6f 72 64 73 81 a2 74
@@ -1321,7 +1308,7 @@ codecs' tests also pin encoder bytes (Rust from vector 14, Swift all but vector 
         2d 31
 
 31. (spec 2611.0012) `{t:"subscribe", kinds:["exit","report"], term_id:"t1"}` —
-    new additive cli→daemon type. Keys in the order `rmp_serde::to_vec_named`
+    cli→daemon. Keys in the order `rmp_serde::to_vec_named`
     writes them.
 
         83 a1 74 a9 73 75 62 73 63 72 69 62 65 a5 6b 69 6e 64 73 92
@@ -1333,12 +1320,12 @@ codecs' tests also pin encoder bytes (Rust from vector 14, Swift all but vector 
 
         81 a1 74 a9 73 75 62 73 63 72 69 62 65
 
-33. (spec 2611.0012) `{t:"terms_list"}` — new additive cli→daemon type.
+33. (spec 2611.0012) `{t:"terms_list"}` — cli→daemon.
 
         81 a1 74 aa 74 65 72 6d 73 5f 6c 69 73 74
 
 34. (spec 2611.0012) `{t:"terms", terms:[{term_id:"t1", board_id:"board-0",
-    cwd:"/w", proc:"zsh"}]}` — new additive daemon→cli type, a row with every
+    cwd:"/w", proc:"zsh"}]}` — daemon→cli, a row with every
     key.
 
         82 a1 74 a5 74 65 72 6d 73 a5 74 65 72 6d 73 91 84 a7 74 65
@@ -1354,7 +1341,7 @@ codecs' tests also pin encoder bytes (Rust from vector 14, Swift all but vector 
         61 72 64 2d 30
 
 36. (spec 2611.0015) `{t:"term_resume", term_id:"t1", cmd:"claude --resume ab-12"}`
-    — new additive daemon→app type.
+    — daemon→app.
 
         83 a1 74 ab 74 65 72 6d 5f 72 65 73 75 6d 65 a7 74 65 72 6d
         5f 69 64 a2 74 31 a3 63 6d 64 b5 63 6c 61 75 64 65 20 2d 2d
@@ -1367,7 +1354,7 @@ codecs' tests also pin encoder bytes (Rust from vector 14, Swift all but vector 
         5f 69 64 a2 74 31
 
 38. (spec 2611.0016) `{t:"term_new", cmd:"echo hi", cwd:"/tmp", term_id:"t1"}`
-    — new additive cli→daemon type; the cli leg has no `req_id` and no
+    — cli→daemon; the cli leg has no `req_id` and no
     `board_id`.
 
         84 a1 74 a8 74 65 72 6d 5f 6e 65 77 a3 63 6d 64 a7 65 63 68
@@ -1382,8 +1369,7 @@ codecs' tests also pin encoder bytes (Rust from vector 14, Swift all but vector 
         70 a7 74 65 72 6d 5f 69 64 a2 74 31 a8 62 6f 61 72 64 5f 69
         64 a7 62 6f 61 72 64 2d 30
 
-40. (spec 2611.0016) `{t:"term_new_ok", req_id:1, term_id:"t9"}` — new
-    additive app→daemon type.
+40. (spec 2611.0016) `{t:"term_new_ok", req_id:1, term_id:"t9"}` — app→daemon.
 
         83 a1 74 ab 74 65 72 6d 5f 6e 65 77 5f 6f 6b a6 72 65 71 5f
         69 64 01 a7 74 65 72 6d 5f 69 64 a2 74 39
@@ -1394,8 +1380,7 @@ codecs' tests also pin encoder bytes (Rust from vector 14, Swift all but vector 
         82 a1 74 ab 74 65 72 6d 5f 6e 65 77 5f 6f 6b a7 74 65 72 6d
         5f 69 64 a2 74 39
 
-42. (spec 2611.0016) `{t:"term_new_err", req_id:1, msg:"m"}` — new additive
-    app→daemon type.
+42. (spec 2611.0016) `{t:"term_new_err", req_id:1, msg:"m"}` — app→daemon.
 
         83 a1 74 ac 74 65 72 6d 5f 6e 65 77 5f 65 72 72 a6 72 65 71
         5f 69 64 01 a3 6d 73 67 a1 6d
@@ -1416,8 +1401,8 @@ codecs' tests also pin encoder bytes (Rust from vector 14, Swift all but vector 
         61 2e 6d 64 a9 73 69 64 65 62 61 72 5f 77 cb 40 72 c8 00 00
         00 00 00 ac 73 69 64 65 62 61 72 5f 6f 70 65 6e c2
 
-45. (spec 2612.0002) `{t:"capture", path:"/w/a.html"}` — new additive
-    cli→daemon type; the cli leg has no `req_id`, `board_ids` or `budget_ms`.
+45. (spec 2612.0002) `{t:"capture", path:"/w/a.html"}` — cli→daemon; the cli leg
+    has no `req_id`, `board_ids` or `budget_ms`.
 
         82 a1 74 a7 63 61 70 74 75 72 65 a4 70 61 74 68 a9 2f 77 2f
         61 2e 68 74 6d 6c
@@ -1432,7 +1417,7 @@ codecs' tests also pin encoder bytes (Rust from vector 14, Swift all but vector 
 
 47. (spec 2612.0002) `{t:"capture_ok", req_id:1, board_id:"board-1",
     png:<89 50 4e 47>, width:1196, height:736, scale:2, animating:false}` —
-    new additive app→daemon type; `png` rides the bin family (c4), and
+    app→daemon; `png` rides the bin family (c4), and
     `false` is written, not skipped.
 
         88 a1 74 aa 63 61 70 74 75 72 65 5f 6f 6b a6 72 65 71 5f 69
@@ -1450,54 +1435,51 @@ codecs' tests also pin encoder bytes (Rust from vector 14, Swift all but vector 
         47 a5 77 69 64 74 68 cd 04 ac a6 68 65 69 67 68 74 cd 02 e0
         a5 73 63 61 6c 65 02 a9 61 6e 69 6d 61 74 69 6e 67 c3
 
-49. (spec 2612.0002) `{t:"capture_err", req_id:1, msg:"m"}` — new additive
-    app→daemon type.
+49. (spec 2612.0002) `{t:"capture_err", req_id:1, msg:"m"}` — app→daemon.
 
         83 a1 74 ab 63 61 70 74 75 72 65 5f 65 72 72 a6 72 65 71 5f
         69 64 01 a3 6d 73 67 a1 6d
 
-50. (spec 2612.0004) `{t:"secret_get", term_id:"t1", refs:["op://v/i/f","op://i2"]}` — new
-    additive cli→daemon type.
+50. (spec 2612.0004) `{t:"secret_get", term_id:"t1",
+    refs:["op://v/i/f","op://i2"]}` — cli→daemon.
 
         83 a1 74 aa 73 65 63 72 65 74 5f 67 65 74 a7 74 65 72 6d 5f
         69 64 a2 74 31 a4 72 65 66 73 92 aa 6f 70 3a 2f 2f 76 2f 69
         2f 66 a7 6f 70 3a 2f 2f 69 32
 
-51. (spec 2612.0004) `{t:"secret_list", term_id:"t1", ref:"op://v"}` — new additive
-    cli→daemon type.
+51. (spec 2612.0004) `{t:"secret_list", term_id:"t1", ref:"op://v"}` — cli→daemon.
 
         83 a1 74 ab 73 65 63 72 65 74 5f 6c 69 73 74 a7 74 65 72 6d
         5f 69 64 a2 74 31 a3 72 65 66 a6 6f 70 3a 2f 2f 76
 
-52. (spec 2612.0004) `{t:"secret_list", term_id:"t1"}` — `ref` is omitted, not nil: the
-    vaults.
+52. (spec 2612.0004) `{t:"secret_list", term_id:"t1"}` — `ref` is omitted, not
+    nil: the vaults.
 
         82 a1 74 ab 73 65 63 72 65 74 5f 6c 69 73 74 a7 74 65 72 6d
         5f 69 64 a2 74 31
 
-53. (spec 2612.0004) `{t:"secret_ok", values:[<73 31>, <73 32 0a>]}` — new additive
-    daemon→cli type; each value rides the bin family (c4), its bytes as they
-    are.
+53. (spec 2612.0004) `{t:"secret_ok", values:[<73 31>, <73 32 0a>]}` —
+    daemon→cli; each value rides the bin family (c4), its bytes as they are.
 
         82 a1 74 a9 73 65 63 72 65 74 5f 6f 6b a6 76 61 6c 75 65 73
         92 c4 02 73 31 c4 03 73 32 0a
 
-54. (spec 2612.0004) `{t:"secret_list_ok", rows:[["i1","LOGIN","a"],["i2","API_CREDENTIAL","b"]]}`
-    — new additive daemon→cli type.
+54. (spec 2612.0004) `{t:"secret_list_ok",
+    rows:[["i1","LOGIN","a"],["i2","API_CREDENTIAL","b"]]}` — daemon→cli.
 
         82 a1 74 ae 73 65 63 72 65 74 5f 6c 69 73 74 5f 6f 6b a4 72
         6f 77 73 92 93 a2 69 31 a5 4c 4f 47 49 4e a1 61 93 a2 69 32
         ae 41 50 49 5f 43 52 45 44 45 4e 54 49 41 4c a1 62
 
-55. (spec 2612.0004) `{t:"term_secret", term_id:"t1", waiting:"1Password"}` — new
-    additive daemon→app type.
+55. (spec 2612.0004) `{t:"term_secret", term_id:"t1", waiting:"1Password"}` —
+    daemon→app.
 
         83 a1 74 ab 74 65 72 6d 5f 73 65 63 72 65 74 a7 74 65 72 6d
         5f 69 64 a2 74 31 a7 77 61 69 74 69 6e 67 a9 31 50 61 73 73
         77 6f 72 64
 
-56. (spec 2612.0004) `{t:"term_secret", term_id:"t1"}` — `waiting` is omitted, not nil: no
-    request of the terminal waits.
+56. (spec 2612.0004) `{t:"term_secret", term_id:"t1"}` — `waiting` is omitted,
+    not nil: no request of the terminal waits.
 
         82 a1 74 ab 74 65 72 6d 5f 73 65 63 72 65 74 a7 74 65 72 6d
         5f 69 64 a2 74 31
