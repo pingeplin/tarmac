@@ -106,6 +106,15 @@ un-stamps `core/Cargo.toml`, so the dmg is rebuilt and notarized again.
 - **A 403 "required agreement is missing or has expired" from `notarytool`**
   means the account holder has an agreement to accept at developer.apple.com.
   After accepting, `submit` can lag by some minutes. Then re-run the release.
+- **`notarytool submit` can hang at "Conducting pre-submission checks"**, with
+  no entry in `xcrun notarytool history --keychain-profile <profile>`. If the
+  log stays on that line for about 3 minutes and history has no entry, stop the
+  run and start the same command again; a leftover `diskimages-helper` does not
+  block the rerun. The `pre-push` hook runs `make test` during the release PR
+  push, so a quiet log there is normal.
+- **`did not merge` after a macOS job of the release PR was `cancelled`** is
+  runner capacity (`land-pr`, *A red or stuck CI job*): rerun the failed jobs,
+  wait for green, and run the same command again.
 - **An agent's `gh pr merge` on a self-authored PR can be stopped by the
   auto-mode classifier**, once per repo. When the script dies on
   `did not merge`, have the user run `gh pr merge <n> --repo <owner>/<repo>
