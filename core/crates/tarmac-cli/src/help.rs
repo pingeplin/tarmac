@@ -44,20 +44,20 @@ a ⌘Q --hold of 500 or more, two ⌘Q within 1 s, or --age past 2000 ms really
 quit the app.
 
 Three things `dev key` cannot do, by design rather than by omission:
-  - ⌘C and ⌘V cannot be driven through `key`. They rely on WebKit's native
-    Edit-menu action, which an untrusted dispatched event never triggers;
-    `press` posts them, but nothing in the snapshot shows what they did.
-  - A bare printable character is refused; use `tarmac dev type` for text.
-    xterm stands aside for such a key, so dispatching one would send nothing.
+  - ⌘C and ⌘V cannot be driven through `key`, which refuses them:
+    a ⌘ chord is a menu key equivalent. `press` posts them, but nothing in
+    the snapshot shows what they did.
+  - A bare printable character is refused: a terminal takes it as text, and
+    `tarmac dev type` is the verb for the text path.
   - `focus` and `key` go through the real mouse and key paths, so a program with
     mouse reporting on (Claude Code, vim) also receives a button-press report
     when a card is focused.
 
 One combo leaves the cockpit somewhere else, which is worth knowing before a
 scenario blames the next verb:
-  - `contextmenu` right-clicks the last written cell to make a selection. xterm
-    moves its helper textarea to 20x20 px under the cursor and refocuses it, and
-    leaves it there; that is what makes the selection real, and a following
+  - `contextmenu` right-clicks the last written cell, where the terminal
+    selects the word. The menu is asked for but not shown, the app is not
+    activated, and the selection stays until the next keystroke; a following
     `type` still lands.
 
 `dev type` sends printable characters through the editing path — the one a real
@@ -69,9 +69,9 @@ combo grammar and take the editing path like any other character.) Under a progr
 events for those too and its reply reports mode: key.
 
 One trap comes with that mode: while flag 8 is set, `dev key <card> ctrl+c`
-cannot interrupt a program that does not speak the kitty protocol. xterm encodes
-it as an escape code instead of a raw 0x03, so the line discipline never raises
-SIGINT; ctrl+d behaves the same. The flags also survive an app reload, because
+cannot interrupt a program that does not speak the kitty protocol. The terminal
+encodes it as an escape code instead of a raw 0x03, so the line discipline never
+raises SIGINT; ctrl+d behaves the same. The flags also survive an app reload, because
 the replayed scrollback re-applies them. If a program leaves them set, nothing
 can be sent as raw bytes and the pop sequence has to come from the program side
 — write it to that terminal's own tty, e.g.

@@ -213,12 +213,12 @@ fn help_documents_the_dev_family_and_its_limits() {
         "dev builds only",
         "TARMAC_DEV_SOCKET",
         "⌘C",
-        "Edit-menu",
+        "menu key equivalent",
         "bare printable",
         "mouse reporting",
         // "Contextmenu plans mousemove then contextmenu": what the right-click leaves behind.
         "contextmenu",
-        "helper textarea",
+        "selects the word",
         // "Kitty flag 8 types as key event": the kitty flag 8 consequence for `type`.
         "kitty flag",
         "mode: key",
