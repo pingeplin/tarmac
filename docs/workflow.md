@@ -2,11 +2,6 @@
 
 > **Doc status: ACTIVE** — normative. Docs index: [`README.md`](README.md).
 
-How an idea becomes shipped code. The issue number is the thread that ties
-**issue → branch → worktree → commit → PR → board card** together. Everything
-below is derivable from the issue, so most of it is automatable (see
-`/issue` and `/start` skills in `.agents/skills/`).
-
 ## Issues
 
 An issue is the unit of work. Title mirrors Conventional Commits so one
@@ -51,10 +46,8 @@ stays clean — this is the parallel-agent workflow Tarmac is built for.
   `../tarmac-worktrees/34-doc-card-close/`. Keeping them outside avoids the
   daemon's `notify` watcher and cargo discovering sibling copies.
 - **Branch name == dir slug.** Created together.
-- **A new worktree has no `app/Vendor/`.** It is gitignored; `make app` (or
-  `make ghostty-vt` alone) stages the pinned libghostty-vt XCFramework before
-  the Swift package can build. `make run` in a worktree pins its own socket and
-  state under that worktree's `.dev/`, so worktrees never share a daemon.
+- `make run` in a worktree pins its own socket and state under that
+  worktree's `.dev/`, so worktrees never share a daemon.
 - **Lifecycle:** `git worktree add` on start; `git worktree remove` after the PR
   merges. Run `git worktree prune` if a dir was deleted manually.
 - Worktrees are optional for small fixes — a plain branch is fine. Reach for a
@@ -67,23 +60,12 @@ message with **two trailers**: the DCO `Signed-off-by:` that `CONTRIBUTING.md`
 requires (`git commit -s`), and the `Co-Authored-By:` the repo uses for
 attribution.
 
-Checks hold the form, so it is not reviewed by reading. The `commit-msg` hook
-(`make setup` installs it) refuses a subject of another form, a commit on
-`main`, and a message with no sign-off of its author or committer; `.github/workflows/dco.yml` refuses an
-unsigned commit on a PR (`make dco-check` locally). `pre-commit` runs the format
-check, the lints and the tree checks on what is staged, and `pre-push` runs
-`make test`. A hook can be skipped (`git commit --no-verify`, a clone with no
-`make setup`); CI cannot. The squash merge makes the PR title the subject (the
-repository setting is `PR_TITLE`, for a PR of one commit too), so CI holds the
-title to the same subject rule (`.github/workflows/pr.yml`). An agent in Claude Code gets most of them sooner, after
-each edit and at the end of a turn (not clippy, which needs the whole build). The `checks` skill
-(`.agents/skills/checks/SKILL.md`) is the one description of what each hook runs.
+Hooks and CI hold the form (the `checks` skill). The squash merge makes the
+PR title the subject, so CI holds the title to the same rule.
 
 `make test` must pass first; see the [`coding-style` skill](../.agents/skills/coding-style/SKILL.md) for the TDD
-workflow it gates. For a change to Rust, run `make mutants` before the review:
-it changes the lines you changed, one expression at a time, and names each
-change that no test saw. The `mutants (rust, in diff)` CI job runs the same
-command on every PR that changes Rust, in up to four parts for a large diff. No hook runs it, because it takes minutes.
+workflow it gates. For a change to Rust, run `make mutants` before the review
+(the `checks` skill).
 
 ## PRs
 

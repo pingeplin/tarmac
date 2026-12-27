@@ -19,50 +19,14 @@ pages you may trust for present-tense claims.
 
 ## What is enforced
 
-`make docs-check` (also a check on every PR, `.github/workflows/docs-check.yml`)
-runs deterministic tripwires only — it never judges prose:
+`make docs-check` runs deterministic tripwires only, never judging prose; its
+rules are listed at the top of `scripts/docs-check.mjs`.
 
-1. every doc carries a status banner;
-2. every relative link in `docs/`, `README.md`, `AGENTS.md` and the project
-   skills resolves;
-3. **ACTIVE** docs and the project skills (each `.md` under
-   `.agents/skills/<name>/`) may not cite a source path that doesn't exist,
-   unless git ignores it (HISTORICAL docs are exempt — naming dead files is
-   their job);
-4. every `Msg` variant in `tarmac-protocol` appears in both `architecture.md` and
-   `protocol.md`;
-5. every **ACTIVE** or **PROPOSED** doc under `docs/` is linked from this page by
-   its own inline link (a link to `designs/` or `archive/` covers HISTORICAL
-   records only; a reference-style link or one with a title is not read);
-6. `CLAUDE.md` is a symlink to `AGENTS.md`;
-7. every project skill is in `.agents/skills/<name>/` (Codex and other agents
-   read it there), and `.claude/skills/<name>` is a symlink to it (Claude Code
-   reads it there), and no link there points at a skill that is gone. A
-   Claude Code mod with no `SKILL.md` may stay in `.claude/skills/`.
-
-On a PR it additionally *reports* (never fails) when an ACTIVE doc still names a
-file the PR deleted. Prose that is merely out of date is out of scope — that
-still needs a human or an agent reading the diff.
-
-The code is enforced by a second workflow, `.github/workflows/test.yml`: the
-`core` cargo suite and the app's `swift test`, both on macOS.
-`.github/workflows/lint.yml` runs the formatter check (`make fmt-check`), the
-Rust and Swift lints and the Swift compiler's warnings (`make lint`), the architecture check (`make arch-check`) and the tests of the check scripts; its jobs fail a pull request's run, and they block a
-merge only once the ruleset lists them. `.github/workflows/mutants.yml` runs
-`make mutants` on the Rust lines a pull request changed (and weekly over the
-whole workspace, as a report); it too blocks a merge only once the ruleset
-lists it. `.github/workflows/dco.yml` runs `scripts/dco-check.mjs` over the commits a pull
-request adds, requiring the DCO sign-off `CONTRIBUTING.md` asks for.
-`.github/workflows/pr.yml` (job `pr-check`) runs `scripts/check/pr.mjs` on a
-pull request's title, body and branch name (`workflow.md`, *PRs*); it blocks a
-merge only once the ruleset lists it.
-
-`docs-check`, `test` and `dco` are **gates**, not just reports: the `Protect main` ruleset requires
-`docs-check`, `dco-check`, `core (cargo test)` and `app (swift test)` to pass, and requires the
-branch to be up to date with `main` before merging. `main` also refuses force-pushes and deletion, keeps a
-linear history, and takes changes only through a pull request. There are no
-bypass actors — if CI itself is broken, the way through is to relax the ruleset
-in the repo settings, not to push around it.
+CI is in `.github/workflows/`. The `Protect main` ruleset requires its
+pull-request checks, takes changes only by pull request, keeps history linear,
+refuses force-pushes and deletion, and has no bypass actors: if CI itself is
+broken, relax the ruleset in the repo settings. The `checks` skill says what
+each check does.
 
 ## ACTIVE
 
@@ -117,20 +81,7 @@ present: go by the banner, and by which toolkit the page names.
 - [`archive/m3/`](archive/m3) — the "strips = boards" milestone record (`plan.md`) and its P4 design spec.
 - [`archive/v4/`](archive/v4) — the v3-grid → v4-whiteboard migration plan + visual crib.
 - [`designs/`](designs) — one record per shipped change (numbered `YYMM.NNNN_*` plus a few named ones). These are *change* records: accurate about the change they accompanied, not about today. A design record for a change that was investigated but **not** built lives here too and carries a PROPOSED banner — read the banner, not the directory.
-- [`designs/2611.0001_html_card_data_push.md`](designs/2611.0001_html_card_data_push.md) — data pushed into a loaded HTML card: the state file (phase 1, #313), `tarmac push` (phase 2, #326) and a data file in a subdirectory (phase 3, #333, which also refuses a hidden name: decision 23) are built.
-- [`designs/2611.0006_agent_reports_inbox_wait_resume.md`](designs/2611.0006_agent_reports_inbox_wait_resume.md) — `tarmac report`, the inbox, `tarmac events`/`wait`, resume after a restart and `tarmac hooks install` are built (slices 1–6); slice 7, Codex hooks (#369), is not.
-- [`designs/2612.0002_capture_a_doc_card_as_png.md`](designs/2612.0002_capture_a_doc_card_as_png.md) — `tarmac capture`: a PNG of a markdown or HTML doc card for agents is built (#569).
-- [`designs/2612.0004_secret_broker.md`](designs/2612.0004_secret_broker.md) — `tarmac secret run`: the daemon gets secrets from 1Password for a terminal, with one approval for each terminal, is built (#586).
 - `.blueprint/specs/` (repo root) — the per-issue implementation specs the design records are derived from. Same rule: historical.
-
-## Milestone vocabulary
-
-`M0`, `M1`, `M2`, `M3`, `v4` are **closed milestone names**, kept alive only by
-archived plans; the `core/crates/tarmacd/tests/` suites that once carried them
-are now named for their subject (`daemon_basics`, `restore`, `honest_signals`,
-`boards`). `v4c` is a **proposal that was never started**. There is no `M4`, `M4c`,
-or `v5` — if you see one, it is a hallucination or a typo for `v4c`. Work after
-M3 is tracked per GitHub issue; see [`workflow.md`](workflow.md).
 
 ## When you add a doc
 

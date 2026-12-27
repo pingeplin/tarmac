@@ -1,6 +1,6 @@
 ---
 name: land-pr
-description: Take a Tarmac pull request from "pushed" to "merged" — read a CI failure correctly (macOS runner capacity vs a real failure), update a branch that is behind main without losing the DCO sign-off, rescue a stacked PR after its base was squash-merged, and clean up after the merge. Use when CI is red or stuck, when a PR is behind main or conflicts, before you push again to a pushed branch, when you merge, and before you remove a worktree.
+description: Take a Tarmac pull request from "pushed" to "merged" — read a CI failure correctly (macOS runner capacity vs a real failure), update a branch that is behind main, rescue a stacked PR after its base was squash-merged, and clean up after the merge. Use when CI is red or stuck, when a PR is behind main or conflicts, before you push again to a pushed branch, when you merge, and before you remove a worktree.
 ---
 
 # From an open PR to the merge
@@ -44,17 +44,10 @@ code. Run `gh run rerun <run id> --failed`, and give the raw message in the
 report, not a guess. Ubuntu jobs have not been hit. There is deliberately no
 workflow that reruns such jobs by itself; keep the number of macOS jobs low.
 
-The CI layout: `fmt (swift)` and `lint (swift)` run on Ubuntu in a `swift:6.3-noble`
-container; `macOS checks` runs `lint (swiftc)`, `lint (rust)` and the tests of the
-check scripts. For `mutants`, the Ubuntu job `mutants (how many shards)` counts the
-mutants in the diff, zero to four macOS jobs `mutants (rust, in diff, shard)`
-share them, and the Ubuntu job `mutants (rust, in diff)` is the verdict and the
-required check. The verdict is red also when a shard was cancelled because no
-runner was free: read the shard's annotations as above, and
-`gh run rerun <run id> --failed` runs that shard and the verdict again. A
-survivor is in the summary on the run's page. The check scripts
-cannot run in a Linux container as they are (root reads files with mode 000,
-and GNU make 4 adds "Leaving directory" lines to `make -n`).
+If a `mutants (rust, in diff, shard)` job was cancelled because no runner was
+free, the verdict `mutants (rust, in diff)` is red too: read the shard's
+annotations as above, and `gh run rerun <run id> --failed` runs that shard and
+the verdict again. A survivor is in the summary on the run's page.
 
 ## A branch that is behind `main`
 
@@ -75,8 +68,6 @@ git merge --signoff origin/main
 git push
 ```
 
-- Do not use GitHub's "Update branch" button: its merge commit has no
-  `Signed-off-by:`, and the DCO check refuses it.
 - **Never amend or rebase a pushed branch.** The next push is then a
   non-fast-forward, and a force push is refused. Add a new commit (or
   `git reset --soft <remote tip>`, then commit); the squash merge hides it. A

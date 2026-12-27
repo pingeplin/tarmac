@@ -5,6 +5,8 @@ scratch directory. Measured on macOS 26; check again after a major update.
 
 ## A WebKit compositing bug, reproduced in Safari
 
+Try in the app first: a wheel or click posted at the HID tap reaches it.
+
 Safari uses the same WebKit and CoreAnimation compositing path as a card's
 `WKWebView`. Rebuild the card's DOM chain in a plain page, serve it on
 `127.0.0.1`, and drive Safari with no human:
@@ -23,9 +25,6 @@ returns black. Check for that before you trust a run.
 Headless Playwright WebKit can only rule a bug out: its screenshots repaint in
 software and bypass CoreAnimation tiling, so a clean headless capture does not
 clear a compositing bug.
-
-Since the native app, a wheel or a click posted at the HID tap reaches Tarmac
-itself, so try in the app first.
 
 ## A drawing refactor, compared with no window
 
@@ -86,7 +85,5 @@ Measured with the built-in Zhuyin:
 - `NSTextInputContext.invalidateCharacterCoordinates()` causes no new query.
 - `setMarkedText` marks the selected clause with `NSUnderline: 2` and the rest
   with `1`.
-- Under Zhuyin `event.characters(byApplyingModifiers:)` gives bopomofo (⌥B → ㄖ):
-  name keys by the ASCII-capable layout.
 - Escape on a composition **commits** it and teaches the IME's dictionary. End a
   probe by quitting mid-composition.

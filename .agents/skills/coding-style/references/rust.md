@@ -9,12 +9,11 @@ Part of the `coding-style` skill (`../SKILL.md`).
   errors, or a small local enum where the caller must distinguish cases
   (`NoHandshake` in `core/crates/tarmac-cli/src/daemon.rs`). `tarmac-protocol`
   exposes precise library types — `io::Result` for framing, `rmp_serde`'s own
-  error types for the codec. There is no repo-wide error enum, and no
-  `thiserror`: `make arch-check` refuses the dependency. Do not introduce an
-  error enum for a single call site.
+  error types for the codec. There is no repo-wide error enum and no
+  `thiserror`.
 - **Never `.unwrap()` in `tarmacd` production code.** Where a failure is
   genuinely impossible, say why in a short lowercase string:
-  `.expect("active board present")`, `.expect("watcher lock")`. Reserve
+  `.expect("active board present")`. Reserve
   `.unwrap()` for tests. (`clippy::unwrap_used`, on `tarmacd` only; a `#[test]`
   function, a `#[cfg(test)]` module and the integration tests are exempt, a
   `#[cfg(all(test, …))]` module is not.)
@@ -24,9 +23,7 @@ Part of the `coding-style` skill (`../SKILL.md`).
   `core/crates/tarmacd/src/boards.rs`. Do not add a trait to get a seam for
   mocking either: the integration harness spawns the real daemon instead. A
   trait is for a part that the design means to replace. `WakeSource` in
-  `core/crates/tarmacd/src/watch.rs` is the one there is: what wakes the daemon
-  can change with no change to the rest (#258). Its tests use an implementation
-  that never wakes; that follows from the seam and is not the reason for it.
+  `core/crates/tarmacd/src/watch.rs` is an example.
 - **Getters read as nouns** (`active_board`, `state_path`) — no `get_` prefix.
   Mutators read as verbs (`apply_layout`, `acquire_watch`, `mark_dirty`).
 - **`std::sync::Mutex` must never span an `.await`** — lock, do the synchronous

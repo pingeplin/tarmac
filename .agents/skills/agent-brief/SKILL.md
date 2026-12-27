@@ -64,9 +64,8 @@ HARD RULES
 
 ## Task-specific lines
 
-- **Swift changes, tests included:** the verify list must have `make fmt-check`,
-  `make lint ONLY=swift` and `make lint ONLY=swiftc`. No hook and not
-  `make test` runs the compiler lint, and its CI job is required.
+- **Swift changes, tests included:** the verify list must have the three
+  commands of `land-pr`, *Before the push*.
 - **Edits in the `TarmacApp` shell** have no unit tests, so a green suite proves
   nothing there: tell the agent to read its final diff again against the
   original, and to open the changed window once in a live `make run`.
@@ -83,11 +82,6 @@ HARD RULES
   at the same time have used up the memory of a development Mac. While a dev app
   is up for a hand test, run them one after the other.
 
-- **Checking the environment of a shell the daemon spawned**: `ps eww -p <pid>`
-  does not show it on macOS. Write an integration test that spawns a terminal
-  through the daemon and reads its output back, as
-  `core/crates/tarmacd/tests/cjk_locale_integration.rs` does.
-
 ## After it returns
 
 1. Run the three commands of the HARD RULES block yourself, before you build or
@@ -97,6 +91,4 @@ HARD RULES
    example, the reflog of a shell framework's git checkout).
 3. A number in the report is not yet the size of a problem: see the `knockout`
    skill, *Numbers that someone will decide on*.
-4. Text that will go public (issue, PR, commit, spec): the repository is public.
-   Check it for home paths, user names, account emails and the names of the
-   user's other local projects before it is sent.
+4. Public text: see `land-pr`, *Before the push*.

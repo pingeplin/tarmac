@@ -18,8 +18,6 @@ and repeating the arms does not break the confound.
   including values computed from it downstream. A knob that feeds a conversion
   (a division by the zoom, a rounding) is two knobs until shown otherwise.
 - Add the orthogonal arm: hold the knob fixed and vary only the suspect.
-  (Seen on #142: a `rootzoom` switch also made a relayed scroll delta fractional;
-  the fraction was the real cause.)
 - Take a reviewer's "minor" note that a knob does two jobs seriously.
 - Prefer the finding that explains **every** arm, including the ones you put
   down to something else.
@@ -50,8 +48,7 @@ test, and see it fail. Report the knockout with the result.
 To show that a change alters no generated code (a refactor that must not change
 behaviour): build both trees with `swift build -c release` at one fixed path and
 compare each object's disassembly, `nm -u` and the defined symbols. Run a
-same-tree control first, so you know the comparison is stable. This once caught
-a silent overload re-binding that no test could see.
+same-tree control first, so you know the comparison is stable.
 
 ## Always run a control
 
@@ -68,18 +65,14 @@ A finding has two parts: the mechanism and the magnitude.
   process", "measured over the socket").
 - Measure the magnitude again on the path the product takes before it goes into
   a question to the owner: the daemon integration harness
-  (`core/crates/tarmacd/tests/common/mod.rs`) or the live app. An in-process
-  probe of a board delete gave about 25 ms a directory; over the real socket it
-  was about 1 ms.
+  (`core/crates/tarmacd/tests/common/mod.rs`) or the live app.
 
 ## Measuring the file watcher
 
 Measure with a file that existed **minutes** before `tarmac open`, and also
 with one made just before it, as the integration harness does (`write_doc`,
-then open). For a new file FSEvents repeats the `ItemCreated` flag on each
-append; after a 20 s wait the flag was gone in 9 of 12 trials, after several
-minutes in 40 of 40. The two cases have given different event counts before
-(#258, measured with the debouncer that #266 removed). State in the result which
+then open). For a new file FSEvents repeats `ItemCreated` on each
+append; the flag fades after minutes, not seconds. State in the result which
 case you measured. How the daemon spaces its looks today is `BURST` in
 `core/crates/tarmacd/src/watch.rs` and `docs::watch_loop`.
 
@@ -106,22 +99,17 @@ Before you write a "not verified" section, sort each item:
 - macOS takes about 1 s to start a newly written executable the first time; a
   symlink to a file that already ran costs 0.03 s. A test that writes a fresh
   stand-in script per case pays this every time.
-- `make` imports environment variables, so `$(if $(REPORT),…)` fires on an
-  exported `REPORT`. Set such switches empty in the Makefile; the command line
-  still wins.
 - zsh does not word-split an unquoted variable. Build a command from a list
   with a bash script or an array.
 - Two `cargo mutants` runs in one directory collide: the second, even `--list`,
   makes the running one exit 2. Run one at a time, and only through `make mutants`.
-- **In a linked worktree, git gives every hook `GIT_DIR`.** A child git that a
-  test or script starts (a fixture's `git init`, `commit`, `config`) then
-  writes to the hook's repository, whatever its working directory: a
-  `pre-push` once set `core.bare = true` in the shared `.git/config` (#502). A
-  script that runs git on a fixture drops the repository variables first
-  (`scripts/check/test-env.mjs`). Test a hook in a linked worktree, not only in
-  a clone. After a first commit or push through new hooks, check
-  `git config core.bare`, `git worktree list` and the branch tip.
+- In a linked worktree git gives every hook `GIT_DIR`: a script that runs git
+  on a fixture drops the repository variables first
+  (`scripts/check/test-env.mjs`), and a hook is tested in a linked worktree.
 - A nested `node --test` under `NODE_TEST_CONTEXT` runs nothing and exits 0.
 - A shell-text heuristic (such as a guard that reads a command) converges only
   with a closed contract: write what it reads, what it does not read and what it
   does not cover first, one test per claim, and have the verifier check only that.
+- `ps eww -p <pid>` does not show the environment of a shell the daemon spawned.
+  Write an integration test that spawns a terminal through the daemon and reads
+  its output back, as `core/crates/tarmacd/tests/cjk_locale_integration.rs` does.

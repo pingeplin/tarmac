@@ -15,11 +15,9 @@ channel are in the `agent-brief` skill.
 
 ## The two rules that matter
 
-**Never `pkill tarmacd`, `pkill tarmac-app`, or `killall` anything by name.**
-Every daemon is called `tarmacd`, and a `make bundle` build has the installed
-app's executable name (`tarmac-app`) and bundle id (`com.tarmac.desktop`), so a
-name-based kill takes down the user's real app and every terminal its daemon
-owns.
+**Never kill by name, and never launch `dist/Tarmac.app` or a release binary
+without `TARMAC_SOCKET`/`TARMAC_STATE`/`TARMAC_CONFIG_DIR` pinned** (`AGENTS.md`
+says why).
 
 - Stop the dev **daemon**: `make kill-daemon` — it resolves the pid with `lsof`
   on *this worktree's* socket and cannot touch anything else.
@@ -30,24 +28,11 @@ owns.
   `make run` binary is an unbundled `TarmacApp` with no bundle id at all; its
   window title ends in ` · ` and `TARMAC_DEV_LABEL` (below).
 
-**Never launch `dist/Tarmac.app`, or a release build of the app, without
-`TARMAC_SOCKET` and `TARMAC_STATE` pinned, and pin `TARMAC_CONFIG_DIR` with
-them.** A release build resolves the *installed* channel: it attaches to the
-user's real daemon and, if its version differs, SIGTERMs and replaces it —
-every terminal the user has open dies with it. Without its own
-`TARMAC_CONFIG_DIR` it reads the user's theme files, or uses the config
-directory that its shell inherited (`docs/architecture.md`, *A theme from a
-file*). `make run` is the only launch that pins them for you.
-
 ## Bringing it up
 
 ```sh
 make run          # builds core + the Swift package, then runs the debug app in the foreground
 ```
-
-In a fresh worktree the first build downloads the pinned libghostty-vt
-XCFramework into the gitignored `app/Vendor/` (`make ghostty-vt`); nothing else
-needs staging.
 
 `make run` sets these, which is what makes a dev build harmless:
 
@@ -55,12 +40,12 @@ needs staging.
 | --- | --- |
 | `TARMAC_SOCKET` | the daemon socket, under `.dev/` — a dev app never joins the installed daemon |
 | `TARMAC_STATE` | `state.json`, under `.dev/` — boards and layout, never the user's |
-| `TARMAC_DEV_SOCKET` | the QA driver's socket, under `.dev/` (issue #166) |
-| `TARMAC_CONFIG_DIR` | the config directory, `.dev/config` — it holds `app-prefs.json` (issue #220) and `themes/`, the theme files a dev build reads (issue #218); never the user's `~/.config/tarmac`. A fresh channel (`DEV_DIR`, below) has its own, and a prepared `app-prefs.json` for a QA run goes into it |
+| `TARMAC_DEV_SOCKET` | the QA driver's socket, under `.dev/` |
+| `TARMAC_CONFIG_DIR` | the config directory, `.dev/config` — it holds `app-prefs.json` and `themes/`, the theme files a dev build reads; never the user's `~/.config/tarmac`. A fresh channel (`DEV_DIR`, below) has its own, and a prepared `app-prefs.json` for a QA run goes into it |
 | `TARMAC_DAEMON` | `core/target/debug/tarmacd`: the daemon binary the app auto-spawns (the daemon itself never reads it) |
 | `TARMAC_APP_VERSION` | the version in `core/Cargo.toml` — an unbundled binary has no `Info.plist`, and the app must name the daemon's own version or it would replace that daemon as stale |
 | `TARMAC_DEV_LABEL` | the worktree name, and for a `DEV_DIR` channel `<worktree>/<its directory>`, shown as the window-title suffix — how to tell two dev windows apart by eye (two `DEV_DIR` directories with the same name read the same: go by pid) |
-| `TARMAC_DEV_ICON` | `packaging/icon/Tarmac-dev-1024.png`, the Dock and ⌘Tab icon of the dev app: the Tarmac icon with orange slashes and a DEV pill (issue #438). The app uses it only when `TARMAC_DEV_LABEL` is set; `swift packaging/icon/build-dev-icon.swift` regenerates it from `Tarmac.svg` |
+| `TARMAC_DEV_ICON` | `packaging/icon/Tarmac-dev-1024.png`, the Dock and ⌘Tab icon of the dev app: the Tarmac icon with orange slashes and a DEV pill. The app uses it only when `TARMAC_DEV_LABEL` is set; `swift packaging/icon/build-dev-icon.swift` regenerates it from `Tarmac.svg` |
 | `PATH` | prefixed with `core/target/debug`, so `tarmac open` inside the app's own terminals resolves the freshly built CLI |
 
 The app's stderr is the `make run` output. The daemon's is `.dev/tarmacd.log`,
@@ -131,67 +116,17 @@ core/target/debug/tarmac dev snapshot | jq .
 
 - `<card>` is a terminal's **term id** or a doc's **absolute path** — the bare
   wire ids.
-- `snapshot` prints the active board's live state: viewport, every card's
-  `board_rect` and measured `screen_rect`, `content_origin` (where the content
-  coordinates `screen_rect` is in start on the display, in global top-left
-  points, or `null` with no window — `content_origin` plus a point of a
-  `screen_rect` is where a tool outside the app finds it, as
-  `scripts/qa/wheel-gesture.swift` does; that script posts a wheel at a card
-  and, after it, can move the pointer to the card's scroll thumb, press, drag
-  in steps, sample the snapshot, release and type Escape —
-  `--then`, `--press`, `--drag`, `--sample`, `--release`, `--stay`,
-  `--key escape`: see its header), every card's `scroll` (`offset`,
-  `visible` and `total` in the content's own unit — a terminal's rows, a page's
-  pixels — `shown`, whether its scroll thumb is up, and `thumb`, the thumb's
-  rect in `screen_rect`'s coordinates or `null` when none is laid out; the
-  whole `scroll` is `null` until the content has reported, so wait with
-  `--until 'cards[<id>].scroll.shown == true'`), `focused_card` (the *selected* card),
-  `active_element` (keyboard focus), `fonts` (for `terminal`, `interface` and
-  `document`: `saved`, the family in `app-prefs.json` or `null`, and what the
-  role resolved to — the PostScript `face`, or for `document` the `css`
-  value its prose is given; `terminal` and `document` also have `size`, the
-  size in effect), `theme` (`choice`: `auto`, `light` or `dark`, and
-  `in_effect`: `light` or `dark`, the variant of the theme in effect and
-  not the choice, `name`: the id of the theme in effect, as
-  `catppuccin-mocha`, or `file:<name>` for a theme from a file of the
-  themes folder, `folder`: where the theme files are read from, `available`:
-  the id of every theme, `refused`: each file that is no theme, with the
-  reason, and `findings`: what the contrast detector found in the theme in
-  effect), per-terminal
-  `cols`/`rows`/`proc`/`selection`/`scrollback_tail`/`cursor_row` (the cursor's
-  row from the top of the scrollback, which keeps counting where the 40-row
-  tail stops; #380), per-doc-card `borrowed`
-  (the HTML card whose shield is lifted) and `culled` (the card is hidden
-  for lying far off screen; every card of a board not shown is), and `quit_guard` — the ⌘Q guard's hold
-  on the Quit item (`retargeted`, `enabled`, which `make qa`'s D11 asserts) plus
-  what it last did: `phase` (`idle` | `showing` | `confirming`), `notice`
-  (`visible`, `alpha`; alpha reads 0 while not visible) and `last_press`
-  (`press_ms`, `route` of `guard` | `terminate`, `age_ms`, or `null` before the
-  first keyboard press). A cold launch shows no card over the board: what a
-  restore brought back is the `restored` toast (spec 2612.0003).
-  A terminal that is resuming (its guard drops user bytes until its recorded
-  command runs at the shell's first output, or 5 s after the spawn gives up)
-  has `resuming: true`, and one whose header shows the `resume` chip has
-  `resume_chip: <cmd>`, and one that waits for a password manager has
-  `secret_mark: waiting for 1Password`; with none the key is absent, so wait for it to go
-  by polling `snapshot`, not `--until` (an absent path is never true).
-  `toasts` lists the titles of the toasts on screen, oldest first (a toast
-  lives 7 s: read it within that; `restored`, `resume skipped`).
-  `inbox` (spec 2611.0013) is `{open, badge, filter, selected, items}`: `badge`
-  is the title-bar button's text (`inbox · N`), `selected` is `{kind, term}` or
-  `null`, and `items` are the current filter's rows in list order, each
-  `{kind, term, board, read, title}` with `kind` one of `blocked`, `done`,
-  `bell`, `exit`. They are reported whether the panel is open or not; an array
-  cannot be indexed by `--until`, so wait on `inbox.open` or
-  `inbox.selected.term` and read the items off the reply. `hints` is each
-  placed offscreen pill, `{card, signal, edge}`, `signal` one of `blocked`,
-  `bell`, `exit`, `done`, `live`.
-- **`active_element` speaks DOM.** The scenario suite predates the native app,
-  so keyboard focus is reported in the vocabulary it reads: a focused terminal
-  is `tag: "TEXTAREA"`, `classes: ["xterm-helper-textarea"]`, `selection_type`
-  `Caret` (or `Range` when the terminal has a selection); a borrowed HTML
-  document is `IFRAME` / `html-frame`; anything else — the board, a markdown
-  card — is `BODY`. `active_element.card` is the card the keys reach now.
+- `snapshot` prints the active board; every field is in `docs/architecture.md`
+  §4 *The QA driver*. Traps: `content_origin` + a `screen_rect` point is the
+  global screen point. A card's `scroll` is `null` until its content reports
+  (wait with `--until 'cards[<id>].scroll.shown == true'`). `resuming`,
+  `reopen`, `resume_chip` and `secret_mark` are absent when off, and an absent
+  path is never true, so poll `snapshot` rather than `--until`. A toast lives
+  7 s. `inbox.items` and `hints` are arrays `--until` cannot index: wait on
+  `inbox.open` or `inbox.selected.term`. `quit_guard.last_press` (`press_ms`,
+  `route`, `age_ms`) is `null` before the first press.
+- **`active_element` speaks DOM.** Keyboard focus is reported in the DOM
+  vocabulary the suite reads: `active_element.card` is the card the keys reach now.
   While an overlay holds first responder — the ⌘K switcher, the inbox panel —
   it is `tag: "DIALOG"`, `classes: ["tm-overlay", <name>]`, `card: null`, and
   two more keys are present: `overlay` (`switcher` or `inbox`) and
@@ -201,43 +136,17 @@ core/target/debug/tarmac dev snapshot | jq .
 - Every other verb prints a small JSON object describing **what it observed**,
   not what you asked for — `zoom 99` answers `{"zoom": 3}` because the board
   clamps.
-- **Replies say how the input got in.** A verb that injects input adds
-  `activated` (the app had to be brought forward to take it) and, for a pointer
-  press, `delivery`: `window` when the press went through the application's
-  event path, hit test included; `target` when the point was off the window or
-  under another view and the press was handed to the target view after the
-  app's own press handling; or `handling` when the app's press handling ran for
-  the card and **no click was sent** — every `focus` on a markdown card, on an
-  HTML card that is already borrowed, on a culled terminal, and on a terminal
-  with a link under every point the driver tries. `target` and `handling` are
-  still passes; they tell you the hit test (and, for `handling`, the view's own
-  mouse handlers) was not exercised.
+- Input replies carry `activated` and, for a press, `delivery` (`window`,
+  `target` or `handling`; see `docs/architecture.md` §4). `target` and
+  `handling` pass but skipped the hit test.
 - **The app logs each verb.** Its stderr (the `make run` output) gets one line
   per request, `tarmac: dev <request> -> <reply>` — `snapshot` excepted.
   `make qa` prints the `delivery` of every `focus` and `resize` under its
   scenario (`focus d17.md → handling`); the log has the whole reply.
-- `board <board-id>` makes that board active and `board --new` makes one; both
-  answer `{"board_id": ...}` with the board active once the app has switched
-  (it waits, up to 5 s, then answers `timeout`), so `snapshot` after it shows
-  that board's cards. Board ids are `board-N`. An id the app does not know
-  answers `no_such_board` and sends nothing. There is no verb to delete a
-  board: each `board --new` leaves one extra board in `state.json`, with a live
-  boot shell. A create is answered with whichever board is active when the wait
-  ends, so a hand switch or a reconnect during it can win. After a `timeout`
-  answer the frame already sent may still act later.
-- `click <card> <control>` presses and releases a control (spec 2611.0015,
-  narrowed by 2612.0003): on a terminal card, `resume_chip` (its header chip),
-  the one control there is. The app owns the names; the CLI checks only that
-  there are two arguments (else exit 2) and sends the first as a card id, so
-  `click restore_card resume_chip` is an unknown card (`no_such_card`), and
-  `click restore_card <a removed control>` is `bad_request`, since the name is
-  checked first. It answers `{card, control,
-  focused_card, active_element, activated, delivery}`, and `delivery` is
-  `window` or `target`, **never `handling`**: a click is what the verb is for.
-  Read the effect with `snapshot`. The refusals, in order: a name not in the
-  set is `bad_request`; then `no_such_card`, `unsupported_card_kind` for a doc,
-  `no_such_control` (with `present`, the names the card shows now) and
-  `card_hidden` for a culled card.
+- `board <id>|--new` waits up to 5 s for the switch, then answers `{board_id}`.
+  There is no delete: each `--new` leaves a board with a live shell in
+  `state.json`. `click <card> resume_chip` is the one control. Its refusals are
+  in `docs/architecture.md` §4. Read the effect with `snapshot`.
 - A failure prints JSON on **stderr** and exits 1: `no_such_board`, `no_such_card`,
   `not_focused`, `unsupported_card_kind`, `card_hidden` (`focus` on a culled
   HTML card, `click` on a culled card), `no_such_control`,
@@ -275,14 +184,9 @@ tarmac dev type t-1 $'printf hello\n'    # $'…': the CLI sends the text verbat
 tarmac dev key t-1 ctrl+c
 ```
 
-- `type` commits printables one code point at a time through the terminal's
-  text-input path (`insertText`, where an input method's commit lands), and
-  sends control characters as key events: LF/CR → Enter, TAB → Tab, ESC/DEL →
-  Escape and Backspace, and `\x01`–`\x1a` → their ctrl chords, so `\x03` is
-  ctrl+c. (`\x00` and `\x1c`–`\x1f` have no spelling in the combo grammar and
-  take the insert path.) Its reply counts what landed:
-  `{"chars": 6, "inserted": 6, "dropped": [], "mode": "insert"}`. A character is
-  `dropped` when its insertion left no bytes for the PTY.
+- `type` sends printables through `insertText` and control characters as key
+  events (see `tarmac --help`). Reply: `{chars, inserted, dropped, mode}`;
+  `dropped` means nothing reached the PTY.
 - `key` takes a closed set: `enter`, `tab`, `escape`, `backspace`, the four
   arrows, a lowercase letter or digit **as the base of a ctrl/alt chord**, or
   `contextmenu`. Lowercase only. A bare printable is refused with
@@ -304,19 +208,14 @@ tarmac dev key t-1 ctrl+c
   from the program side against that terminal's tty:
   `printf '\033[>0u' > /dev/ttysNNN`.
 - **⌃C, ⌃F and ⌃R stop working through `key` once the Window menu is filled
-  in.** macOS adds tiling items to it (Fill ⌃F, Center ⌃C, Return to Previous
-  Size ⌃R, each with the 🌐 key). They are filled in when a second window is
-  shown — the Settings window, ⌘, — or when the Window menu is read through
-  Accessibility. From then on, in that app process, a `key <term> ctrl+c`
-  runs *Center* and never reaches the PTY, and `ctrl+f` resizes the window to
-  the screen. A real keyboard is not affected, and neither are other chords.
-  So drive the Settings window (`scripts/qa/settings-window.swift`) after
-  `make qa`, or relaunch between them.
+  in** (a second window, such as Settings, fills it). So drive the Settings
+  window (`scripts/qa/settings-window.swift`) after `make qa`, or relaunch
+  between them.
 - `resize` drags the bottom-right handle in board units and reports where the
   card landed, clamped to the 160×90 minimum:
   `{"from": {...}, "to": {"w": 800, "h": 600}, "delta_px": {...}, "handle": "bottom-right"}`.
   `--handle` drags another one instead: `top-left`, `top`, `top-right`,
-  `right`, `bottom-right`, `bottom`, `bottom-left` or `left` (#296). The edge
+  `right`, `bottom-right`, `bottom`, `bottom-left` or `left`. The edge
   opposite the handle stays put, so `top-left` moves the card's origin; an
   edge handle changes only its own axis and ignores the other half of
   `<w>x<h>`. A doc card has no `top-right` handle (its `✕` is there), and
@@ -324,7 +223,7 @@ tarmac dev key t-1 ctrl+c
   The press on the handle selects the card like any press on it, so a visible
   terminal card also takes the keys; a culled card is resized and the keys stay
   where they were.
-- `focus <doc card>` works too (#183), and never clicks inside a document: a
+- `focus <doc card>` works too, and never clicks inside a document: a
   markdown card is selected and the keys drop to the board (`BODY`,
   `delivery: handling`); an HTML card is selected, **borrowed** by a
   double-click on its shield (`delivery` `window` or `target`;
@@ -346,14 +245,14 @@ tarmac dev key t-1 ctrl+c
 
 ### Pressing a native ⌘ chord — `press`
 
-`press` (#183) posts a constructed keyDown to the application's **event queue**,
+`press` posts a constructed keyDown to the application's **event queue**,
 so the chord takes the path a typed one does — the app's key monitor, the first
 responder, then the menu — and the ⌘Q guard reads it off `NSApp.currentEvent`
 like any other. It is what `make qa` uses to drive the guard, and it presses any
 ⌘ chord: `cmd+q`, `cmd+shift+z`, `alt+cmd+q`, `cmd+1`. `cmd` plus any of
 `shift`, `alt`, `ctrl`, then one lowercase letter or digit; no named keys with
 a modifier (⌘⌫, ⌘Enter) and no `meta`. It also posts a closed list of plain
-keys bare, for the inbox (spec 2611.0013): `enter`, `up`, `down`, `escape`,
+keys bare, for the inbox: `enter`, `up`, `down`, `escape`,
 `tab`, `shift+tab`, `backspace` — no printable key (`type` sends those, into a
 terminal, and `key` never goes through the key ladder).
 
@@ -373,7 +272,7 @@ tarmac dev snapshot --until 'quit_guard.last_press.press_ms ~= <press_ms>' --tim
   <ms>` (0–60000) stamps the press that far in the past. `--busy <ms>`
   (1–1800) blocks the app's main thread behind the posted key, which is read
   only once the block ends; the reply arrives then, and `age_ms` shows it.
-  `--busy` cannot be combined with `--age` or `--repeat`. `--repeat <n>` (1–100, #380)
+  `--busy` cannot be combined with `--age` or `--repeat`. `--repeat <n>` (1–100)
   posts `n` keyDowns with `isARepeat: true` after the press — a held key's
   autorepeat, the first at 250 ms and then every 33 ms — and holds the key
   until 33 ms after the last, unless `--hold` is longer. They are posted in the
@@ -396,14 +295,6 @@ tarmac dev snapshot --until 'quit_guard.last_press.press_ms ~= <press_ms>' --tim
 - The chord's characters are supplied, so the input source and IME play no
   part, and a shifted digit carries the digit, not its layout's symbol.
 
-### Panning
-
-`pan <dx> <dy>` calls the board's own pan, the function a wheel pan ends in,
-not `setViewport`. `dx` and `dy` are screen points the content travels: a
-positive `dx` moves the content right, a positive `dy` moves it down, so the
-viewport's centre moves by `-dx/zoom`, `-dy/zoom`. It answers the viewport it
-settled at under the snapshot's names, `{"zoom": …, "cx": …, "cy": …}`.
-
 ### Waiting for something to become true
 
 Effects are asynchronous, so assert with `--until` rather than sleeping:
@@ -425,20 +316,10 @@ wait whose deadline passes then, answer `app_not_ready`.
 
 ### What it cannot do
 
-- **Not a release feature.** Two build gates: `#[cfg(debug_assertions)]` on the
-  CLI verb, `#if DEBUG` on the app's endpoint.
-- `key` cannot send a ⌘ chord; `press` can, but its reply does not say what the
-  key did, and ⌘C / ⌘V have no snapshot field yet (the clipboard, the paste), so
-  nothing can assert on them.
-- `type` and `key` refuse doc cards; only `focus` accepts them.
-- `focus <term>` is a real mouse press unless its `delivery` reads `handling`,
-  so a program with mouse reporting on (Claude Code, vim) also receives a
-  button-press report.
-- No verb creates a card. `board` switches boards and makes one; it cannot
-  delete one.
-- `click` names controls, not points: a press on a panel's command text, which
-  is no control, stays hand QA. `key` always sends `isARepeat: false`; only
-  `press --repeat` sends a held key's repeats.
+- ⌘C / ⌘V have no snapshot field (the clipboard, the paste), so nothing can
+  assert on them.
+- `key` always sends `isARepeat: false`; only `press --repeat` sends a held
+  key's repeats.
 
 ## The scenario suite — `make qa`
 
@@ -492,33 +373,9 @@ make run SHELL_GATE=1                # then, with no relaunch:
 make qa-resume CASE=guard            # or CASE=give-up
 ```
 
-`scripts/qa/resume.mjs` (spec 2612.0003, after 2611.0011 and 2611.0015) kills
-the dev daemon by the pid that holds its socket, as `make kill-daemon` does,
-so every dev terminal ends. `CASE=restart` (the default; `qa-quit`'s `CASE ?=
-hold` is not inherited) gives two cards a recorded command, kills the daemon,
-and checks that both come back as live successors (new ids) in the same
-frames and run their command, with the viewport and a null `focused_card`
-unchanged. `CASE=other-board` does the same restart with a second board and
-checks that its card reopens only at `tarmac dev board <id>`. `CASE=self-exit`
-checks that a terminal that exits 3 keeps the manual `reopen` strip across a
-switch away and back. A cold launch is a board's first visit in an app
-session, so `CASE=cold-start` needs `CASE=restore-setup` (records, a quit
-through the ⌘Q guard, the daemon kill) and a fresh `make run` before it, and
-`CASE=quit-other` needs `CASE=quit-setup` (a restart with a second board and a
-quit before the switch) and a fresh `make run`; the setups want a fresh
-`DEV_DIR`. An unknown `CASE` exits non-zero before any step.
-`CASE=guard` and `CASE=give-up` need the app from `make run SHELL_GATE=1`: then
-each shell of the channel starts through `scripts/qa/gate-shell.sh`, which
-holds it while `$DEV_DIR/shell-gate` exists (about 30 s at most). The case makes
-that file and acts on reopened cards whose shells have printed nothing:
-`guard` types into a resuming card and opens the gate within 5 s (the typed
-text must not reach the shell), `give-up` keeps it shut past 5 s (`resume
-skipped`, no run when the gate opens, the chip still holds the command). It
-removes the file; a card that is not held (its `proc` is not `sh` or `sleep`) stops
-the case. Inside a gated channel `$SHELL` is the gate script, which `exec`s
-the real shell; a gated daemon keeps it after its app quits, and a `make run`
-started in a gated terminal passes it on, so `make kill-daemon` the channel
-to be rid of it. `make qa-resume` removes a gate file left by a stopped run.
+Each `CASE` is described in the header of `scripts/qa/resume.mjs`. The setup
+cases want a fresh `DEV_DIR`. A gated daemon keeps the gate `$SHELL` after its
+app quits: `make kill-daemon` that channel.
 
 ## When it does not answer
 
@@ -554,17 +411,10 @@ Work down this list before suspecting the driver:
 
 ## Adding a scenario
 
-Each `[D]` scenario in `smoke.mjs` should start `zoom 1`, then `focus board`,
-then `focus <term>` — zoom persists to `state.json` between runs, and every
-scenario should start from the same selection and focus. Give each its own
-sentinel string: `scrollback_tail` spans 40 lines, so an earlier scenario's echo
-would satisfy a repeated `contains` and turn a later check green for free.
+Start each `[D]` scenario with `reset(term)` and its own sentinel (see the
+header of `smoke.mjs`).
 Send `focus`/`resize` through `pointer()` so the run prints their delivery; call
 `showGrip()` before a `resize`, and wrap it in `windowPress()` when the scenario
 is about the press itself.
 
-**Then knock it out.** Change one thing that should break it, confirm it fails,
-revert. A `[D]` scenario that has never been observed failing is not yet known to
-test anything — this is how `screen_rect` was caught reporting the projection
-instead of the measurement, which made its scenario compare a formula with a copy
-of itself.
+Then knock it out (the `knockout` skill).

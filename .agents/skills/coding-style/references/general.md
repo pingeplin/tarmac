@@ -4,21 +4,14 @@ Part of the `coding-style` skill (`../SKILL.md`).
 
 ## 2. Style — everywhere
 
-- **Smallest correct diff.** Prefer the narrow change to the thorough one. Do not
-  reformat, rename, or reorganise code you are not otherwise changing.
 - **UI copy is English.** Every string on screen (chips, tooltips, panels,
   toasts, pills) is English, also in a spec written in another
   language; a mockup for discussion may use any language. Localisation is a
   later, separate plan (`docs/architecture.md` §7 *Deferred by decision*).
-- **Layout belongs to the formatters.** `make fmt` formats every tracked Rust
-  file with rustfmt (`core/rustfmt.toml`) and every tracked Swift file with
-  swift-format (`.swift-format`); the edit hook does it as an agent writes a
-  file, and `make fmt-check` and CI fail on a file it would rewrite. Do not lay
-  code out by hand. swift-format also rewrites a few constructs to one form
-  (the order of imports, `case let`, the access level of an extension's
-  members), so expect more than white space in its diff; it keeps a line break
-  you wrote inside a literal. Do not add `#[rustfmt::skip]` without a reason in
-  a comment beside it.
+- **Layout belongs to the formatters** (`make fmt`); do not lay code out by
+  hand. swift-format also reorders imports, moves `case let` and extension
+  access levels, so expect more than white space in its diff. Do not add
+  `#[rustfmt::skip]` without a reason in a comment beside it.
 - **Rules that a tool can decide are lints.** `make lint` fails on any finding,
   and CI runs it. The rules are the lint table of `core/Cargo.toml` (§3 in
   `references/rust.md` names the lint beside each rule it holds) and the rules
@@ -50,14 +43,9 @@ Part of the `coding-style` skill (`../SKILL.md`).
   §3 (`references/rust.md`): a `SAFETY:` comment on every `unsafe` block, no
   `dbg!()` outside a test, and no new integer `as` cast that can truncate, wrap
   or lose a sign without a reason (a cast to a float is not checked).
-- **One responsibility per module.** Depend on the narrow contract — the `Msg`
-  enum, a pure function signature — rather than reaching across a layer.
-- **A comment earns its place by explaining a non-obvious *why***: a constraint,
-  a workaround, an invariant, a parity requirement. Never restate the line below
-  it. Three forms are in use: a header block at the top of a module saying what
-  the module deliberately does *not* do; `//` immediately above the line it
-  explains; and `///` doc comments on public API, in Rust and Swift alike. Worked
-  examples:
+- **Comments** (the rule is in `AGENTS.md`) take three forms: a module header
+  saying what it does *not* do; `//` above the line it explains; `///` on public
+  API. Worked examples:
   - `core/crates/tarmacd/src/conn.rs` (board delete) — states the lock invariant
     the three-step sequence exists to satisfy.
   - `core/crates/tarmacd/src/term.rs` — why `scrollback` is a `std::sync::Mutex`

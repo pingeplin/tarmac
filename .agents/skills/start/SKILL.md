@@ -6,8 +6,7 @@ description: Start work on a Tarmac GitHub issue — read it, derive the type/N-
 # /start <N> — open work on an issue
 
 Take a GitHub issue number and get to a ready-to-work state: correct branch,
-optional worktree, following `docs/workflow.md`. `<N>` is the issue number (also
-accept a bare number or `#N`).
+optional worktree, following `docs/workflow.md`. `<N>` is the issue number.
 
 ## Steps
 
@@ -26,9 +25,8 @@ accept a bare number or `#N`).
      ~3–5 words (e.g. `doc-card-close`). Drop the scope from the slug.
    - Result: `fix/34-doc-card-close`.
 
-3. **Choose branch vs worktree.** Default to a plain branch. Use a **worktree**
-   when the user asks, when `main`/the working tree is occupied, or when an agent
-   will run unattended. If unsure and the change looks non-trivial, ask.
+3. **Choose branch vs worktree.** When to use a worktree: `docs/workflow.md`,
+   *Worktrees*; if unsure and the change is non-trivial, ask.
 
    **Plain branch** (from an up-to-date `main`):
    ```
@@ -43,9 +41,7 @@ accept a bare number or `#N`).
    ```
    Then tell the user to `cd ../tarmac-worktrees/<N>-<slug>` (you cannot persist a
    cd; mention it explicitly). Keep worktrees out of the repo so the daemon's
-   `notify` watcher and cargo don't pick up sibling copies. A new worktree has
-   no `app/Vendor/`: `make app`, `make test` and `make run` stage it; a bare
-   `swift build`/`swift test` needs `make ghostty-vt` first.
+   `notify` watcher and cargo don't pick up sibling copies.
 
 4. **Sanity check** you're on the new branch (`git status`), branched from latest
    `origin/main`, and the tree is clean. Surface the issue's acceptance criteria /
@@ -69,5 +65,3 @@ accept a bare number or `#N`).
   check `main` and the open PRs for the highest number in use.
 - If a branch/worktree for `<N>` already exists, switch to it instead of
   recreating.
-- Build verification is `make` (the source of truth, not the editor) — remind
-  before any PR, but `/start` itself doesn't build.
