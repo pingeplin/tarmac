@@ -294,7 +294,10 @@ test("Shards follow the number of mutants: --shards prints one shard for each 60
     const cargo = tool({ mutants: count });
     const run = mutants(dir, cargo, ["--base", "main", "--shards"]);
     assert.equal(run.code, 0, run.err);
-    assert.deepEqual(calls(cargo).map(({ args }) => args.includes("--list")), [true]);
+    const [{ args, diff }, ...more] = calls(cargo);
+    assert.deepEqual(more, []);
+    assert.deepEqual(["--list", "--workspace", "--in-diff"].filter((arg) => !args.includes(arg)), []);
+    assert.match(diff, /^\+ {4}2$/m);
     assert.match(run.err, new RegExp(`^mutants: ${count} in the diff, `));
     return JSON.parse(run.out);
   };
