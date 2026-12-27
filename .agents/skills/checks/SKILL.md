@@ -23,7 +23,7 @@ description: What Tarmac's checks and hooks do — make fmt, make lint (clippy, 
 
 ## Doc tripwires
 
-- `make docs-check` — deterministic doc tripwires (`scripts/docs-check.mjs`, plain node, sub-second): status banners, link rot (in docs, `README.md`, `AGENTS.md` and the skills), ACTIVE docs and the skills' `.md` files citing paths that don't exist (unless git ignores them), ACTIVE or PROPOSED docs that `docs/README.md` does not link, and `Msg` variants missing from `architecture.md`/`protocol.md`. Its tests are `scripts/check/docs-check.test.mjs`. Runs on every PR as its own workflow (`.github/workflows/docs-check.yml`).
+- `make docs-check` — deterministic doc tripwires (`scripts/docs-check.mjs`, plain node, sub-second); the rules are at the top of that file. Its tests are `scripts/check/docs-check.test.mjs`. Runs on every PR as its own workflow (`.github/workflows/docs-check.yml`).
 
 ## Mutation testing
 

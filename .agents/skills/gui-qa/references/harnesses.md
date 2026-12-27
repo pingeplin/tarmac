@@ -5,7 +5,7 @@ scratch directory. Measured on macOS 26; check again after a major update.
 
 ## A WebKit compositing bug, reproduced in Safari
 
-Try in the app first: a wheel or click posted at the HID tap reaches it.
+Try in the app first: a wheel or click posted at the HID tap reaches Tarmac.
 
 Safari uses the same WebKit and CoreAnimation compositing path as a card's
 `WKWebView`. Rebuild the card's DOM chain in a plain page, serve it on

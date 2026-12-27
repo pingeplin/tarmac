@@ -123,12 +123,12 @@ core/target/debug/tarmac dev snapshot | jq .
   `reopen`, `resume_chip` and `secret_mark` are absent when off, and an absent
   path is never true, so poll `snapshot` rather than `--until`. A toast lives
   7 s. `inbox.items` and `hints` are arrays `--until` cannot index: wait on
-  `inbox.open` or `inbox.selected.term`. `quit_guard.last_press` (`press_ms`,
-  `route`, `age_ms`) is `null` before the first press. The fields of
+  `inbox.open` or `inbox.selected.term`. The fields of
   `quit_guard` and the values of `active_element` are in
   `app/Sources/TarmacKit/DevSnapshot.swift` (JSON keys in `DevSnapshot+JSON.swift`): `quit_guard` has `retargeted`,
   `enabled`, `phase` (`idle`, `showing`, `confirming`), `notice` (`visible`,
-  `alpha`) and `last_press.route` (`guard` or `terminate`).
+  `alpha`) and `last_press.route` (`guard` or `terminate`); `last_press`
+  (`press_ms`, `route`, `age_ms`) is `null` before the first press.
 - **`active_element` speaks DOM.** Keyboard focus is reported in the DOM
   vocabulary the suite reads: a focused terminal is `TEXTAREA` /
   `xterm-helper-textarea` with `selection_type` `Caret` or `Range`; a borrowed

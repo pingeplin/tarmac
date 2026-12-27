@@ -71,8 +71,9 @@ A finding has two parts: the mechanism and the magnitude.
 
 Measure with a file that existed **minutes** before `tarmac open`, and also
 with one made just before it, as the integration harness does (`write_doc`,
-then open). For a new file FSEvents repeats `ItemCreated` on each
-append; after 20 s it was gone in 9 of 12 trials, after minutes in all. State in the result which
+then open). For a new file, FSEvents repeats `ItemCreated` on each
+append. The flag was gone in 9 of 12 trials after 20 s, and in all trials after
+several minutes. State in the result which
 case you measured. How the daemon spaces its looks today is `BURST` in
 `core/crates/tarmacd/src/watch.rs` and `docs::watch_loop`.
 

@@ -9,8 +9,7 @@ Part of the `coding-style` skill (`../SKILL.md`).
   toasts, pills) is English, also in a spec written in another
   language; a mockup for discussion may use any language. Localisation is a
   later, separate plan (`docs/architecture.md` §7 *Deferred by decision*).
-- **Layout belongs to the formatters** (`make fmt`); do not lay code out by
-  hand. swift-format also reorders imports, moves `case let` and extension
+- swift-format also reorders imports, moves `case let` and extension
   access levels, so expect more than white space in its diff. Do not add
   `#[rustfmt::skip]` without a reason in a comment beside it.
 - **Rules that a tool can decide are lints.** `make lint` fails on any finding,

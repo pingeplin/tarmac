@@ -64,7 +64,7 @@ HARD RULES
 
 ## Task-specific lines
 
-- **Swift changes, tests included:** the verify list must have the three
+- **Swift changes, tests included:** the verify list must have the Swift
   commands of `land-pr`, *Before the push*.
 - **Edits in the `TarmacApp` shell** have no unit tests, so a green suite proves
   nothing there: tell the agent to read its final diff again against the
@@ -78,9 +78,8 @@ HARD RULES
   updates itself or fetches runs for real. Ask the agent to say how the dev shell
   started, and never accept "nothing left the machine" from a run that had a
   terminal card.
-- **Heavy work in parallel**: verifiers, per-worktree cargo builds and a dev app
-  at the same time have used up the memory of a development Mac. While a dev app
-  is up for a hand test, run them one after the other.
+- **Heavy work in parallel**: see `gui-qa`, *Rules that protect the user's
+  session*.
 
 ## After it returns
 

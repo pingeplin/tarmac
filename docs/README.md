@@ -22,8 +22,8 @@ pages you may trust for present-tense claims.
 `make docs-check` runs deterministic tripwires only, never judging prose; its
 rules are listed at the top of `scripts/docs-check.mjs`.
 
-CI is in `.github/workflows/`. The `Protect main` ruleset requires its
-pull-request checks, takes changes only by pull request, keeps history linear,
+CI is in `.github/workflows/`. The `Protect main` ruleset requires the
+checks it lists, takes changes only by pull request, keeps history linear,
 refuses force-pushes and deletion, and has no bypass actors: if CI itself is
 broken, relax the ruleset in the repo settings. The `checks` skill says what
 each check does.

@@ -11,17 +11,17 @@ owner, that you ask for a decision. Work per issue still holds (`docs/workflow.m
 
 ## Each slice, in order
 
-1. **Issue.** One per feature or slice series; each slice PR says `Refs #N`, the
-   last says `Closes #N`.
+1. **Issue.** One per feature or slice series (`Refs`/`Closes`:
+   `docs/workflow.md`, *PRs*).
 2. **Worktree** (`start` skill), never `main`.
-3. **Spec**, with its evaluator (a spec reviewer). A slice without a spec gets one.
+3. **Spec**, reviewed by its evaluator (a spec reviewer). If the slice has no
+   spec, write one.
 4. **Implementation, test first** (`coding-style` skill).
 5. **Referee**: a fresh reviewer against the spec (`/verify`).
 6. **A cleanup pass** for reuse and simplification (`/simplify` in Claude Code)
    at least once before the PR, docs PRs too.
-7. **PR**, then **CI**. When CI is green, squash-merge with the `(#N)` suffix
-   and go on to the next slice without asking (`land-pr` skill for a red or
-   stuck job).
+7. **PR**, then **CI**. When green, merge (`land-pr` skill) and start the next
+   slice without asking.
 8. **Handoff doc** for the owner (below).
 
 ## Who decides
@@ -32,25 +32,22 @@ owner, that you ask for a decision. Work per issue still holds (`docs/workflow.m
 - **An open decision** goes to the advisor first. Follow a clear answer. Bring it
   to the owner only when the advisor says it needs them, or when it changes the
   agreed direction. Record each decision with its reason.
-- **A refactor** may change interfaces, never the behaviour the scenarios
-  describe (`coding-style` skill, `references/tests.md` §1.3 item 5). A
-  behaviour that no test covers (a lock order, a race window) is behaviour too.
-  A fix found on the way is a separate, test-first change.
+- **A refactor** follows `coding-style` §1.3 item 5. A behaviour no test covers
+  (lock order, race window) is behaviour too; a fix found on the way is a
+  separate, test-first change.
 
 ## The verification loop
 
 After an agent's report — spec, design, implementation, issue or PR text — start
 a **fresh-context reviewer** before anything is applied or shown to the owner.
 
-- Give it the paths, the claims to check and a fixed baseline (a SHA or a range),
-  not your conclusion (`agent-brief` skill). It reports each discrepancy with
+- Brief it per the `agent-brief` skill; it reports each discrepancy with
   `file:line` or `gh` evidence.
 - Fix, then run the reviewer again on the new diff. **Stop only when it reports
   nothing**, or every remaining nit is accepted out loud. "Verified, with N open
   findings" is not done.
-- Measure every "not verified" item the tools can reach (`knockout` skill,
-  *"Not verified" is a short list*); list only what truly cannot be checked, and
-  say why.
+- Sort every "not verified" item per the `knockout` skill, *"Not verified" is
+  a short list*.
 
 ## What the owner gets
 
@@ -61,6 +58,6 @@ a **fresh-context reviewer** before anything is applied or shown to the owner.
   why, how the parts work together, what was found and fixed, what is still not
   verified, and what needs the owner.
 - **When the owner is away:** keep the loop going for work that needs no
-  product judgment, up to a PR. Stop cleanly on anything that waits for an
-  interactive approval, and hold that thread. A PR is outward-facing: do this
+  product judgment, up to a PR. If a step needs an interactive approval, stop
+  that thread there. A PR is outward-facing: do this
   only for the work the owner named.
