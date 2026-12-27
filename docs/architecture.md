@@ -57,7 +57,7 @@ the binary's.
 Another family, `tarmac dev <verb>`, talks to the **app** rather than the daemon,
 over a second socket the app owns (`tarmac-dev.sock`, beside the daemon's in the
 same per-channel dir; override `TARMAC_DEV_SOCKET`). It is the in-app QA driver
-from issue #166 — `snapshot`, `zoom`, `pan`, `resize`, `focus`, `type`, `key`,
+— `snapshot`, `zoom`, `pan`, `resize`, `focus`, `type`, `key`,
 `press`, `board` and `click` — so an agent or a script can drive and read the cockpit
 without a keyboard ([§4](#the-qa-driver-tarmac-dev)). It is compiled out of release builds
 at two gates: `#[cfg(debug_assertions)]` on the CLI verb
@@ -76,7 +76,7 @@ scenario suite is `scripts/qa/smoke.mjs`, run by `make qa` against a live
    |app/ (SwiftPM package)      |  unix   |  boards: Mutex<Boards>           |
    | - boards / cards           | socket  |  terms:  Mutex<HashMap>          |
    | - terminal cards           |<------->|  term_boards: Mutex<...>         |
-   |   (libghostty-vt)          | msgpack |  watcher (notify / fswatch)      |
+   |   (libghostty-vt)          | msgpack |  watcher (notify)                |
    | - doc / HTML cards (WebKit)| frames  |  persistence (state.json)        |
    +----------------------------+         +----------------------------------+
                                                        |
@@ -89,9 +89,6 @@ scenario suite is `scripts/qa/smoke.mjs`, run by `make qa` against a live
 ---
 
 ## 1 · Design principles
-
-These constraints are load-bearing — the rest of the system is derived from
-them. They survived intact from the v3 design into the shipped v4 build.
 
 1. **No-harness honesty.** Tarmac never wraps, parses, or impersonates the
    agent. Every UI signal maps to one observable OS-level fact. The interface
@@ -135,26 +132,11 @@ app **per build channel** (override `TARMAC_SOCKET`). A *release* build uses
 `~/Library/Application Support/tarmac/tarmacd.sock` (unchanged); a *debug* build
 uses `~/Library/Application Support/tarmac/dev/tarmacd.sock`, so a `make run` dev
 build and the installed release app never collide. State (`state.json`) sits
-beside the socket under the same per-channel dir. On startup the daemon tries to
-connect to an existing socket file: success means a live daemon already owns it
-(log and exit 1); failure means it is stale (unlink and rebind).
+beside the socket under the same per-channel dir.
 
-**Framing.** Every message is a 4-byte big-endian `u32` length prefix followed
-by that many MessagePack bytes. Max frame is 16 MiB; anything larger is a
-protocol error that closes the connection. (`tarmac-protocol::frame` in Rust;
-`Framing` in `app/Sources/TarmacKit/Framing.swift` on the app side.)
+Framing, encoding and the handshake keys: [`protocol.md`](protocol.md).
 
-**Encoding.** Each message is a MessagePack **map with string keys** — Rust
-encodes with `rmp_serde::to_vec_named` (plain `to_vec` would emit arrays and
-break the contract). A `"t"` string tag identifies the type. Binary payloads
-(`Input`/`Output` bytes) use the msgpack **bin** family via `serde_bytes`, never
-arrays of ints. Decoders accept keys in any order, accept any integer width, and
-treat a missing optional key as nil.
-
-**Handshake & the single-app slot.** The first frame is
-`Hello { role: "cli" | "app", v, app_version? }`; the daemon replies
-`HelloOk { v, daemon_version?, daemon_pid?, app_version?, app_connected? }` (version
-1) or `Err` and drops. The daemon serves a **single app at a time**: a newly
+**The single-app slot.** The daemon serves a **single app at a time**: a newly
 connecting app evicts the previous one (its cancellation token is fired). Every
 daemon→app frame funnels through one bounded mpsc channel drained FIFO by one
 writer task; with no app attached, `Daemon::push` drops the frame silently — so
@@ -162,17 +144,13 @@ the PTY pump keeps running and filling scrollback even with the UI gone.
 `HelloOk.daemon_version` carries `env!("CARGO_PKG_VERSION")` — the workspace
 version in `core/Cargo.toml`, which `scripts/dmg.sh` stamps before the build —
 so the app can detect a stale daemon after a brew upgrade and restart it.
-(`make dmg`, and `make release` through it, is the only path that stamps this
-version; ad-hoc builds stay at the committed dev value.) The app names the same string in `Hello.app_version`
-(`AppVersion`, `app/Sources/TarmacKit/AppVersion.swift`): a bundle reads its
+(`make dmg` stamps the version before its build; `make release` commits the bump,
+so an ad-hoc build carries the last released version.) The app names the same
+string in `Hello.app_version` (`AppVersion`,
+`app/Sources/TarmacKit/AppVersion.swift`): a bundle reads its
 `CFBundleShortVersionString`, which `scripts/bundle.sh` stamps with the version
 of the daemon it carries; `make run` passes `TARMAC_APP_VERSION` to the unbundled
 binary; an app that has neither names no version and never restarts a daemon.
-The daemon keeps the app's version on the app slot and hands it back to `cli`
-clients as `HelloOk.app_version`, alongside `app_connected` — slot occupancy
-reported separately so a connected app that named no version is never rendered as
-no app. Neither key is sent to an `app` client. This is what `tarmac --version`
-reports.
 
 **The message set** (one tagged `Msg` enum; unknown tags decode to `Unknown`):
 
@@ -231,19 +209,13 @@ Supporting structs: `DocEntry`, `Tile` (kind + optional `path,x,y,w,h,z,loose,
 shelf,term_id,sidebar_w,sidebar_open`), `BoardMeta {board_id, name?, running?}`, `BoardViewport {zoom,
 cx, cy}`.
 
-**Conformance vectors are the tripwire.** Two codecs implement this contract —
-`tarmac-protocol` (Rust, serde) and the hand-written `MsgPack` / `Message` codec
-in `TarmacKit` (Swift) — and both carry the same hex-encoded msgpack vectors
-(V1–V30) as mandatory tests: in `core/crates/tarmac-protocol/src/tests.rs`
-and in `app/Tests/TarmacKitTests/ConformanceTests.swift`. Each vector must decode
-to the same structure and survive an encode→decode roundtrip on both sides. The
-Swift encoder is additionally pinned byte-for-byte to what
-`rmp_serde::to_vec_named` emits
-(`app/Tests/TarmacKitTests/RustEncoderParityTests.swift`), so a frame the app
-sends is one the daemon's own suite already exercises. The serde stack (`serde`,
-`rmp-serde`, `serde_bytes`) is pinned to exact versions because the tagged-enum +
-`serde_bytes` interaction is fragile; the vectors catch any silent encoder
-drift. Vectors only grow additively; an existing one is never edited.
+**Conformance vectors are the tripwire.** Both codecs — `tarmac-protocol` (Rust)
+and the hand-written `MsgPack` / `Message` codec in `TarmacKit` (Swift) — carry
+the hex vectors of [`protocol.md`](protocol.md) as mandatory tests, and the
+Swift encoder is pinned byte for byte to `rmp_serde::to_vec_named`
+(`RustEncoderParityTests.swift`). The serde stack is pinned to exact versions
+because the tagged-enum + `serde_bytes` interaction is fragile; vectors only
+grow, and an existing one is never edited.
 
 ---
 
@@ -260,7 +232,7 @@ A debug build launched with `TARMAC_EXIT_ON_STDIN_EOF=1` takes the same path
 at EOF on its stdin (`stdin_eof.rs`; a read error counts as EOF). The
 integration harness (`core/crates/tarmacd/tests/common/daemon.rs`) sets it and
 keeps the write end of the pipe, so a test process that dies with no `Drop`
-run (SIGKILL, a `panic = "abort"` build) leaves no daemon behind (#531). It
+run (SIGKILL, a `panic = "abort"` build) leaves no daemon behind. It
 spawns its daemons one at a time: std on macOS marks a new pipe close-on-exec
 only after it made it, and a daemon forked in between would hold another's
 write end. The variable is opt-in because the app's daemon has `/dev/null`
@@ -275,7 +247,7 @@ read only while the client's end is open; only a cli session uses it (a
 `report`, below).
 
 After an accept error the loop waits 100 ms before the next accept, so that
-out of descriptors (`EMFILE`) it does not retry at once (#360). There is no cap
+out of descriptors (`EMFILE`) it does not retry at once. There is no cap
 on subscribers.
 
 At start-up, before the socket, the watcher and any terminal,
@@ -292,7 +264,7 @@ The CLI gets a short-lived `cli_session`. The app gets a long-lived
 write half (`app_writer::write_frames`). One frame may take at most
 `APP_WRITE_LIMIT` (10 s) to write. An app that stops reading but keeps its
 socket open would fill the channel, and every sender would wait on it, some with
-the `reports` lock held (#524). At the limit, or when the session is cancelled,
+the `reports` lock held. At the limit, or when the session is cancelled,
 the writer ends: a waiting send returns an error, and the session ends, so the
 app reconnects and gets a full restore. A frame still in the channel is lost,
 as on any disconnect. The limit is for one frame, not for a send: an app that
@@ -472,7 +444,7 @@ back for `open` attribution.
 
 The cwd is read before that, through the gate (`conn::spawn_cwd`; the gate is
 in *Docs & file watching*), because a cwd on a volume that is gone would block
-the spawn (#279). An `inherit_cwd_from` reads the source terminal's live cwd
+the spawn. An `inherit_cwd_from` reads the source terminal's live cwd
 (`PathFs::pid_cwd` of its foreground process-group leader, keyed by the pid),
 and an explicit `cwd` wins over it. Then that cwd is checked with
 `PathFs::is_dir`, keyed by the cwd path. A cwd that is not a directory, or a
@@ -494,7 +466,7 @@ honest signals are sourced (the poll gives `TermProc`, the pump `Bell` and `Exit
   the basename of its argv[0] (`sysctl(KERN_PROCARGS2)`, macOS; a login
   shell's `-` dropped, so `-zsh` is `zsh`), push only when the name *changes*.
   argv[0] is not resolved through a symlink, so Claude Code's `claude` link is
-  `claude`, not its version file (#349). When argv is unreadable (another
+  `claude`, not its version file. When argv is unreadable (another
   user's process gives `EINVAL`), the name is the `proc_pidpath` basename.
   This becomes the card's title, and the doc owner chip shows it.
 - **`Bell`** — a `0x07` outside an escape string, debounced to one per ~250 ms;
@@ -527,7 +499,7 @@ and a held input is then not written.
 child is its own group leader, so a SIGHUP lets a shell exit cleanly as on a
 terminal close.
 
-The same poll records the terminal's folder (issue #345, spec 2611.0007).
+The same poll records the terminal's folder (spec 2611.0007).
 When the foreground pid changes (and once for the first pid), it reads that
 pid's cwd on the gate and stores it as `last_cwd` in the term's record, in the
 `term_records` table of its own board (`Daemon::note_cwd`). An idle terminal
@@ -540,7 +512,7 @@ or not, on whichever board has it; an exit with `code: Some(0)` deletes it; any
 other exit keeps it for the dead card; a spawn with `succeeds` takes the record
 of the persisted id from its own board when that id is not live, and with no
 `cwd` and no `inherit_cwd_from` of its own starts in that record's folder
-(`Daemon::succeeded_cwd`, issue #412).
+(`Daemon::succeeded_cwd`).
 
 **A terminal's report** (spec 2611.0009). A `Report` from a cli names a
 terminal and `blocked`, `done` or `clear`, with an optional text (capped at 280
@@ -588,8 +560,7 @@ only. `Daemon::report` ties it to a holder with `Holder::resolve` (pure), which
   board's frames only.
 
 Each change and its push happen under the `reports` lock, so one terminal's
-frames keep their order. `reports` is taken before `app`; `boards` and `terms`
-are never taken while it is held.
+frames keep their order.
 
 A `Bell` carries the board its terminal is filed under, read from
 `term_boards` by the pump, and an `Exit` the board that `Daemon::term_ended`
@@ -627,7 +598,7 @@ saved, and offered by the next restore. A set with the stored command does not
 save; every other change does.
 
 The app's skip (spec 2611.0015) is a `Resume` with no `cmd` on the app
-session: `Daemon::skip_resume` drops the command by the typed-input rule, so
+session (no app caller since spec 2612.0003; the route stays on the wire): `Daemon::skip_resume` drops the command by the typed-input rule, so
 only a command with no holder goes, and one an agent set since the restore is
 kept. A `Resume` with a `cmd` from the app is ignored. Each change of a live
 terminal's stored command — a new or different set, and a clear, the poll's
@@ -664,7 +635,7 @@ told the app, from a look, a `DocRefresh`, a `DataFile` or the tell of a board
 made active, so it can repeat an `mtime_ms`; it covers open docs and their data
 files only. `tarmac wait --changed` never connects and adds no watch: it stats
 its path in one helper process, the same binary run with an internal argument,
-which writes a line for each sample on a pipe (#361). The CLI hands the path on
+which writes a line for each sample on a pipe. The CLI hands the path on
 as typed and does no path work itself, not even making it absolute, which reads
 the cwd. So on a volume that does not answer, where a stat blocks
 uninterruptibly for minutes, `--timeout` and Ctrl-C still end the wait. The
@@ -678,9 +649,9 @@ daemon looks:
 - `BURST` (100 ms) after a wake of the watcher (`docs::watch_loop`), and
   again `BURST` after it while wakes keep coming: a save shorter than `BURST`
   is read when it is done, and a file that keeps changing is read each
-  `BURST` while it does (#258);
+  `BURST` while it does;
 - after each call of the watcher thread to notify, which wakes `watch_loop`
-  whether the call succeeded or not (see #253 below): the watch of an open,
+  whether the call succeeded or not (see below): the watch of an open,
   the unwatch of a close or a `BoardDelete`, the watch or unwatch of a data
   file's directory. An open, or a `DataFile`, that watched also looks itself
   once it has registered the doc or the name. Any other open of a doc that is new
@@ -722,7 +693,7 @@ covered: a `FileEvent` that was queued for an app whose connection then
 closed before it was written. It is not held, and an app that connects again
 with its cards in place keeps the old content until the next change or `↻`.
 
-A doc can name a **data file** (`DataFile`, #311): a file in the doc's own
+A doc can name a **data file** (`DataFile`): a file in the doc's own
 directory or in one under it, at any depth (2611.0005), judged on the bytes of
 the path as given — `docs::is_under` follows no link, works nothing out (a
 `.`, `..` or empty component is refused, as `Path` would drop the first and
@@ -782,7 +753,7 @@ with no `boards` lock held, gives the reading to its caller under that lock,
 and runs one at a time: an older reading must not be applied after a newer
 one. Nothing is pushed from inside it.
 
-A file that is not read in time (`reader::PathGate`, #259) — a stat on a
+A file that is not read in time (`reader::PathGate`) — a stat on a
 network volume that is gone — is not in the reading: that doc gets no
 `FileEvent` from that look, and the other docs, a connect, a board switch and a
 `DocRefresh` still answer. The look waits at most twice `READ_LIMIT` (1 s),
@@ -799,7 +770,7 @@ entry and does not wait. A stat cannot be stopped, so a caller that stops
 waiting leaves its call on its thread. A call that is left is out once it has
 had a full limit: its caller's, or, for an open that waited for an earlier
 call first, a limit from the call's own start, so a slow call is not taken
-for a dead one (#280). A read of a look's batch has the batch's limit: one
+for a dead one. A read of a look's batch has the batch's limit: one
 that the batch started just before its deadline is out as soon as the batch
 leaves it, as before. An open or a look that comes to an out key gets `Out`
 at once until the call returns, and an open that was waiting for the call
@@ -847,7 +818,7 @@ directory** (non-recursive) of every registered doc — editors and agents
 replace files atomically, so a watch on the inode misses rewrites. It has no
 debouncer: `notify-debouncer-full` 0.7 gives a path's events only when they
 have stopped for its timeout, so a file written with shorter gaps got no
-`FileEvent` until the writes stopped (#258). `watch_loop` spaces the looks.
+`FileEvent` until the writes stopped. `watch_loop` spaces the looks.
 
 The watch set is one per daemon, not per board. The daemon counts the
 registered docs in each directory (`Daemon.doc_counts`), one for each board
@@ -896,9 +867,7 @@ need a new watch fail at their limit, and every other open, close and look
 goes on.
 
 A `watch` or `unwatch` that changes the watched paths restarts the FSEvents
-stream. Under notify 8.2 the restart lost the events that the stream had
-not delivered yet, of any watched file (#253); notify 9 starts the new
-stream at the last event the old one delivered. The watcher thread still
+stream. The watcher thread
 wakes `watch_loop` after each call of the source, whether it succeeded or
 not. `open_doc` also looks itself when its watch ran, since only that look
 is sure to come after the doc is registered.
@@ -906,7 +875,7 @@ What is left of the gap: a change made after that look and before the new
 stream delivers is seen at the next look.
 
 `delete_board` takes the board's docs off the counts; the thread drops the
-watch of each directory that is left with none (#249) and wakes a look.
+watch of each directory that is left with none and wakes a look.
 `watch_loop`'s one permit folds the wakes of many unwatches into one look, or
 two. Its one caller, the `BoardDelete` handler, also sends the active board
 next, and that send looks at the docs of every board
@@ -1014,12 +983,8 @@ consumer channels by the commit that added them
   the full commit hash. The script downloads this one. A commit whose tip run
   skipped the build — one that changed nothing that ships — has no file.
 
-**Why a commit and not a version.** Ghostty's README says libghostty has no
-version yet, and no tagged release publishes the library. The latest tag,
-`v1.3.1` (2026-03-13), predates the terminal, render-state, mouse and selection
-headers: of the 69 `ghostty_*` functions `TarmacTerm` calls, its headers declare
-13, all key encoding (counted 2026-10-02). The headers call the C API not yet
-stable, with breaking changes expected. So the pin is one commit on `main`:
+**Why a commit and not a version.** libghostty has no version and its C API is
+unstable, so the pin is a commit. It is one commit on `main`:
 `GHOSTTY_COMMIT` and `GHOSTTY_VT_SHA256` in the script move together, a bump can
 break `TarmacTerm`, and one is to be followed by `make test` and a live
 `make qa`. No bump has happened yet.
@@ -1046,21 +1011,9 @@ signature here was checked with a plain Ed25519 verification, not with that
 command. A bump replaces the signature file, or removes it when the new pin's
 signature is no longer published.
 
-**How long the file stays.** No retention period was found in Ghostty's README,
-`PACKAGING.md`, workflow or release notes. Observed on 2026-10-02: of 18
-sampled commits that got a tip build between 2026-04-06 and 2026-09-30, all 18
-still served the zip, the first one ever published among them. If the pinned
-file goes, a machine that already holds `app/Vendor/` keeps building; a fresh
-checkout does not, and CI only until its cache entry is evicted (seven days
-unused) or the script changes.
-
-**What would replace the download** — none of it done
-([*Known shortfalls*](#known-shortfalls)): mirroring the same zip, which keeps the hash;
-building it, since Ghostty publishes `libghostty-vt-source.tar.gz` at the same
-per-commit address and its workflow runs
-`zig build -Demit-lib-vt -Doptimize=ReleaseFast` in its Nix dev shell (Zig
-0.16.0 at this pin) — Tarmac has never built it that way; or pinning a tag once
-a Ghostty release publishes libghostty-vt.
+**How long the file stays.** Retention is undocumented; a fresh checkout needs
+the pinned file or a mirror. Ways out: mirror the zip, build from
+`libghostty-vt-source.tar.gz`, or pin a tag.
 
 ### The daemon link
 
@@ -1138,7 +1091,7 @@ there. So the app keeps a record of its own beside `tarmacd.log`:
 - **`tarmac.card.pending_events.over_limit`** (`WARN`): one line when the
   pending events of one HTML card go over 1,000 (`HTMLCardSession.pendingLimit`).
   A card gives it once at most between two sample lines, so a card that goes
-  over in each turn of the main loop cannot fill the file (#331). The sample
+  over in each turn of the main loop cannot fill the file. The sample
   line's `tarmac.card.pending_events.over_limit.times` is how many times the
   HTML cards went over the limit since the sample before, 0 for none.
 - **Growth.** Before each append, not only at launch, a file over 1 MiB moves
@@ -1350,8 +1303,7 @@ A `TermReport` shows a **report chip** before the bell dot: `report · <age>`
 (`<1m`, `Nm`, `Nh`, `Nd`), amber for `blocked`, `Theme.ok` green for `done`,
 read again every 30 s (`ReportChip`, `TarmacKit`). It is the doc card's owner
 chip form (`ChipView`: mono, a 1 px border, no fill); a read report keeps the
-kind's colour on its border and its text goes faint. It has no tool tip
-(#422): the edge pill and the inbox quote the text in `“”`, as a claim of
+kind's colour on its border and its text goes faint. It has no tool tip: the edge pill and the inbox quote the text in `“”`, as a claim of
 whatever process sent it. The app sends `Input.typed`
 for the user's own input only, so a hover report or an engine reply never reads
 it. A dead card drops its report (`holdOpen`), and a lost connection clears
@@ -1386,16 +1338,10 @@ one recorded command for each terminal (`TerminalSession.recordedResume`,
 `RecordedResume`): from each restore's `term_records`, live terminals included,
 and from each `term_resume` push. Every value passes `ResumeCommand.check`.
 
-A dead card whose
-board's latest restore has a record with a folder or a command, or that died
-of its own exit while the app ran (issue #412), shows a
-strip of `reopen here  ⏎` and `in <folder>` (`DeadCardOffer`; it names no
-command, spec 2612.0003 D12); a press on it, or Return while the dead card holds the keys,
-replaces it in place with a cold spawn in that folder that succeeds the dead id
-and resumes the dead id's recorded command, if any (none for a card that ended
-in this run: the daemon dropped it at the terminal's end). A card lost to a
-daemon restart does not wait for this: it reopens by itself (*Restore and
-reconnect*). `↻` means refresh only: no resume or reopen text uses
+A dead card with a record, or one that died of its own exit while the app ran,
+shows a strip of `reopen here  ⏎` and `in <folder>` (`DeadCardOffer`; it names
+no command, spec 2612.0003 D12) (see *Restore and reconnect*, *The records*).
+`↻` means refresh only: no resume or reopen text uses
 it. The `resuming…` line and the strip are one view (`OfferStripView`), a sibling of its card in the card layer,
 stacked just above it, so it is drawn at full opacity on a dimmed dead card,
 and it wraps inside the card's width. It takes the chip metrics (`ChipMetrics`)
@@ -1640,7 +1586,7 @@ browser.
 - **Live reload.** A `FileEvent` with a new mtime changes `?v=` and reloads the
   document — its JS state is lost, its console kept; an unchanged mtime reloads
   nothing.
-- **Data file** (#311). A document names one JSON file with
+- **Data file**. A document names one JSON file with
   `<meta name="tarmac-data">`, and each change of that file reaches the loaded
   document with no reload. The shim puts the name in its `ready` (`data`,
   null for none; left out, with a console line, when it alone would take the
@@ -1671,7 +1617,7 @@ browser.
   so a page's own `window.tarmac` is kept) and dispatches `tarmac:data`. A
   failed read is one console line, `tarmac-data: <path>: <reason>`, not
   written twice in a row.
-- **Events** (#326). `tarmac push` gives a loaded document one value at a
+- **Events**. `tarmac push` gives a loaded document one value at a
   time, in order, with no file and no reload. A `doc_event` goes, on every
   built board, to the doc's card with an HTML body (a markdown card takes
   nothing). `HTMLCardSession.event` keeps the text only when the card heard
@@ -1760,7 +1706,7 @@ view; `KeyLadder` says which ones the app takes, in this order:
    Then plain `Return` on a terminal (spec 2611.0011): a repeat while a
    reopen offer shows is dropped (`.swallow`); else on a dead terminal with a
    reopen offer it reopens it (`.reopenDead`), unless the card ended in this
-   run less than 1 s ago (`.reopenArming`, dropped; issue #412). A repeat is
+   run less than 1 s ago (`.reopenArming`, dropped). A repeat is
    decided first (`NSEvent.isARepeat`), so a held key reopens once. A resuming
    card has no rung and no latch (spec 2612.0003): its `Return` passes
    through, and the card's guard drops it.
@@ -1811,7 +1757,7 @@ cards coloured by signal, click to re-centre), the inbox panel, toasts (at
 most three, 7 s each, stacked upward from 8 points above the minimap, so the
 two never overlap — `ToastStackLayout`), and the switcher. A first-visit
 restore with cold spawns shows a **`restored` toast** (`RestoreToast`, spec
-2612.0003 D6; it replaced issue #358's restore card): it takes no key and no
+2612.0003 D6): it takes no key and no
 click, and its lines are below (*Restore and reconnect*). A 27-point status bar sits below
 the board: `attached` or the link's reason, and the card count. The window
 title names the active board.
@@ -1827,7 +1773,7 @@ scalars count the rendered text; `InlineTextLabel` draws it), an exit pill reads
 `exited`; blocked and bell are amber, done `Theme.ok`, exit
 `Theme.consoleError`, and the minimap uses the same colours.
 
-At most 10 pills show (`OffscreenHintLayout.maxPills`, `select`, issue #373),
+At most 10 pills show (`OffscreenHintLayout.maxPills`, `select`),
 chosen before they are placed: the highest rank first, then the newest
 signal, then the higher `z`, then card order. The chosen pills keep card
 order. A report's time is its `at_ms`, on the daemon's clock; a bell's and an
@@ -1839,21 +1785,21 @@ than the pills show. No pill counts the rest: the inbox lists every signal.
 
 A pill keeps clear of the visible cards and of the corner chrome drawn over
 it — the zoom control, the minimap and the shown toasts
-(`OverlayStack.pillChrome`; `OffscreenHintLayout.stackPills`, issue #365): it
+(`OverlayStack.pillChrome`; `OffscreenHintLayout.stackPills`): it
 moves along its edge to the nearest free gap; in the first placing, a bottom
 pill tries the nearest one on its left first. An edge that still leaves a pill
 under the chrome is placed again from its far end, stacking toward its start,
 each pill starting where the first placing put it and moving to the nearest
 free gap on either side (so a bottom pill may move right). Each edge is
 placed that way twice: once with the last free gap of the band cut one pill
-length short, and once with it running to the band's end (issue #375). The full last gap holds a pill the short one cannot, but it can also let
+length short, and once with it running to the band's end. The full last gap holds a pill the short one cannot, but it can also let
 an early pill take it and push its siblings off the view. Of the up to four
 placings (forward and backward, short and full, in that order), a later one
 replaces the best so far only when it leaves fewer pills covered, by the
 chrome or by a card, pushes no more past the view's margins and leaves no
 more fully off the view; a tie keeps the earlier one. A pill that finds no
 free gap is left where it wanted to be; if that is on a card, it is drawn under
-the cards (#126): cards win. A pill left under the chrome but clear of every
+the cards: cards win. A pill left under the chrome but clear of every
 card is drawn over the cards and under the chrome.
 
 A click on a pill (a `PressControl`, pointing-hand cursor) jumps to its card as
@@ -1915,6 +1861,15 @@ state every 50 ms, since its keyUp never arrives while `⌘` is held. The app
 menu carries *Warn Before Quitting (⌘Q)*, on by default and saved in
 `app-prefs.json` in the config directory (`AppPrefs`, below); a file that
 cannot be read means the guard is on.
+
+**The red button hides the window** (`WindowCloseHider`): terminals keep
+running, and the window returns on the next activation or Dock click, once per
+close. `⌘Q` stays guarded while it is hidden.
+
+Quitting sends nothing but the flushed layout. The daemon and its terminals
+outlive the app.
+
+### Settings
 
 **Fonts and the Settings window** (`FontSettings`, `SettingsWindowController`).
 *Settings…* (`⌘,`) in the app menu opens one window. A sidebar lists its
@@ -2019,18 +1974,9 @@ the last two, and never to `TARMAC_CONFIG_DIR` (`ChannelPaths.configDir`).
 `make run` pins it to `<worktree>/.dev/config`.
 Only the app uses it.
 
-`app-prefs.json` is there too (issue #220). Up to release 0.16.0 that file
-was beside the daemon socket. At launch, when the config directory has no
-`app-prefs.json` and there is one beside the socket, its bytes are copied
-(`AppPrefs.migrate`), and the config directory is made for it. The file in
-the config directory wins when both exist, also when it is damaged. A copy
-that fails is logged: the standard settings are then in effect, and the old
-file is not read.
-
-The old file is not removed and is not written again, so an older build that
-is started again has the settings as they were at the first launch of a
-build with the move. A change that is made in the older build stays in the
-old file: a build with the move that has its own file does not read it.
+`app-prefs.json` is there too. At launch, when the config directory has no
+`app-prefs.json` and one sits beside the socket, it is copied once
+(`AppPrefs.migrate`); the old file is never written again.
 
 One launch keeps the file beside the socket: one that pins `TARMAC_SOCKET`
 and not `TARMAC_CONFIG_DIR` (`ChannelPaths.prefsDir`). It is taken as a
@@ -2133,13 +2079,6 @@ of the card's scroll thumb, which stays at the body's right edge over the
 sidebar. A narrow card's overlay ends 1 px clear of the thumb on either side
 (`DocSidebar.thumbClear`, 15 from the card's edge).
 
-**The red button hides the window** (`WindowCloseHider`): terminals keep
-running, and the window returns on the next activation or Dock click, once per
-close. `⌘Q` stays guarded while it is hidden.
-
-Quitting sends nothing but the flushed layout. The daemon and its terminals
-outlive the app.
-
 ### Layout persistence
 
 Any change to a board — a card's frame or stacking, the card set, the viewport —
@@ -2149,7 +2088,7 @@ neither lost nor delayed. Pending snapshots are flushed on a board switch, when
 the app resigns active, and at quit. A board is never persisted before its first
 restore, and a board that the daemon's `BoardList` no longer has owes none
 (`PendingPersists.keep`): the daemon ignores a `Layout` for a board it does not
-have, where it once filed it under the active board (#383). The snapshot
+have. The snapshot
 (`LayoutTiles`) carries `dock` (doc paths in open order),
 live terminal tiles with `x, y, w, h, z, term_id` (dead cards are left out), doc
 tiles with `loose` = not attached and the markdown card's sidebar choice
@@ -2199,12 +2138,12 @@ The daemon sends `Restore` for its active board on connect, and after every
   stays and the first successor is prime. On a reconnect in place the new
   prime takes the keyboard only if it was on a reopened terminal or on the
   board; on a switch `finishArrive` decides it. The viewport does not move. A
-  card that died of its own exit (#412) is never reopened by itself.
+  card that died of its own exit is never reopened by itself.
 - **The records.** The app keeps each restore's `term_records` for its board,
   on the first visit and on every later restore (spec 2611.0011, D11). After a
   later restore each dead card of that board gets the reopen offer its record
-  allows. A card that dies of its own exit gets one at once (issue #412,
-  `DeadCardOffer.make(record:endedHere:lastCwd:home:)`), and each later
+  allows. A card that dies of its own exit gets one at once
+  (`DeadCardOffer.make(record:endedHere:lastCwd:home:)`), and each later
   restore gives it again. Its strip shows the folder the app last saw, but
   the reopen sends no `cwd`: the daemon uses the folder of the record it
   succeeds, which is never older. It never offers a command: the daemon
@@ -2295,7 +2234,7 @@ focus (`active_element`: the card the keys reach; while the switcher or the
 inbox holds them, `card` is null and `overlay` and
 `returns_to` name the overlay and the card it gives them back to),
 per-terminal `cols`/`rows`/`proc`/`selection`/`scrollback_tail`/`cursor_row` (the
-cursor's row from the top of the scrollback, #380) (and,
+cursor's row from the top of the scrollback) (and,
 only while its guard holds, `resuming: true`, only when the card offers one,
 `reopen: true`, `resume_chip: <cmd>` while its header chip shows, and
 `secret_mark: <text>` while it waits for a password manager),
@@ -2356,32 +2295,13 @@ viewport.
 | **Red button / hide** | **Survive** — the app keeps running with its window hidden, and comes back on the next activation or Dock click | Untouched |
 | **Version-mismatch restart** (brew upgrade) | Cold-spawned on the new daemon, in their last folder (same as above). The app toasts the version change (`tarmacd restarted: <from> → <to>`) when a first-visit board has lost terminals; otherwise the existing reconnect toast is what the user sees | Restored from `state.json` via `Msg::Restore` on reconnect |
 
-Daemon-restart PTY re-parenting (true live-shell survival across a daemon
-restart) is designed but deliberately unbuilt; cold layout-only restore + the
-app-reconnect re-bind cover the common cases. See `docs/archive/m3/plan.md`
-decision 2.
-
 ---
 
 ## 7 · Milestones & status
 
-**Milestone names are historical labels, not a roadmap.** `M0`–`M3` and `v4` are
-*done*; they survive only as archived plans — the integration suites that once
-carried their names are subject-named
-(`tests/{daemon_basics,restore,honest_signals,boards}_integration.rs`). `v4c` is
-a **proposal that was never
-started**. Nothing named `M4`/`v5` exists. Since the v4 milestones ended, work is
-tracked per GitHub issue (see [`workflow.md`](workflow.md)), not by milestone.
-
 ### Shipped milestones (all closed)
 
-| Milestone | Closed | What it delivered |
-| --- | --- | --- |
-| **M0** | 2026-06 | Walking skeleton: daemon + CLI + app over the v1 wire; `tarmac open`, ptys, file watching. |
-| **M1** | 2026-06 | Doc states + layout: additive doc-entry keys (repo/color/read/timestamps), normative dock order, desk tiles, `doc_read`/`layout`. |
-| **v4 whiteboard** (Phases 0–5b) | 2026-06 | Slot grid → one infinite board: Breeze theme, world-space card frames + persisted viewport, gravity/provenance, wayfinding, terminal primacy, N terminal cards keyed by `term_id`. |
-| **M2** | 2026-06 | Honest signals (absorbed as v4 Phase 3.5): `TermProc`, `Bell`, exit codes as new daemon→app types. |
-| **M3** | 2026-06-15 | Strips = boards: N named boards, the `⌘K` switcher, per-board restore, the session chip, an honest attached/detached signal, board rename/delete, reconnect re-bind. P5 shipped a simplified "two honest signals" session model (app-local chip + additive `BoardMeta.running` + `Restore.live_terms`, no new session struct). |
+Milestone plans: `archive/`.
 
 ### After the milestones (issue-tracked, on `main`)
 
@@ -2390,27 +2310,7 @@ rebuilt twice. First from Swift/AppKit + SwiftTerm onto Tauri 2 + React +
 xterm.js (#27, 2026-06-29); then from Tauri onto the native Swift/AppKit app of
 [§4](#4--the-app-tarmacapp)
 ([`designs/2610.0001_native_swift_ui.md`](designs/2610.0001_native_swift_ui.md),
-2026-10). A HISTORICAL doc can therefore describe either of two apps that no
-longer exist: anything naming `desktop/`, Tauri, React, xterm.js or Vitest is
-the Tauri app, and anything naming `SwiftTerm`, `ShelfView` or `PeekPanel` is
-the pre-Tauri Swift app. The current package shares `app/Sources/` and some file
-names (`DocWebView`, `BoardView`) with that older Swift app, so judge a doc by
-its banner and date, never by a `.swift` path in it.
-
-Also shipped since M3, none of it covered by a milestone plan: per-channel
-socket + state namespacing, the notarized-`.dmg` / Homebrew-cask release
-pipeline, daemon auto-restart on version mismatch, `TermClose` / `DocClose`
-teardown, `⌘W` close + the `ESC` focus ladder, full edge/corner resize, `⌘T` cwd
-inheritance, OS-browser card links, sandboxed HTML cards, on-demand doc refresh
-and scrollback replay, the `⌘Q` guard, and the `tarmac dev` QA driver. Each has
-a record in [`designs/`](designs) or `.blueprint/specs/`.
-
-Three surfaces were **removed** after M3 and no longer exist despite older docs
-describing them: the **shelf** (parked/unplaced doc chips — `⌘W` now just removes
-the doc card), the terminal **dock pane** (#74), and **peek (`⌘P`)**. All three
-were deliberate; see [*Removed on purpose*](#removed-on-purpose). Peek leaves residue: `DocRead`
-is still routed by the daemon but has **no caller in the app**, so the persisted
-per-doc `read` flag is never set.
+2026-10).
 
 ### Not built
 
@@ -2499,7 +2399,6 @@ An agent finding them referenced in `docs/archive/` is reading history:
 ### Known shortfalls
 
 Known shortfalls of the native app, each with the file a fix would start in.
-Verified against the code on 2026-10-02.
 
 - **OSC 52 clipboard writes are ignored.** `TerminalView.onClipboardWrite` is
   left unset on purpose — a program may not overwrite the user's clipboard — so
@@ -2610,7 +2509,3 @@ works" and "this is how someone once planned it".
   [`archive/v4/migration-plan.md`](archive/v4/migration-plan.md) — closed
   milestone records. **HISTORICAL — the pre-Tauri Swift app; do not cite as
   current.**
-
-The original v3/v4 design handoff (README + mocks + chat transcripts) is
-preserved in git history; its still-relevant details were absorbed into the
-cribs and this document.

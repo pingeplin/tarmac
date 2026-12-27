@@ -1,4 +1,4 @@
-# Tarmac wire protocol — v1 (M0 + M1 subsets)
+# Tarmac wire protocol — v1
 
 > **Doc status: ACTIVE** — normative, and gated by the conformance vectors at
 > the bottom. If this page and the code disagree, one of them is a bug. Docs
@@ -10,10 +10,6 @@ are mandatory tests in both codecs — Rust
 (`core/crates/tarmac-protocol/src/tests.rs`) and Swift
 (`app/Tests/TarmacKitTests/ConformanceTests.swift`). Unknown message *types*
 received by any party are ignored (log and continue), not fatal.
-
-The *M1 subset* section below is purely additive to M0: new optional keys on
-existing messages and new app→daemon types. The version stays `v:1`; M0 parties
-remain correct under the mandatory ignore-unknown rules.
 
 ## Transport
 
@@ -47,9 +43,8 @@ connection).
 - Optional fields are msgpack nil; encoders may omit them instead, and decoders treat
   a missing key as nil.
 
-Implementation note (Rust): serde internally-tagged enums combined with byte fields
-have known pitfalls; encoding via `rmpv::Value` or a hand-rolled codec is fine as
-long as the rules above hold.
+Implementation note (Rust): the encoder is `rmp_serde::to_vec_named`; plain
+`to_vec` writes arrays and breaks the map rule.
 
 Implementation note (Swift): the app's codec is hand-written (`MsgPack` and
 `Message` in `TarmacKit`). Beyond these rules its encoder is pinned to the bytes
@@ -108,8 +103,6 @@ a second frame.
   hung volume cannot hang it. The daemon refuses a non-absolute path,
   canonicalizes it, and owns every error text, which the CLI prints as
   `tarmac: {msg}`. On `ack` the CLI prints `opened` with the path it sent.
-- v4 Phase 3 adds an OPTIONAL `term_id` to `open` (see *v4 Phase 3 additive
-  keys*); the CLI sets it from `TARMAC_TERM_ID` when run inside a tarmac pty.
 - The file must exist; otherwise `err`.
 - Daemon effects: upsert doc-registry entry `{path, via:"cli", last_changed_ms:nil}`;
   start watching the file (see *File watching*); push `doc_opened` to the connected
@@ -121,12 +114,9 @@ a second frame.
 M0 supports a single app connection; a newly connecting app replaces the previous
 one (the old connection is closed).
 
-Immediately after `hello_ok`, daemon sends:
+After `hello_ok` the daemon sends `board_list`, then the active board's `restore`:
 
     {t:"restore", docs:[{path, via:"cli"|"user", last_changed_ms:<uint ms-epoch>|nil}, ...]}
-
-(M1 extends this message — doc entries gain keys, `docs[]` order becomes normative,
-and a `tiles` key is added; see *M1 subset*.)
 
 app → daemon:
 
@@ -159,7 +149,7 @@ daemon → app:
                                               `board_id`: see A terminal's report
     {t:"doc_opened", path, via:"cli"|"user"}  — M1 adds the rest of the doc entry; see M1 subset
     {t:"file_event", path, mtime_ms:<uint>} — see File watching
-    {t:"doc_event", path, data}             — see Events for a loaded HTML card
+    {t:"doc_event", path, value}            — see Events for a loaded HTML card
     {t:"term_report", term_id, ...}         — see A terminal's report
     {t:"term_resume", term_id, cmd?}        — see Resuming after a restart
     {t:"term_new", req_id, cmd, cwd, term_id?, board_id}
@@ -180,8 +170,7 @@ board, and each data file that one of them reads (`data_file`), and sends a
 `file_event` for each file that differs — in mtime, length or
 inode — from what the daemon last saw for that board and doc. So `mtime_ms` can be
 the one of the `file_event` before. From the watcher: at most one `file_event` for
-a doc per 100 ms. If the file is deleted, stop emitting until the path exists again
-(M0 has no doc_removed message).
+a doc per 100 ms. If the file is deleted, stop emitting until the path exists again.
 
 A `file_event` is sent for a doc of the **active** board only. A change made while
 the doc's board is in the background is reported when that board becomes active:
@@ -198,14 +187,10 @@ loses the change. A change made while the daemon is not running is not reported.
 
 ## M1 subset (doc states & layout)
 
-Everything here follows the M0 encoding rules: maps with string keys, `"t"` tag,
-unknown types/keys ignored, optional = nil-or-omitted, missing key = nil.
-
 ### Doc entry
 
 One map shape, used in two places: nested in `restore.docs[]`, and flattened into
-`doc_opened` (entry keys at top level beside `"t"`). M0 senders omit the new keys;
-decoders apply the defaults below, so every M0 frame still decodes.
+`doc_opened` (entry keys at top level beside `"t"`).
 
 | key | type | missing ⇒ | semantics |
 |---|---|---|---|
@@ -214,7 +199,7 @@ decoders apply the defaults below, so every M0 frame still decodes.
 | `repo` | string \| nil | nil | repo display name = basename of `repo_root`; nil when the doc is not inside a git repo (the app then falls back to the parent directory's basename, exactly as in M0) |
 | `repo_root` | string \| nil | nil | absolute path of the enclosing git repo root; the grouping identity — two distinct repos both named `api` group separately |
 | `repo_color` | uint 0–3 \| nil | nil | daemon-computed palette index (algorithm below); nil iff `repo` is nil (the app then shows no repo dot) |
-| `read` | bool | true | false ⇔ unread (a cli open clears it; `doc_read` sets it). Not an optional: M1 encoders always write true/false, never nil; a missing key means true so entries from M0-era daemons never render an unread dot |
+| `read` | bool | true | false ⇔ unread (a cli open clears it; `doc_read` sets it). Not an optional: encoders always write true/false, never nil; a missing key means true |
 | `last_changed_ms` | uint \| nil | nil | unchanged from M0: mtime_ms of the last observed file change |
 | `last_opened_ms` | uint \| nil | nil | wall-clock ms-epoch of the most recent open (cli or user); M1 daemons always send it (registration is an open) |
 | `term_id` | string \| nil | nil | **v4 Phase 3, additive**: the term that opened the doc (provenance + gravity owner). The daemon sets it from the `open` message's `term_id` (the CLI reads `TARMAC_TERM_ID` from its pty env); a re-open carrying the `term_id` of a live terminal updates the owner, any other leaves it. Persisted; carried in both `restore.docs[]` and `doc_opened` |
@@ -247,11 +232,9 @@ its own keys (`term_id`, splits, per-strip arrays) under this rule.
 
     {t:"restore", docs:[<doc entry>, ...], tiles:[<tile>, ...]}
 
-- `docs[]` order is now normative: it **is** the dock order (insertion order — M0
-  left HashMap order undefined).
-- `tiles[]` is the persisted desk tile order, in slot order. M1 daemons always
-  include exactly one `{kind:"term"}` tile. A missing or empty `tiles` means
-  `[{kind:"term"}]` (terminal only).
+- `docs[]` order is the board's doc insertion order.
+- `tiles[]` always holds at least one term tile; a missing/empty `tiles` means
+  `[{kind:"term"}]`.
 
 A daemon restart followed by an app connect MUST produce a `restore`
 indistinguishable from one without the restart (registry + dock order + tile order
@@ -274,29 +257,30 @@ open arrives as `via:"cli", read:false` with a fresh `last_opened_ms`).
 Sets the doc's `read := true`. Idempotent — a sender may repeat it freely. A path
 not in the registry is ignored.
 
+    {t:"doc_close", path}
+
+Forgets the doc on the active board: the daemon removes it from the registry and
+the dock order, and stops counting its watch and its data file's. Idempotent: a
+path that is not a doc of the active board is ignored.
+
     {t:"layout", dock:[<path>, ...], tiles:[<tile>, ...]}
 
-Full layout snapshot, last-writer-wins; the app sends it after every committed pin,
-unpin, and tile swap. `dock` is the complete dock order even though no M1 gesture
-reorders the dock (shape stability for later dock drag). Daemon merge rules: paths
+Full layout snapshot, last-writer-wins; the app sends it after every committed card
+change; `dock` is the board's doc order. Daemon merge rules: paths
 not in the registry are ignored; registered docs missing from `dock` keep their
 previous relative order, appended at the end (so an open racing a snapshot converges
 on insertion order).
 
-## v4 board additive keys
+## Card geometry and viewport
 
-The v4 "whiteboard" model (docs/archive/v4/migration-plan.md Phase 2; docs/archive/v4/visual-crib.md
-§9) makes each strip an infinite canvas: cards carry a world-space frame and the
-viewport (pan + zoom) is persisted. These are **additive** under the M0 encoding
-rules — new OPTIONAL keys, missing ⇒ nil, unknown keys still ignored — so all 7
-vectors above and every M1 frame decode unchanged (a tile with no geometry and a
-`layout`/`restore` with no `board` are exactly the M1 shapes).
+Each strip is an infinite canvas: cards carry a world-space frame and the
+viewport (pan + zoom) is persisted. A tile with no geometry and a
+`layout`/`restore` with no `board` are exactly the M1 shapes.
 
 ### Tile (extended)
 
 The tile gains an optional world-space card frame and stacking order. `kind` stays
-required; `path` and the new keys are all optional (missing ⇒ nil). Receivers still
-skip unknown `kind`s and ignore unknown keys.
+required; `path` and the new keys are all optional (missing ⇒ nil).
 
 | key | type | missing ⇒ | semantics |
 |---|---|---|---|
@@ -307,20 +291,19 @@ skip unknown `kind`s and ignore unknown keys.
 | `w` | float \| nil | nil | world-space width |
 | `h` | float \| nil | nil | world-space height |
 | `z` | int \| nil | nil | stacking order (z-index) |
-| `term_id` | string \| nil | nil | **v4 Phase 5b, additive**: the terminal tile this card belongs to. The board holds N terminal cards (one per pty), each persisting its own position; the daemon keys them by `term_id`. Absent on doc tiles and on legacy single-terminal layouts |
+| `term_id` | string \| nil | nil | the terminal tile this card belongs to. The board holds N terminal cards (one per pty), each persisting its own position; the daemon keys them by `term_id`. Absent on doc tiles and on legacy single-terminal layouts |
 
 A tile without `x/y/w/h/z` behaves exactly as an M1 tile (the app falls back to grid
 placement).
 
-**v4 Phase 5b — multiple terminal tiles.** A `layout`/`restore` may carry more than
+**Multiple terminal tiles.** A `layout`/`restore` may carry more than
 one `{kind:"term"}` tile, each with a distinct `term_id` (e.g. `{kind:"term", x, y,
 w, h, z, term_id}`). `Registry::set_tiles` keeps every terminal tile with a distinct
 `term_id`; a `term_id`-less term tile is the legacy single-terminal slot, kept once;
 a duplicate `term_id` is dropped. An empty / term-less layout still gets one default
-`{kind:"term"}` tile, so the board is never term-less. The wire is byte-identical to
-pre-5b when no `term_id` is present (additive guarantee). On restart the daemon's ptys
-are gone, so the app respawns fresh shells into the persisted positions (live-session
-restore is a later milestone); doc provenance re-anchors best-effort.
+`{kind:"term"}` tile, so the board is never term-less. On restart the daemon's ptys
+are gone, so the app respawns fresh shells into the persisted positions; doc
+provenance re-anchors best-effort.
 
 ### `board` viewport
 
@@ -336,32 +319,24 @@ strip. The whole map is optional (missing ⇒ nil ⇒ the app uses a default vie
 | `board.cx` | float | — (required if `board` present) | viewport center x (world) |
 | `board.cy` | float | — (required if `board` present) | viewport center y (world) |
 
-Daemon behavior: the registry stores the per-strip viewport alongside the tiles;
-`persist.rs` round-trips `x,y,w,h,z` (carried on the persisted tiles) and `board`
-(`PersistedState` gains an optional `board`; `PersistedDoc` is unchanged). On a
-`layout`, `board` is last-writer-wins: a snapshot carrying one replaces the stored
-viewport, a snapshot omitting it leaves the stored viewport untouched. A daemon
-restart followed by an app connect MUST reproduce the same frames + viewport in
-`restore` (the existing restart-indistinguishability invariant, extended to the new
-keys).
+The daemon persists the tile geometry and `board`. On a `layout`, `board` is
+last-writer-wins: a snapshot carrying one replaces the stored viewport, a snapshot
+omitting it leaves the stored viewport untouched. A daemon restart followed by an
+app connect MUST reproduce the same frames + viewport in `restore`.
 
-## v4 Phase 3 additive keys
+## Provenance
 
-Phase 3 (docs/archive/v4/migration-plan.md Phase 3; docs/archive/v4/visual-crib.md §5/§6/§8)
-adds placement semantics — gravity, the shelf, and provenance edges. As with
-the board keys, these are **additive** under the M0 encoding rules: new OPTIONAL
-keys, missing ⇒ nil, unknown keys still ignored. All 8 conformance vectors and
-every M1 frame decode unchanged.
+These keys carry placement: gravity and provenance edges.
 
 ### Tile (extended again)
 
-The tile gains two optional flags. A tile without them behaves exactly as a
-Phase-2 tile (attached, on the board).
+The tile gains two optional flags. A tile without them is attached and on the
+board.
 
 | key | type | missing ⇒ | semantics |
 |---|---|---|---|
 | `loose` | bool \| nil | nil (⇒ attached) | gravity-detached flag: `true` ⇒ the user has moved this doc card, so it no longer follows its owner term card |
-| `shelf` | bool \| nil | nil (⇒ on board) | `true` ⇒ the doc is parked on the shelf rather than placed on the board. A shelf doc tile is `{kind:"doc", path, shelf:true}` with **no** `x/y/w/h` (and typically `loose:true`); `set_tiles` keeps it because it is a known-path doc tile, geometry or not |
+| `shelf` | bool \| nil | nil (⇒ on board) | legacy, from the removed shelf: the app drops a doc tile with `shelf:true` and never writes the key; the daemon stores the tile as it is |
 
 ### `open` (extended)
 
@@ -369,11 +344,11 @@ Phase-2 tile (attached, on the board).
 
 `term_id` (string \| nil; missing ⇒ nil) is the term that ran the open. The CLI
 reads it from the `TARMAC_TERM_ID` env var, which the daemon sets in every pty
-it spawns (`builder.env("TARMAC_TERM_ID", &term_id)`), so a `tarmac open` run
+it spawns, so a `tarmac open` run
 inside a tarmac terminal attributes itself to that terminal card. The app's own
 `open` arm passes `term_id` (or nil). The daemon stores it on the doc registry
 entry and surfaces it via the doc entry's `term_id` (above) in `doc_opened` and
-`restore`. `persist.rs` round-trips it (`PersistedDoc.term_id`, serde default).
+`restore`. The daemon persists it.
 
 A `term_id` that names no live terminal of the daemon is taken as nil: it names
 no board, a new doc gets no owner, and a doc that is open keeps the owner it has
@@ -381,32 +356,18 @@ no board, a new doc gets no owner, and a doc that is open keeps the owner it has
 runs now: the id of a dead card, which `term_records` still has, does not count,
 so a process that outlived its terminal opens a doc with no owner.
 
-### Doc entry (extended)
+## Terminal signals
 
-The doc entry's `term_id` (documented in the *Doc entry* table above) is the
-provenance owner — it rides on both `restore.docs[]` and `doc_opened`. The shelf
-membership and `loose` flag ride on the persisted **tiles**, not the doc entry,
-so there is no extra persist change for them beyond the tile keys.
-
-## M2 honest signals
-
-Phase 3.5 (docs/archive/v4/migration-plan.md Phase 3.5) surfaces the real terminal
-signals the wayfinding chrome is built around — foreground process name, the
-terminal bell, and exit. These are **new additive daemon→app message TYPES**, not
-new keys on existing messages: a receiver that does not recognize them ignores
-them under the unknown-type rule, so all 8 conformance vectors and every M1/v4
-frame decode unchanged. They carry no state through persist — they are live
-notifications about a running pty.
+These daemon→app message types carry the real terminal signals the wayfinding
+chrome is built around: the foreground process name, the terminal bell, and exit.
+They carry no state through persist — they are live notifications about a running
+pty.
 
     {t:"term_proc", term_id, name, pid:<int>|nil}   — daemon → app
 
 The current foreground process name on a terminal (the basename of the
-process-group leader's argv[0], less a login shell's leading `-`). The daemon
-polls the pty's controlling process group (`tcgetpgrp` via
-`MasterPty::process_group_leader`) and reads argv[0] (`sysctl(KERN_PROCARGS2)`
-on macOS), or, when argv is unreadable, the executable path (`proc_pidpath`);
-it pushes a `term_proc` only when the name **changes** (deduped; pushed once on the first resolve). The app sets
-the term card's header label to `name` (the honest "card title = process name").
+process-group leader's argv[0], less a login shell's leading `-`). Pushed once at
+first resolve and on each change of `name`.
 
 | key | type | missing ⇒ | semantics |
 |---|---|---|---|
@@ -428,10 +389,7 @@ or when it regains focus.
 | `term_id` | string (required) | — | the terminal that rang the bell |
 | `board_id` | string | unknown (an older daemon): the app uses its own index | the board the terminal is filed under (spec 2611.0013); `exit` carries it too, read before the daemon forgets the terminal |
 
-## M3 boards ("strips = boards")
-
-Five additive message types. A receiver that does not know them ignores them
-under the unknown-type rule, so every pre-M3 vector decodes unchanged.
+## Boards
 
     {t:"board_list", boards:[<board meta>, ...], active}   — daemon → app
     {t:"board_switch", board_id}                           — app → daemon
@@ -461,15 +419,13 @@ active, the daemon fixes `active` and sends the new active board's `restore`.
 
 ### Additive `board_id` keys on existing messages
 
-M3 scopes the pre-existing messages per board. Every one is optional with a
-missing⇒default decode, so a single-board sender that never sets them keeps the
-byte-identical wire:
+These keys scope the existing messages to a board. Each is optional:
 
 | message | key | missing ⇒ |
 |---|---|---|
 | `open` | `board_id` | the calling term's board, else the active board |
 | `layout` | `board_id` | the active board |
-| `spawn_term` | `board_id` | `board-0` / active |
+| `spawn_term` | `board_id` | the active board (also for an unknown id) |
 | `restore` | `board_id` | `board-0` — the daemon always stamps it so the app can bind a restore unambiguously across rapid switches |
 
 A `layout` whose `board_id` names a board the daemon does not have is ignored:
@@ -549,9 +505,7 @@ Terminate one terminal's pty so ⌘W can close a single terminal card. The daemo
 SIGHUPs the term's process group (reusing the board-delete kill path); the pump's
 wait thread then runs the normal teardown and pushes the usual `exit`. It also
 deletes the term's record (`term_records`, issue #345), live or not. A
-`term_close` for a `term_id` with no pty kills nothing. New **additive app→daemon
-type**: a receiver that does not know it ignores it under the unknown-type rule,
-so all existing vectors decode unchanged.
+`term_close` for a `term_id` with no pty kills nothing.
 
 | key | type | missing ⇒ | semantics |
 |---|---|---|---|
@@ -572,9 +526,7 @@ anything change" is answered by the receiver comparing values, which is what kee
 refresh of an unchanged file from reloading an HTML card. A `doc_refresh` for an
 unknown path, for a doc on a non-active board, or for a file that cannot be stat'd
 (deleted, unreadable) is a silent no-op: no push, no `err`. `path` must be the
-registry key — the daemon does not canonicalize it here. New **additive app→daemon
-type**: a receiver that does not know it ignores it under the unknown-type rule, so
-all existing vectors decode unchanged.
+registry key — the daemon does not canonicalize it here.
 
 | key | type | missing ⇒ | semantics |
 |---|---|---|---|
@@ -616,15 +568,7 @@ are refused; the doc's own directory may be hidden.
   `file_event`. A file that is gone pushes nothing and is a change when it is
   back. One change of a path gives one `file_event`, also when two docs name it
   or when it is a doc of the board too.
-- **The watch.** A file beside the doc needs no watch of its own: the doc's
-  directory is watched. For a file in a directory under it, the daemon resolves
-  that directory (links followed) and counts and watches the resolved directory,
-  as it does a doc's, for as long as the registration stands; the same name again
-  counts nothing more. A directory that resolves to the doc's own, out of the
-  doc's tree, or to a hidden name below it is not watched: each look still stats
-  the file. A directory that is not there, or cannot be watched, is tried again at
-  each change that the file system reports and at each `data_file` that names the
-  file again. A board in the background counts its watch too.
+- **The watch.** See [`architecture.md`](architecture.md), *Docs & file watching*.
 - **A board in the background** is not answered at once. Each `data_file` with a
   `file` starts from nothing seen, so when that board is made active a
   `file_event` for the data file follows its `restore`, if the file is there;
@@ -727,13 +671,9 @@ answer:
 - **The text.** The daemon caps `text` at 280 Unicode scalar values
   (`cap_report_text`: a longer text keeps 279 and gets `…`), and stores an empty
   `text` as no text. The cli caps it the same way before it sends.
-- **The holder.** The daemon reads the client's pid at accept (`LOCAL_PEEREPID`)
-  and walks its parent pids up to the terminal's PTY child. A terminal spawned
-  with a `cmd` has its PTY child as the holder. Else the chain member just below
-  the PTY child is the holder (the agent), or the shell itself when the caller's
-  parent is the shell (a report typed at the prompt). A caller that the walk
-  cannot place (re-parented, gone, or a failed read) falls back to the
-  terminal's foreground process-group leader; with none, the `err` above.
+- **The holder.** The daemon ties the caller to a process in the terminal
+  (see [`architecture.md`](architecture.md), *Terminal sessions*, the holder);
+  with none, the `err` above.
 - **The lifetime.** Each 750 ms poll removes the report, with a `term_report`
   that has no `kind`, when its holder is gone: an agent pid that exited or was
   reused; a shell holder or leader holder once another foreground leader is
@@ -965,12 +905,10 @@ does for ⌘T; the daemon spawns nothing by itself.
   (`err "the app did not answer"`); a request whose app connection ends, or is
   replaced, gets `err "the app went away"`. An answer whose `req_id` has no
   request waiting is ignored.
-- **`input.hold`.** A fresh pty is canonical until the shell's line editor
-  starts, and a canonical line holds at most 1024 bytes on macOS; the rest is
-  dropped with no error. So the daemon writes held bytes when the pty's
-  termios shows ICANON off. Bytes sent after a held input are written after
-  it. If the pty is still canonical after 10 s, the bytes are written when
-  they are at most 1000; a larger input is dropped and the app gets
+- **`input.hold`.** The daemon writes held bytes when the pty's termios shows
+  ICANON off. Bytes sent after a held input are written after it. If the pty is
+  still canonical after 10 s, the bytes are written when they are at most 1000;
+  a larger input is dropped and the app gets
   `err "input held for <term_id> dropped: the shell did not take keys"`. A
   terminal that ends first gets nothing.
 
@@ -1008,18 +946,14 @@ The daemon snapshots that one term's ring and replies with **exactly one**
 the ring is empty or the `term_id` is unknown — silence would leave the app
 holding live output behind a reply that never comes. The request neither reads nor
 sets the per-connection board-replay latch, so a board visited for the first time
-after a request still gets its one-time `output` replay. Both are new **additive
-types**: a receiver that does not know them ignores them under the unknown-type
-rule, so all existing vectors decode unchanged.
+after a request still gets its one-time `output` replay.
 
 `bytes` rides the msgpack **bin** family, exactly like `input`/`output`; the ring
 is capped at 256 KiB, well inside the 16 MiB frame limit, so the reply is never
 chunked. Receiving it is the app's single history source for that terminal: it
 discards whatever it was holding for the term and writes these bytes, then
-resumes live output. The app bounds that hold at 2 s: a daemon of the same version
-built before this change decodes `scrollback_request` as `Unknown` and never
-replies, so on the deadline the card releases what it held and degrades to
-live-only output rather than staying blank.
+resumes live output. An older daemon never replies, so the app stops holding after
+2 s.
 
 | key | type | missing ⇒ | semantics |
 |---|---|---|---|
@@ -1030,8 +964,7 @@ live-only output rather than staying blank.
 
 A doc tile gains two optional keys after `term_id`: what its markdown card's
 sidebar keeps, so the choice survives an app restart and a daemon restart.
-Additive under the M0 encoding rules: missing ⇒ nil (no choice yet), unknown
-keys still ignored, and every earlier vector decodes unchanged. A key of the
+Missing ⇒ nil (no choice yet). A key of the
 wrong type fails the frame, as for `x`. The daemon stores the tile whole; only
 the app judges the values. An older app or daemon drops both keys.
 
@@ -1154,7 +1087,8 @@ daemon)`.
 
 Hex of the msgpack payload only (length prefix excluded). Decoding each vector MUST
 produce the structure shown, and each structure MUST survive an encode→decode
-round-trip. Byte-exact encoder output is NOT required (key order may legally differ).
+round-trip. A third codec need not match bytes (key order may differ); the Rust and
+Swift codecs pin vectors 14 onward byte for byte.
 
 1. `{t:"ack"}`
 
@@ -1198,7 +1132,7 @@ round-trip. Byte-exact encoder output is NOT required (key order may legally dif
        a4 72 65 61 64 c2
        ae 6c 61 73 74 5f 6f 70 65 6e 65 64 5f 6d 73 cf 00 00 01 90 00 c7 9c 00
 
-8. (v4 board additive keys) `{t:"layout", dock:["/a.md"], tiles:[{kind:"doc",
+8. (card geometry and viewport) `{t:"layout", dock:["/a.md"], tiles:[{kind:"doc",
    path:"/a.md", x:120.0, y:80.0, w:470.0, h:330.0, z:2}], board:{zoom:0.82,
    cx:640.0, cy:360.0}}` — geometry floats are msgpack float64 (`cb`); `z` is an
    int. Decodes identically when the geometry keys / `board` are omitted (M1 shape,
@@ -1219,25 +1153,25 @@ round-trip. Byte-exact encoder output is NOT required (key order may legally dif
        a2 63 79 cb 40 76 80 00 00 00 00 00
 
 9. (issue #15) `{t:"term_close", term_id:"t1"}` — new additive app→daemon type;
-   decodes by tag and round-trips; existing vectors are unaffected.
+   decodes by tag and round-trips.
 
        82 a1 74 aa 74 65 72 6d 5f 63 6c 6f 73 65
        a7 74 65 72 6d 5f 69 64 a2 74 31
 
 10. (issue #34) `{t:"doc_close", path:"/a.md"}` — new additive app→daemon type;
-    decodes by tag and round-trips; existing vectors V1–V9 are unaffected.
+    decodes by tag and round-trips.
 
         82 a1 74 a9 64 6f 63 5f 63 6c 6f 73 65
         a4 70 61 74 68 a5 2f 61 2e 6d 64
 
 11. (issue #89) `{t:"doc_refresh", path:"/a.md"}` — new additive app→daemon type;
-    decodes by tag and round-trips; existing vectors V1–V10 are unaffected.
+    decodes by tag and round-trips.
 
         82 a1 74 ab 64 6f 63 5f 72 65 66 72 65 73 68
         a4 70 61 74 68 a5 2f 61 2e 6d 64
 
 12. (issue #41) `{t:"scrollback_request", term_id:"t1"}` — new additive app→daemon
-    type; decodes by tag and round-trips; existing vectors V1–V11 are unaffected.
+    type; decodes by tag and round-trips.
 
         82 a1 74 b2 73 63 72 6f 6c 6c 62 61 63 6b 5f 72 65 71 75 65 73 74
         a7 74 65 72 6d 5f 69 64 a2 74 31
@@ -1252,8 +1186,7 @@ round-trip. Byte-exact encoder output is NOT required (key order may legally dif
 
 14. (issue #311) `{t:"data_file", board_id:"board-0", path:"/a/dash.html",
     file:"/a/stats.json"}` — new additive app→daemon type; decodes by tag and
-    round-trips; existing vectors V1–V13 are unaffected. Keys in the order
-    `rmp_serde::to_vec_named` writes them.
+    round-trips. Keys in the order `rmp_serde::to_vec_named` writes them.
 
         84 a1 74 a9 64 61 74 61 5f 66 69 6c 65 a8 62 6f 61 72 64 5f
         69 64 a7 62 6f 61 72 64 2d 30 a4 70 61 74 68 ac 2f 61 2f 64
@@ -1269,9 +1202,8 @@ round-trip. Byte-exact encoder output is NOT required (key order may legally dif
         61 73 68 2e 68 74 6d 6c
 
 16. (issue #326) `{t:"push", path:"/a/dash.html", value:"{\"n\":1}"}` — new
-    additive cli→daemon type; decodes by tag and round-trips; existing vectors
-    V1–V15 are unaffected. Keys in the order `rmp_serde::to_vec_named` writes
-    them.
+    additive cli→daemon type; decodes by tag and round-trips. Keys in the order
+    `rmp_serde::to_vec_named` writes them.
 
         83 a1 74 a4 70 75 73 68 a4 70 61 74 68 ac 2f 61 2f 64 61 73
         68 2e 68 74 6d 6c a5 76 61 6c 75 65 a7 7b 22 6e 22 3a 31 7d
