@@ -7,8 +7,7 @@ description: Cut a notarized Tarmac macOS release — bump versions, build/sign/
 
 Ship Tarmac as a notarized `.dmg` on GitHub Releases (`pingeplin/tarmac`) plus a
 self-hosted Homebrew cask in the tap repo `pingeplin/homebrew-tarmac`. Install
-line: `brew install pingeplin/tarmac/tarmac`. **arm64-only** for now (no
-x86_64 toolchain; universal is a fast-follow). Design: `docs/designs/2606.0002_*`.
+line: `brew install pingeplin/tarmac/tarmac`. **arm64-only** for now.
 
 The whole release is **one command, run on the maintainer's Mac** —
 `scripts/release.sh`. There is no CI release workflow on purpose: the Developer
@@ -62,13 +61,12 @@ What it does, in order — each step is skipped when GitHub shows it already lan
    `x.y.z`.
 4. **Release PR** — branch `release-x.y.z` rebuilt from this tree, the three
    files (cask, `core/Cargo.toml`, `core/Cargo.lock`), signed-off commit, HTTPS
-   force-push, PR (an open one is reused), waits for the checks, squash-merges,
-   fast-forwards local `main`.
+   force-push, PR (an open one is reused), waits for the checks, squash-merges.
 5. **GitHub release** — `vx.y.z` on the bump commit, with the dmg. A draft left
    by an interrupted upload is replaced.
 6. **Tap** — PRs the committed cask into `pingeplin/homebrew-tarmac`, merges it.
 7. **Verify** — downloads the published dmg and compares its sha256 with the
-   cask on `main` and the cask in the tap.
+   cask on `main` and the cask in the tap, then fast-forwards local `main`.
 
 It ends on `==> released vx.y.z`. Anything else is a failed step: read the
 `FATAL:` line, fix the cause, and **run the same command again, from where it
@@ -107,8 +105,17 @@ un-stamps `core/Cargo.toml`, so the dmg is rebuilt and notarized again.
   by the user in their **own** terminal — the `!` prompt has no TTY for sudo.
 - **A 403 "required agreement is missing or has expired" from `notarytool`**
   means the account holder has an agreement to accept at developer.apple.com.
-  After accepting, `notarytool history` recovered within minutes and `submit`
-  some minutes after that. Then re-run the release.
+  After accepting, `submit` can lag by some minutes. Then re-run the release.
+- **`notarytool submit` can hang at "Conducting pre-submission checks"**, with
+  no entry in `xcrun notarytool history --keychain-profile <profile>`. If the
+  log stays on that line for about 3 minutes and history has no entry, stop the
+  run and start the same command again; a leftover `diskimages-helper` does not
+  block the rerun. The `pre-push` hook runs `make test` during the release PR
+  push, so a quiet log there is normal.
+- **A macOS job of the release PR was `cancelled`**: the script stops on
+  `checks failed on #N` or on `did not merge` (gh then says "the base branch
+  policy prohibits the merge"); either way it is runner capacity (`land-pr`, *A red or stuck CI job*): rerun the failed jobs,
+  wait for green, and run the same command again.
 - **An agent's `gh pr merge` on a self-authored PR can be stopped by the
   auto-mode classifier**, once per repo. When the script dies on
   `did not merge`, have the user run `gh pr merge <n> --repo <owner>/<repo>
@@ -117,11 +124,7 @@ un-stamps `core/Cargo.toml`, so the dmg is rebuilt and notarized again.
   can leave the PR `OPEN`; then retry the merge once yourself, and if that is
   refused too, stop and tell the user.
   Re-run the release — it picks up from the merged PR.
-- **A pre-release version works as a plain string.** `VERSION=1.14.0-beta` went
-  through Cargo, the app↔daemon handshake, signing and notarization
-  (2026-10-02), although Apple documents both bundle version keys as digits and
-  periods only. Nothing in the repo parses the version.
+- A pre-release `VERSION` (`x.y.z-beta`) works; nothing parses it.
 - **The libghostty-vt pin is not a release-time decision.** `GHOSTTY_COMMIT` and
   `GHOSTTY_VT_SHA256` in `scripts/fetch-ghostty-vt.sh` move together, in their
   own change with `make test` green — never bump it while cutting a release.
-- The Rust workspace version tracks the release version; don't reset it.

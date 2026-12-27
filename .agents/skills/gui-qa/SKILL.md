@@ -43,10 +43,9 @@ event goes to whatever is under the point or in front, not to "the app you meant
   before a run; when every press answers `not_key`, check the lock before you
   call it a regression, record the run as inconclusive, and run it again after
   the unlock.
-- **Do not run builds or verifier agents while a dev app is up for a hand test.**
-  Per-worktree cargo builds, WebKit and `claude` processes together have used up
-  the memory of a development Mac, and macOS killed the dev app mid-test. Check
-  `memory_pressure` before a relaunch.
+- **No builds or verifier agents while a dev app is up for a hand test**:
+  memory pressure has killed the dev app mid-test. Check `memory_pressure`
+  before a relaunch.
 
 ## What reaches the app
 
@@ -69,11 +68,6 @@ Also measured:
 - An HTML card's frame sees a posted ⌘Q first: a `keydown` `preventDefault`
   in the frame swallows it before the menu. The frame is cross-origin; reach it
   through `postMessage` only.
-- Doc-card focus can be driven through the DOM with no native event. Markdown:
-  `pointerdown`/`pointerup` on `.card-body` selects. To drop focus from a focused
-  iframe, focus a temporary `tabIndex=-1` div and remove it (`.blur()`,
-  `window.focus()` and `body.focus()` cannot). HTML: select, `dblclick` on
-  `.html-shield`, then `iframe.focus()`. A culled card ignores `.focus()`.
 
 ## The tracked harnesses
 
@@ -97,7 +91,7 @@ Read each script's header comment for the full verb list.
 
 ## Live-QA traps
 
-- **A resuming card drops your keys** (spec 2612.0003): until its recorded
+- **A resuming card drops your keys**: until its recorded
   command runs at the shell's first output, or gives up 5 s after the spawn,
   every key, paste and mouse report to it is dropped. Wait for the snapshot's
   `resuming` to go before typing into a card after a launch or a restart.

@@ -25,15 +25,8 @@ turns into a branch and worktree, so get the type and slug right.
    clearly fits. Don't invent labels.
 
 4. **Fill the body** using the matching template under
-   `.github/ISSUE_TEMPLATE/`:
-   - **Bug** → lead with the **observed OS fact** that's wrong (process state,
-     mtime, `tarmac open` socket call, bell, exit, a card/edge), then expected,
-     repro, environment. This is Tarmac's core invariant — a bug is a fact that
-     disagrees with the screen.
-   - **Feature** → what / why / acceptance (prefer observable, OS-fact-backed
-     checks) / notes.
-   - **Chore** → task + checklist.
-   Only include sections you can actually fill; don't leave hollow placeholders.
+   `.github/ISSUE_TEMPLATE/`; leave out sections you cannot fill. For a bug,
+   lead with the observed OS fact.
 
 5. **Confirm, then create.** Show the user the drafted title + body and the
    label. On approval run:

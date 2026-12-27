@@ -11,7 +11,7 @@ Part of the `coding-style` skill (`../SKILL.md`).
   a protocol used as a type says `any`), and `make arch-check`. One trap stays:
   a member whose module the file did not import is an error — unless a module
   the file can see has a member of the same name that fits, and then the call
-  takes that one with no message (it happened once; see the comment in
+  takes that one with no message (see the comment in
   `app/Package.swift`). That a decision does not stay behind in the shell is
   still convention — a reviewer checks it.
 - **`TarmacKit` takes its world by argument.** No ambient clock, no environment,
@@ -25,20 +25,13 @@ Part of the `coding-style` skill (`../SKILL.md`).
 - **Shape.** A rule is a caseless `enum` of static functions (`KeyLadder`, `Cull`,
   `Placement`); a rule with state is a small value `struct` with `mutating`
   methods (`ScrollbackGate`, `QuitGuard`, `CardBorrow`). One main type per file,
-  the file named for it; a slice of the controller is an
-  `AppController+<Area>.swift` extension. **Every new kit module ships with its
-  paired `<Module>Tests.swift`.** `make arch-check` holds this: a module with no
-  test file fails unless `scripts/check/arch-exceptions.json` lists it, and an
-  entry that is no longer needed fails too (a `<Module>+<Part>.swift` slice needs
-  no file of its own; the check sees that a test file exists, not what it
-  tests). The list is empty today; an entry names its issue and its reason. A
-  suite that spans modules is named for its subject (`ConformanceTests`,
-  `RustEncoderParityTests`, `BoardPersistenceTests`).
+  named for it; a slice of the controller is `AppController+<Area>.swift`. Every
+  kit module ships with `<Module>Tests.swift`, one `final class` named for the
+  file (`make arch-check`). A suite
+  spanning modules is named for its subject.
 - **Access and isolation.** `public` is what the shell calls; tests reach the
-  rest with `@testable import`. The package builds in Swift 6 language mode:
-  views and controllers are `@MainActor`, a kit value type is `Sendable`, and
-  `@unchecked Sendable` is for a class that guards its own state with a lock
-  (`DaemonClient`, `DevRelay`) — say what guards it.
+  rest with `@testable import`. `@unchecked Sendable` is for a class that
+  guards its own state with a lock; say what guards it.
 - **Errors.** A pure kit function returns a value and does not throw for an
   expected condition: `nil` for "nothing to do" (`TermGrid.resize`), a `Result`
   where the caller branches on the failure (`DevPress.plan`, `DevSocket.claim`),
@@ -48,8 +41,7 @@ Part of the `coding-style` skill (`../SKILL.md`).
   ignored, never an error — the wire is additive-only. The shell reserves
   `fatalError` for what a correct build cannot reach, such as a missing bundled
   resource.
-- **Tests.** XCTest: one `final class <Module>Tests: XCTestCase` per module, test
-  names as camelCase sentences —
+- **Tests.** XCTest test names as camelCase sentences —
   `testAddEvictsTheOldestBeyondMaxToastsKeepingTheRestInOrder`; a scenario-driven
   test names its scenario by the spec's title, in the name or in the comment
   above it — `/// "Bad chords are unsupported or malformed".` — never by a number. Build

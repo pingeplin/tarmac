@@ -16,7 +16,7 @@ Pick the innermost layer that can express the failure.
 | The daemon link | `app/Tests/TarmacKitTests/DaemonClientTests.swift` — the real client against a stand-in daemon on a real Unix socket |
 | The terminal card — emulation, frames, drawing, key and mouse translation | a suite in `app/Tests/TarmacTermTests/`, driving a real `TerminalEngine`; `app/Tests/TarmacTermTests/TerminalRendererTests.swift` renders into a bitmap and samples its pixels |
 
-Name a new integration suite for its subject, not a milestone.
+Name a suite for its subject.
 
 **A test that needs wider visibility tests the wrong thing.** If a test can
 reach its target only after a production item is made more visible — `pub` or
@@ -24,10 +24,7 @@ reach its target only after a production item is made more visible — `pub` or
 `#[cfg(test)]` or not — do not widen it. Find the rule the test protects and
 the type that owns the data for it, move the decision there, and put the test
 beside it. The structure change must stand without the test: say why in the
-PR. It is production work, so it does not go into a PR that only adds tests. A
-test for #239 once needed `conn::close_doc` made `pub`; it pinned the glue
-between the registry and the watcher, and that misplaced rule was the cause of
-#235 (both fixed in #247).
+PR. It is production work, so it does not go into a PR that only adds tests.
 
 ## 1.2 The kit-extraction rule
 
@@ -78,8 +75,7 @@ cutting a real release, so say what you verified there by hand. **4** owes
 Work driven by a spec in `.blueprint/specs/` owes that statement per manual
 scenario, in one shape: the scenario, the build it ran against, the observed
 values. A record that should outlive its PR — a checklist, or a probe page
-it needs — goes in `qa/` at the repo root; the ones there from before 2026-10
-were run against the Tauri app.
+it needs — goes in `qa/` at the repo root.
 
 A spike — throwaway code proving something is possible — is exempt because it is
 not shipped. Delete it and redo the work test-first.

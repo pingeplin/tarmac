@@ -24,18 +24,10 @@ green suite proves little there. Each trap below cost a debugging session once.
   of its own (a menu's) can still swallow one.
 - **A `makeBackingLayer()` layer keeps `contentsScale` 1.0 on a 2× display.**
   Set it in `viewDidChangeBackingProperties`.
-- **`NSTextView` clips a layout manager's background drawing** to the line
-  fragments it draws: a box from `NSLayoutManager.drawBackground(forGlyphRange:at:)`
-  that reaches above the first line or left of the text is cut off. Draw such a
-  box in the text view's `drawBackground(in:)`, with a `textContainerInset` as
-  wide as its reach. This also avoids a nonisolated `NSLayoutManager` subclass
-  under Swift 6.
+- `NSTextView` clips a layout manager's background: see `MarkdownTextView`.
 
 ## Text and keys
 
-- **Fonts**: a machine that has the shipped font family installed hides
-  font-fallback bugs. Test on a clean machine, or with a renamed copy of the
-  shipped fonts.
 - **CoreText slant**: a font-matrix slant is right with `CTFontDrawGlyphs` under
   a flipped text matrix but mirrored by `CTLineDraw`. Flip the CTM instead.
 - **Name keys by the ASCII-capable layout**, not by
