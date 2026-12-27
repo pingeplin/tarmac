@@ -83,7 +83,7 @@ each edit and at the end of a turn (not clippy, which needs the whole build). Th
 workflow it gates. For a change to Rust, run `make mutants` before the review:
 it changes the lines you changed, one expression at a time, and names each
 change that no test saw. The `mutants (rust, in diff)` CI job runs the same
-command on every PR that changes Rust. No hook runs it, because it takes minutes.
+command on every PR that changes Rust, in up to four parts for a large diff. No hook runs it, because it takes minutes.
 
 ## PRs
 

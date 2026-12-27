@@ -20,8 +20,15 @@ export const VERSION = "27.1.0";
 const RULE = "mutants";
 const THEN = "make mutants";
 const INSTALL = `cargo install cargo-mutants --version ${VERSION} --locked`;
-const USAGE = "usage: mutants.mjs [--base <ref>] [--all [--shard <k>/<n>] | --file <path>] [--jobs <n>] [--report] [--changed]\n";
+const USAGE = "usage: mutants.mjs [--base <ref>] [--all | --file <path>] [--shard <k>/<n>] [--jobs <n>] [--report] [--changed | --shards]\n";
 const cannotRun = blockedFor(RULE, THEN);
+
+// How CI cuts the mutants of a pull request into macOS jobs (#608). Each shard
+// pays about 8 minutes before its first mutant, so a small diff stays in one;
+// GitHub was never seen to run more than 5 of our macOS jobs at once, and a
+// pull request needs 3 others, so more than 4 shards would only wait.
+const MUTANTS_PER_SHARD = 60;
+const MAX_SHARDS = 4;
 
 // What the caller may hand to the tool. Every other variable is dropped: one
 // that moves a path (`TARMAC_SOCKET`, `CLAUDE_CONFIG_DIR`, `ZDOTDIR`) must not
@@ -43,8 +50,8 @@ class Blocked extends Error {
 
 /** The options of a run, or null for arguments this check does not know. */
 function parse(args) {
-  const options = { base: "origin/main", all: false, shard: null, file: null, jobs: "2", report: false, changed: false };
-  const flags = { "--all": "all", "--report": "report", "--changed": "changed" };
+  const options = { base: "origin/main", all: false, shard: null, file: null, jobs: "2", report: false, changed: false, shards: false };
+  const flags = { "--all": "all", "--report": "report", "--changed": "changed", "--shards": "shards" };
   const valued = { "--base": ["base", /./], "--shard": ["shard", /^\d+\/[1-9]\d*$/], "--jobs": ["jobs", /^[1-9]\d*$/], "--file": ["file", /./] };
   for (let at = 0; at < args.length; at++) {
     if (args[at] in flags) options[flags[args[at]]] = true;
@@ -55,7 +62,7 @@ function parse(args) {
       options[name] = value;
     } else return null;
   }
-  const clash = (options.shard && !options.all) || (options.file && options.all);
+  const clash = (options.file && (options.all || options.shard)) || (options.shards && (options.all || options.file || options.shard || options.changed));
   return clash ? null : options;
 }
 
@@ -144,8 +151,8 @@ function verdict({ status: code, signal }, out) {
   return { code: 1, text };
 }
 
-/** Starts the tool on one file, on the lines of `diff`, or on the whole workspace for neither. */
-function mutate(core, diff, file, options, caller) {
+/** Calls `use` with the environment of the tool and the arguments that name `diff` (none for null), and takes the temporary files away after it. */
+function withTool(core, diff, caller, use) {
   const temporary = mkdtempSync(join(tmpdir(), "tarmac-mutants-"));
   try {
     const env = environment(caller, join(temporary, "home"));
@@ -153,7 +160,35 @@ function mutate(core, diff, file, options, caller) {
     requireTool(core, env);
     const diffFile = join(temporary, "in.diff");
     if (diff !== null) writeFileSync(diffFile, diff);
-    const scope = file ? ["--file", file] : diff !== null ? ["--in-diff", diffFile] : options.shard ? ["--shard", options.shard] : [];
+    return use(env, diff === null ? [] : ["--in-diff", diffFile]);
+  } finally {
+    rmSync(temporary, { recursive: true, force: true });
+  }
+}
+
+/** How many mutants the tool would try for `diff`. */
+function countMutants(core, diff, caller) {
+  if (diff === "") return 0;
+  return withTool(core, diff, caller, (env, inDiff) => {
+    const list = spawnSync("cargo", ["mutants", "--list", "--workspace", ...inDiff], { cwd: core, env, encoding: "utf8", maxBuffer: 256 << 20 });
+    if (list.status !== 0) throw new Blocked("cannot count the mutants", [`\`cargo mutants --list\` failed: ${list.stderr.trim()}`], THEN);
+    return list.stdout.split("\n").filter(Boolean).length;
+  });
+}
+
+/** The answer of `--shards`: the shards as a JSON list, each as `--shard` takes it. */
+function shardsFor(mutants) {
+  const count = Math.min(Math.ceil(mutants / MUTANTS_PER_SHARD), MAX_SHARDS);
+  const shards = Array.from({ length: count }, (_, k) => `${k}/${count}`);
+  return { code: 0, text: `mutants: ${mutants} in the diff, ${count} ${count === 1 ? "shard" : "shards"}\n`, out: `${JSON.stringify(shards)}\n` };
+}
+
+/** Starts the tool on one file, on the lines of `diff`, or on the whole workspace for neither. */
+function mutate(core, diff, file, options, caller) {
+  return withTool(core, diff, caller, (env, inDiff) => {
+    // Slow mutants are neighbours, so a shard of neighbours (the tool's default) can take twice as long as the next.
+    const shard = options.shard ? ["--shard", options.shard, "--sharding", "round-robin"] : [];
+    const scope = file ? ["--file", file] : [...inDiff, ...shard];
     // The tool writes no result when it finds no mutant, and an earlier run's files would be read as this one's.
     rmSync(join(core, "mutants.out"), { recursive: true, force: true });
     // The tool's progress is for the person who waits; stdout stays empty like the other checks'.
@@ -164,9 +199,7 @@ function mutate(core, diff, file, options, caller) {
       throw new Blocked(`--file ${file}: the tool found no mutant in it`, ["a run that tries nothing shows nothing"], "name a source file under core/ as git lists it");
     }
     return verdict(tool, out);
-  } finally {
-    rmSync(temporary, { recursive: true, force: true });
-  }
+  });
 }
 
 /**
@@ -192,14 +225,15 @@ function run(options, cwd, caller) {
   if (!existsSync(core)) throw new Blocked("this repository has no core/ directory", ["the Rust workspace is core/"], "cd to the Tarmac repository");
   const file = options.file && fileInCore(core, cwd, options.file);
   const diff = options.all || file ? null : rustDiff(core, options.base);
-  // `--changed` only answers whether a run would start the tool, so that CI can skip the whole macOS job when it would not.
+  // `--changed` only answers whether a run would start the tool, so that CI installs no tool when it would not.
   if (options.changed) return { code: 0, text: "", out: `${diff !== ""}\n` };
+  if (options.shards) return shardsFor(countMutants(core, diff, caller));
   if (diff === "") return { code: 0, text: `mutants: no Rust change against ${options.base}\n` };
   const result = mutate(core, diff, file, options, caller);
-  if (!options.report || result.code !== 1) return result;
-  // With `--report` a survivor is worded and written to the job summary, and fails nothing.
+  if (result.code !== 1) return result;
+  // GitHub shows the summaries of all shards on one page. With `--report` a survivor fails nothing.
   if (caller.GITHUB_STEP_SUMMARY) appendFileSync(caller.GITHUB_STEP_SUMMARY, `\`\`\`\n${result.text}\`\`\`\n`);
-  return { ...result, code: 0 };
+  return options.report ? { ...result, code: 0 } : result;
 }
 
 function main(args, cwd, caller) {
