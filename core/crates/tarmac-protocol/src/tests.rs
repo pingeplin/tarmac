@@ -1506,8 +1506,8 @@ fn hello_ok_daemon_version_additive() {
 // bytes* untouched (map size included),
 // not merely omit the key string. `assert_vector` only decodes, so byte
 // equality is asserted here or nowhere. Deliberately stricter than
-// protocol.md's "byte-exact output is not required": the claim being pinned
-// is additivity, not a new wire requirement.
+// protocol.md, which pins Rust's bytes only from vector 14: the claim being
+// pinned is additivity, not a new wire requirement.
 #[test]
 fn hello_app_version_additive() {
     let vector_2 = unhex("83 a1 74 a5 68 65 6c 6c 6f a4 72 6f 6c 65 a3 61 70 70 a1 76 01");

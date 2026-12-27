@@ -91,8 +91,8 @@ public struct LayoutTile: Equatable, Sendable {
     public var z: Int?
     /// Gravity-detached flag; missing ⇒ nil, which means attached.
     public var loose: Bool?
-    /// Missing ⇒ nil. True ⇒ the doc is parked on the shelf rather than placed
-    /// on the board (shelf tiles carry no geometry).
+    /// Missing ⇒ nil. Legacy, from the removed shelf: `LayoutTiles.parse` skips
+    /// a doc tile with `true`, and `LayoutTiles.build` never sets it.
     public var shelf: Bool?
     /// Missing ⇒ nil: the `term_id` a terminal tile belongs to, so N terminal
     /// cards persist distinct positions. nil on doc tiles and on legacy

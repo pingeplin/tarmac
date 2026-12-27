@@ -3,10 +3,10 @@ import XCTest
 
 /// Every hex string here is what `tarmac_protocol::encode` (rmp_serde
 /// `to_vec_named`) emits for the `Msg` named above it — captured from the Rust
-/// crate, never hand-written. docs/protocol.md only requires that frames decode;
-/// pinning the bytes as well means a frame the Swift app sends is one the
-/// daemon's own suite already exercises: `t` first, then the struct's fields in
-/// declaration order, `nil` for an `Option` the Rust side does not skip.
+/// crate, never hand-written. docs/protocol.md requires decode and round-trip;
+/// pinning the bytes for every message means a frame the Swift app sends is
+/// one the daemon's own suite already exercises: `t` first, then the struct's
+/// fields in declaration order, `nil` for an `Option` the Rust side does not skip.
 final class RustEncoderParityTests: XCTestCase {
     private func hex(_ data: Data) -> String {
         data.map { String(format: "%02x", $0) }.joined(separator: " ")

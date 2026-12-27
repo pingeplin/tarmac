@@ -26,7 +26,7 @@ fn request_scrollback(app: &mut Conn, term_id: &str) -> Vec<u8> {
 }
 
 // "Scrollback request returns history once": a live term's ring comes back in one frame that contains what it printed,
-// and exactly one frame — a second reply would duplicate history in the xterm.
+// and exactly one frame — a second reply would duplicate history in the terminal.
 #[test]
 fn scrollback_request_replies_once_with_the_ring() {
     let daemon = TestDaemon::start();
