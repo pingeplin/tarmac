@@ -420,7 +420,9 @@ fixes `active` to the board now at the clamped deleted index.
 **Lock discipline (load-bearing).** Each mutex is held for the least work it
 guards, and most are taken **one statement at a time, dropped before the
 next**. Where one lock is taken while another is held, the order is fixed and
-**never reversed**: `looking` → `boards`, and `reports` → `app` → `boards`. A
+**never reversed**: `looking` → `boards`; `reports` → `app`; and `app` →
+`boards`, only in `install_app` and `remove_app`. `boards` and `terms` are
+never taken while `reports` is held. A
 `std::sync::Mutex` (`busy`, `resume_holder`, a terminal's `master`, `term_news`,
 `captures`, `doc_counts`) is a leaf: taken last and released before any `.await`; the one
 pair of them is `batch` → `busy` in the reader. A closure that runs under
@@ -560,7 +562,7 @@ only. `Daemon::report` ties it to a holder with `Holder::resolve` (pure), which
   board's frames only.
 
 Each change and its push happen under the `reports` lock, so one terminal's
-frames keep their order.
+frames keep their order (the lock order is in *Lock discipline*).
 
 A `Bell` carries the board its terminal is filed under, read from
 `term_boards` by the pump, and an `Exit` the board that `Daemon::term_ended`
@@ -867,7 +869,8 @@ need a new watch fail at their limit, and every other open, close and look
 goes on.
 
 A `watch` or `unwatch` that changes the watched paths restarts the FSEvents
-stream. The watcher thread
+stream. A restart can lose events that the old stream had not delivered;
+notify 9 resumes at the last delivered one. So the watcher thread
 wakes `watch_loop` after each call of the source, whether it succeeded or
 not. `open_doc` also looks itself when its watch ran, since only that look
 is sure to come after the doc is registered.
@@ -1975,8 +1978,9 @@ the last two, and never to `TARMAC_CONFIG_DIR` (`ChannelPaths.configDir`).
 Only the app uses it.
 
 `app-prefs.json` is there too. At launch, when the config directory has no
-`app-prefs.json` and one sits beside the socket, it is copied once
-(`AppPrefs.migrate`); the old file is never written again.
+`app-prefs.json` and one sits beside the socket, it is copied
+(`AppPrefs.migrate`); the config file wins when both exist, and the old file
+is never written again.
 
 One launch keeps the file beside the socket: one that pins `TARMAC_SOCKET`
 and not `TARMAC_CONFIG_DIR` (`ChannelPaths.prefsDir`). It is taken as a
@@ -2142,7 +2146,10 @@ The daemon sends `Restore` for its active board on connect, and after every
 - **The records.** The app keeps each restore's `term_records` for its board,
   on the first visit and on every later restore (spec 2611.0011, D11). After a
   later restore each dead card of that board gets the reopen offer its record
-  allows. A card that dies of its own exit gets one at once
+  allows. A press on the offer, or Return, replaces the card in place with a
+  cold spawn in that folder that succeeds the dead id and resumes the dead
+  id's recorded command, if any (none for a card that ended in this run). A
+  card that dies of its own exit gets an offer at once
   (`DeadCardOffer.make(record:endedHere:lastCwd:home:)`), and each later
   restore gives it again. Its strip shows the folder the app last saw, but
   the reopen sends no `cwd`: the daemon uses the folder of the record it
@@ -2301,7 +2308,7 @@ viewport.
 
 ### Shipped milestones (all closed)
 
-Milestone plans: `archive/`.
+Milestone plans: [`archive/`](archive/).
 
 ### After the milestones (issue-tracked, on `main`)
 

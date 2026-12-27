@@ -11,6 +11,10 @@ are mandatory tests in both codecs — Rust
 (`app/Tests/TarmacKitTests/ConformanceTests.swift`). Unknown message *types*
 received by any party are ignored (log and continue), not fatal.
 
+The protocol grows by addition only: new optional keys and new message types.
+A key or its encoding is never changed or removed, and an existing vector is
+never edited.
+
 ## Transport
 
 Unix stream socket, resolved identically by daemon, CLI, and app **per build
@@ -111,8 +115,8 @@ a second frame.
 
 ## App session (long-lived)
 
-M0 supports a single app connection; a newly connecting app replaces the previous
-one (the old connection is closed).
+The daemon takes a single app connection; a newly connecting app replaces the
+previous one (the old connection is closed).
 
 After `hello_ok` the daemon sends `board_list`, then the active board's `restore`:
 
@@ -132,7 +136,7 @@ app → daemon:
     {t:"resize", term_id, cols, rows}
     {t:"open", path}    — same effects as CLI open but via:"user"; no reply frame;
                           doc_opened is still pushed (single code path)
-                          (v4 Phase 3 adds an optional `term_id`; see below)
+                          (an optional `term_id`: see *Provenance*)
     {t:"resume", term_id}                    — a skip; no reply. See Resuming after a restart
     {t:"term_new_ok", req_id, term_id}      — see A terminal card from the cli
     {t:"term_new_err", req_id, msg}          — see A terminal card from the cli
@@ -147,7 +151,7 @@ daemon → app:
                                             — child exited (nil = killed by signal);
                                               the term's resources are gone after this;
                                               `board_id`: see A terminal's report
-    {t:"doc_opened", path, via:"cli"|"user"}  — M1 adds the rest of the doc entry; see M1 subset
+    {t:"doc_opened", path, via:"cli"|"user"}  — the full entry: see *Doc entry*
     {t:"file_event", path, mtime_ms:<uint>} — see File watching
     {t:"doc_event", path, value}            — see Events for a loaded HTML card
     {t:"term_report", term_id, ...}         — see A terminal's report
@@ -196,13 +200,13 @@ One map shape, used in two places: nested in `restore.docs[]`, and flattened int
 |---|---|---|---|
 | `path` | string (required) | — | canonical absolute path; registry key |
 | `via` | `"cli"`\|`"user"` (required) | — | most recent opener |
-| `repo` | string \| nil | nil | repo display name = basename of `repo_root`; nil when the doc is not inside a git repo (the app then falls back to the parent directory's basename, exactly as in M0) |
+| `repo` | string \| nil | nil | repo display name = basename of `repo_root`; nil when the doc is not inside a git repo (the app then falls back to the parent directory's basename) |
 | `repo_root` | string \| nil | nil | absolute path of the enclosing git repo root; the grouping identity — two distinct repos both named `api` group separately |
 | `repo_color` | uint 0–3 \| nil | nil | daemon-computed palette index (algorithm below); nil iff `repo` is nil (the app then shows no repo dot) |
 | `read` | bool | true | false ⇔ unread (a cli open clears it; `doc_read` sets it). Not an optional: encoders always write true/false, never nil; a missing key means true |
-| `last_changed_ms` | uint \| nil | nil | unchanged from M0: mtime_ms of the last observed file change |
-| `last_opened_ms` | uint \| nil | nil | wall-clock ms-epoch of the most recent open (cli or user); M1 daemons always send it (registration is an open) |
-| `term_id` | string \| nil | nil | **v4 Phase 3, additive**: the term that opened the doc (provenance + gravity owner). The daemon sets it from the `open` message's `term_id` (the CLI reads `TARMAC_TERM_ID` from its pty env); a re-open carrying the `term_id` of a live terminal updates the owner, any other leaves it. Persisted; carried in both `restore.docs[]` and `doc_opened` |
+| `last_changed_ms` | uint \| nil | nil | mtime_ms of the last observed file change |
+| `last_opened_ms` | uint \| nil | nil | wall-clock ms-epoch of the most recent open (cli or user); daemons always send it (registration is an open) |
+| `term_id` | string \| nil | nil | the term that opened the doc (provenance + gravity owner). The daemon sets it from the `open` message's `term_id` (the CLI reads `TARMAC_TERM_ID` from its pty env); a re-open carrying the `term_id` of a live terminal updates the owner, any other leaves it. Persisted; carried in both `restore.docs[]` and `doc_opened` |
 
 #### `repo_color` algorithm
 
@@ -225,14 +229,15 @@ The desk layout element, used in `restore.tiles[]` and `layout.tiles[]`:
     {kind:"doc", path:<string>}    — a pinned doc, by registry path
 
 `kind` is required. Receivers MUST skip a tile whose `kind` they do not recognize
-(drop the tile, keep the rest) and MUST ignore unknown keys inside a tile — M2+ adds
-its own keys (`term_id`, splits, per-strip arrays) under this rule.
+(drop the tile, keep the rest) and MUST ignore unknown keys inside a tile — later keys
+(`term_id`, the sidebar keys) are added under this rule.
 
 ### `restore` (extended)
 
     {t:"restore", docs:[<doc entry>, ...], tiles:[<tile>, ...]}
 
-- `docs[]` order is the board's doc insertion order.
+- `docs[]` order is the board's dock order (insertion order unless a `layout`
+  reorders it).
 - `tiles[]` always holds at least one term tile; a missing/empty `tiles` means
   `[{kind:"term"}]`.
 
@@ -433,7 +438,7 @@ a snapshot can be on its way for a board that was deleted meanwhile (by another
 app, or while the link was down), and the active board is not the one that
 snapshot describes (#383).
 
-### `restore.live_terms` (P5)
+### `restore.live_terms`
 
     {t:"restore", ..., live_terms:[term_id, ...]}
 
@@ -441,8 +446,8 @@ The term_ids the daemon currently owns a **live** pty for on the restored board.
 The app re-binds those cards to the running shells instead of cold-spawning.
 Their history comes from a `scrollback` reply; the `output` replay that follows
 the restore is held and discarded in its favour.
-Missing or empty means cold-spawn: the pre-P5 behaviour, and the daemon-restart
-case where the shells really are gone. This is what makes an app reconnect
+Missing or empty means cold-spawn: the daemon-restart case, where the shells
+really are gone. This is what makes an app reconnect
 survive with live terminals while a daemon restart does not.
 
 ### `spawn_term.inherit_cwd_from` (issue #77)
@@ -1087,8 +1092,8 @@ daemon)`.
 
 Hex of the msgpack payload only (length prefix excluded). Decoding each vector MUST
 produce the structure shown, and each structure MUST survive an encode→decode
-round-trip. A third codec need not match bytes (key order may differ); the Rust and
-Swift codecs pin vectors 14 onward byte for byte.
+round-trip. A third codec need not match bytes (key order may differ). The two
+codecs' tests also pin encoder bytes (Rust from vector 14, Swift all but vector 7).
 
 1. `{t:"ack"}`
 
