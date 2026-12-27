@@ -6,8 +6,8 @@ description: Run a multi-slice plan on your own from issue to merge — the step
 # Running a multi-slice plan
 
 The owner hands over a plan and wants it to keep moving without them, with a
-record they can read afterwards. An **advisor** is a second agent asked for a
-decision, which the owner picks. Work per issue still holds (`docs/workflow.md`).
+record they can read afterwards. An **advisor** is a second agent, chosen by the
+owner, that you ask for a decision. Work per issue still holds (`docs/workflow.md`).
 
 ## Each slice, in order
 

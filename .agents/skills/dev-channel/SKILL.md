@@ -126,7 +126,7 @@ core/target/debug/tarmac dev snapshot | jq .
   `inbox.open` or `inbox.selected.term`. `quit_guard.last_press` (`press_ms`,
   `route`, `age_ms`) is `null` before the first press. The fields of
   `quit_guard` and the values of `active_element` are in
-  `app/Sources/TarmacKit/DevSnapshot.swift`: `quit_guard` has `retargeted`,
+  `app/Sources/TarmacKit/DevSnapshot.swift` (JSON keys in `DevSnapshot+JSON.swift`): `quit_guard` has `retargeted`,
   `enabled`, `phase` (`idle`, `showing`, `confirming`), `notice` (`visible`,
   `alpha`) and `last_press.route` (`guard` or `terminate`).
 - **`active_element` speaks DOM.** Keyboard focus is reported in the DOM
