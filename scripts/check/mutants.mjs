@@ -27,7 +27,7 @@ const cannotRun = blockedFor(RULE, THEN);
 // pays about 8 minutes before its first mutant, so a small diff stays in one;
 // GitHub was never seen to run more than 5 of our macOS jobs at once, and a
 // pull request needs 3 others, so more than 4 shards would only wait.
-const MUTANTS_PER_SHARD = 60;
+const MUTANTS_PER_SHARD = 12;
 const MAX_SHARDS = 4;
 
 // What the caller may hand to the tool. Every other variable is dropped: one
