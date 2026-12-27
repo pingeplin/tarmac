@@ -112,8 +112,9 @@ un-stamps `core/Cargo.toml`, so the dmg is rebuilt and notarized again.
   run and start the same command again; a leftover `diskimages-helper` does not
   block the rerun. The `pre-push` hook runs `make test` during the release PR
   push, so a quiet log there is normal.
-- **`did not merge` after a macOS job of the release PR was `cancelled`** is
-  runner capacity (`land-pr`, *A red or stuck CI job*): rerun the failed jobs,
+- **A macOS job of the release PR was `cancelled`**: the script stops on
+  `checks failed on #N` or on `did not merge` (gh then says "the base branch
+  policy prohibits the merge"); either way it is runner capacity (`land-pr`, *A red or stuck CI job*): rerun the failed jobs,
   wait for green, and run the same command again.
 - **An agent's `gh pr merge` on a self-authored PR can be stopped by the
   auto-mode classifier**, once per repo. When the script dies on

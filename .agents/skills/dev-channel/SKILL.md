@@ -124,9 +124,16 @@ core/target/debug/tarmac dev snapshot | jq .
   path is never true, so poll `snapshot` rather than `--until`. A toast lives
   7 s. `inbox.items` and `hints` are arrays `--until` cannot index: wait on
   `inbox.open` or `inbox.selected.term`. `quit_guard.last_press` (`press_ms`,
-  `route`, `age_ms`) is `null` before the first press.
+  `route`, `age_ms`) is `null` before the first press. The fields of
+  `quit_guard` and the values of `active_element` are in
+  `app/Sources/TarmacKit/DevSnapshot.swift`: `quit_guard` has `retargeted`,
+  `enabled`, `phase` (`idle`, `showing`, `confirming`), `notice` (`visible`,
+  `alpha`) and `last_press.route` (`guard` or `terminate`).
 - **`active_element` speaks DOM.** Keyboard focus is reported in the DOM
-  vocabulary the suite reads: `active_element.card` is the card the keys reach now.
+  vocabulary the suite reads: a focused terminal is `TEXTAREA` /
+  `xterm-helper-textarea` with `selection_type` `Caret` or `Range`; a borrowed
+  HTML document is `IFRAME` / `html-frame`; anything else is `BODY`.
+  `active_element.card` is the card the keys reach now.
   While an overlay holds first responder — the ⌘K switcher, the inbox panel —
   it is `tag: "DIALOG"`, `classes: ["tm-overlay", <name>]`, `card: null`, and
   two more keys are present: `overlay` (`switcher` or `inbox`) and
@@ -145,7 +152,8 @@ core/target/debug/tarmac dev snapshot | jq .
   scenario (`focus d17.md → handling`); the log has the whole reply.
 - `board <id>|--new` waits up to 5 s for the switch, then answers `{board_id}`.
   There is no delete: each `--new` leaves a board with a live shell in
-  `state.json`. `click <card> resume_chip` is the one control. Its refusals are
+  `state.json`. After a `timeout` the frame already sent may still act later.
+  `click <card> resume_chip` is the one control. Its refusals are
   in `docs/architecture.md` §4. Read the effect with `snapshot`.
 - A failure prints JSON on **stderr** and exits 1: `no_such_board`, `no_such_card`,
   `not_focused`, `unsupported_card_kind`, `card_hidden` (`focus` on a culled
@@ -411,8 +419,9 @@ Work down this list before suspecting the driver:
 
 ## Adding a scenario
 
-Start each `[D]` scenario with `reset(term)` and its own sentinel (see the
-header of `smoke.mjs`).
+Start each `[D]` scenario with `reset(term)` (`scripts/qa/lib.mjs`: `zoom 1`,
+then focus; zoom persists in `state.json`) and its own sentinel (see the header
+of `smoke.mjs`).
 Send `focus`/`resize` through `pointer()` so the run prints their delivery; call
 `showGrip()` before a `resize`, and wrap it in `windowPress()` when the scenario
 is about the press itself.

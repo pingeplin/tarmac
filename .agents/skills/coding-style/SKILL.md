@@ -33,6 +33,10 @@ are driving:
 | Rust | `cd core && cargo test -p <crate> <name>` — `<crate>` is `tarmacd`, `tarmac-protocol`, or `tarmac-cli` |
 | Swift | `cd app && swift test --filter <target>.<class>` (or `<target>.<class>/<test>`) — `<target>` is `TarmacKitTests` or `TarmacTermTests`, e.g. `swift test --filter TarmacKitTests.KeyLadderTests`. The package needs `make ghostty-vt` once first |
 
+**Refactor only under green**, and change structure or behaviour, never both
+in one step. **A test that would still pass if the behaviour were wrong does
+not count.**
+
 ## 5. Traps
 
 - **A wrong `cargo test -p` or `--filter` is green**: zero tests run reads as a

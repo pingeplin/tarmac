@@ -4,6 +4,7 @@ Part of the `coding-style` skill (`../SKILL.md`).
 
 ## 2. Style — everywhere
 
+- Do not reformat, rename or reorganise code you are not otherwise changing.
 - **UI copy is English.** Every string on screen (chips, tooltips, panels,
   toasts, pills) is English, also in a spec written in another
   language; a mockup for discussion may use any language. Localisation is a

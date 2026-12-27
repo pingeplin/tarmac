@@ -6,17 +6,19 @@ description: Run a multi-slice plan on your own from issue to merge — the step
 # Running a multi-slice plan
 
 The owner hands over a plan and wants it to keep moving without them, with a
-record they can read afterwards. Work per issue still holds (`docs/workflow.md`).
+record they can read afterwards. An **advisor** is a second agent asked for a
+decision, which the owner picks. Work per issue still holds (`docs/workflow.md`).
 
 ## Each slice, in order
 
 1. **Issue.** One per feature or slice series; each slice PR says `Refs #N`, the
    last says `Closes #N`.
 2. **Worktree** (`start` skill), never `main`.
-3. **Spec**, with its evaluator. A slice without a spec gets one.
+3. **Spec**, with its evaluator (a spec reviewer). A slice without a spec gets one.
 4. **Implementation, test first** (`coding-style` skill).
-5. **Referee** against the spec (`/verify` or a fresh reviewer).
-6. **`/simplify`** at least once before the PR, docs PRs too.
+5. **Referee**: a fresh reviewer against the spec (`/verify`).
+6. **A cleanup pass** for reuse and simplification (`/simplify` in Claude Code)
+   at least once before the PR, docs PRs too.
 7. **PR**, then **CI**. When CI is green, squash-merge with the `(#N)` suffix
    and go on to the next slice without asking (`land-pr` skill for a red or
    stuck job).

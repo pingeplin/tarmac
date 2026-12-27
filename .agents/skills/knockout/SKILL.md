@@ -72,7 +72,7 @@ A finding has two parts: the mechanism and the magnitude.
 Measure with a file that existed **minutes** before `tarmac open`, and also
 with one made just before it, as the integration harness does (`write_doc`,
 then open). For a new file FSEvents repeats `ItemCreated` on each
-append; the flag fades after minutes, not seconds. State in the result which
+append; after 20 s it was gone in 9 of 12 trials, after minutes in all. State in the result which
 case you measured. How the daemon spaces its looks today is `BURST` in
 `core/crates/tarmacd/src/watch.rs` and `docs::watch_loop`.
 
@@ -106,6 +106,8 @@ Before you write a "not verified" section, sort each item:
 - In a linked worktree git gives every hook `GIT_DIR`: a script that runs git
   on a fixture drops the repository variables first
   (`scripts/check/test-env.mjs`), and a hook is tested in a linked worktree.
+  After the first commit or push through new hooks, check `git config core.bare`,
+  `git worktree list` and the branch tip.
 - A nested `node --test` under `NODE_TEST_CONTEXT` runs nothing and exits 0.
 - A shell-text heuristic (such as a guard that reads a command) converges only
   with a closed contract: write what it reads, what it does not read and what it

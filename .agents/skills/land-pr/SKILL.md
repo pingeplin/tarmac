@@ -23,7 +23,7 @@ This skill is what happens after the push.
   one commit: that gives two sign-offs. `make dco-check` checks the branch.
 - **Public text.** The repository is public. Before `gh issue create|edit`,
   `gh pr create|edit` or a commit, check the text for home paths (`/Users/`,
-  `~/`), account emails and the names of other local projects or their files.
+  `~/`), user names, account emails and the names of other local projects or their files.
   GitHub keeps the first version of an edited body in its history.
 - **Keep two or three PRs open at most.** More fill the macOS runner queue, and
   jobs have waited an hour.
