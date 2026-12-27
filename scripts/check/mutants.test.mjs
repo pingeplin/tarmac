@@ -66,6 +66,11 @@ const call = { args, env: process.env, cwd: process.cwd(), diff: diffAt < 0 ? nu
 call.homeEntries = require("node:fs").readdirSync(process.env.HOME);
 call.temporary = diffAt < 0 ? process.env.HOME : args[diffAt + 1];
 appendFileSync(join(here, "calls.jsonl"), JSON.stringify(call) + "\\n");
+if (args.includes("--list")) {
+  console.error(" INFO a line that is no mutant");
+  process.stdout.write("crates/x/src/a.rs:2:5: replace a -> u8 with 0\\n".repeat(plan.mutants ?? 0));
+  process.exit(plan.exit ?? 0);
+}
 console.log("progress line of the tool");
 const out = join(args[outAt + 1], "mutants.out");
 mkdirSync(out, { recursive: true });
@@ -267,8 +272,56 @@ test("All and shard options reach the tool / All ignores the base: --all starts 
   const given = calls(cargo).map(({ args }) => args);
 
   assert.equal(given.length, 4);
+  assert.deepEqual(given.map((args) => args.includes("--sharding")), [false, true, false, false]);
   assert.deepEqual(given.map((args) => args.includes("--in-diff")), [false, false, false, false]);
   assert.deepEqual(given.map((args) => (args.includes("--shard") ? args[args.indexOf("--shard") + 1] : null)), [null, "3/8", null, null]);
+});
+
+test("Shard of a diff reaches the tool: --shard without --all runs one part of the changed lines, dealt out in turn", () => {
+  const cargo = tool();
+  const run = mutants(changed(), cargo, ["--base", "main", "--shard", "1/4"]);
+  const [{ args, diff }] = calls(cargo);
+
+  assert.equal(run.code, 0, run.err);
+  assert.match(diff, /^\+ {4}2$/m);
+  assert.equal(args[args.indexOf("--shard") + 1], "1/4");
+  assert.equal(args[args.indexOf("--sharding") + 1], "round-robin");
+});
+
+test("Shards follow the number of mutants: --shards prints one shard for each 60 mutants of the diff, at most four, and none for no mutant", () => {
+  const dir = changed();
+  const shardsFor = (count) => {
+    const cargo = tool({ mutants: count });
+    const run = mutants(dir, cargo, ["--base", "main", "--shards"]);
+    assert.equal(run.code, 0, run.err);
+    assert.deepEqual(calls(cargo).map(({ args }) => args.includes("--list")), [true]);
+    assert.match(run.err, new RegExp(`^mutants: ${count} in the diff, `));
+    return JSON.parse(run.out);
+  };
+
+  assert.deepEqual(shardsFor(0), []);
+  assert.deepEqual(shardsFor(1), ["0/1"]);
+  assert.deepEqual(shardsFor(60), ["0/1"]);
+  assert.deepEqual(shardsFor(61), ["0/2", "1/2"]);
+  assert.equal(shardsFor(121).length, 3);
+  assert.deepEqual(shardsFor(181), ["0/4", "1/4", "2/4", "3/4"]);
+  assert.equal(shardsFor(1000).length, 4);
+});
+
+test("Shards follow the number of mutants: with no Rust change --shards prints none, with no cargo on the PATH at all", () => {
+  const run = mutants(repo(), "", ["--base", "main", "--shards"], { PATH: onlyGit() });
+
+  assert.deepEqual({ code: run.code, out: run.out, err: run.err }, { code: 0, out: "[]\n", err: "mutants: 0 in the diff, 0 shards\n" });
+});
+
+test("Failed count is no answer: --shards prints nothing and exits 2 when the tool cannot list, is missing, or the base is bad", () => {
+  const dir = changed();
+  for (const [cargo, base] of [[tool({ exit: 5, mutants: 3 }), "main"], [tool({ version: null }), "main"], [tool(), "no-such-ref"]]) {
+    const run = mutants(dir, cargo, ["--base", base, "--shards"]);
+
+    assert.deepEqual([run.code, run.out], [2, ""], run.err);
+    assert.match(run.err, /^✗ mutants: /m);
+  }
 });
 
 test("File option runs one file: --file starts the tool on every mutant of one file, named from core/, and reads no base", () => {
@@ -352,6 +405,15 @@ test("Tool environment is scrubbed except HOME: the tool gets a new empty home a
   const known = ["HOME", "CARGO_HOME", "RUSTUP_HOME", "PATH", "TMPDIR", "LANG", "LC_ALL", "TERM", "USER", "LOGNAME", "SHELL", "CARGO_TERM_COLOR", "NO_COLOR", "CI", "GITHUB_ACTIONS", "RUNNER_OS", "RUNNER_TEMP"];
   // macOS adds this one to every process it starts.
   assert.deepEqual(Object.keys(env).filter((name) => !known.includes(name) && name !== "__CF_USER_TEXT_ENCODING"), []);
+});
+
+test("Tool environment is scrubbed except HOME: the count of --shards runs in the same environment", () => {
+  const cargo = tool({ mutants: 1 });
+  const run = mutants(changed(), cargo, ["--base", "main", "--shards"], { TARMAC_SOCKET: "/x/s" });
+  const [{ env }] = calls(cargo);
+
+  assert.equal("TARMAC_SOCKET" in env, false);
+  assert.notEqual(env.HOME, run.home);
 });
 
 test("Cargo and rustup homes come from caller HOME: cargo and rustup stay in the real home, or where the caller put them", () => {
@@ -440,10 +502,10 @@ test("Bad base or no repository exits 2: outside a git repository the check cann
   assert.match(run.err, /^✗ mutants: not in a git repository$/m);
 });
 
-test("Unknown argument or lone shard exits 2 / Bad jobs or shard values exit 2: arguments the check does not know end it with the usage, before the tool is started", () => {
+test("Unknown argument exits 2 / Bad jobs or shard values exit 2: arguments the check does not know end it with the usage, before the tool is started", () => {
   const cargo = tool();
   const dir = changed();
-  for (const args of [["--frobnicate"], ["--shard", "3/8"], ["--all", "--jobs", "0"], ["--all", "--jobs", "x"], ["--all", "--shard", "3"], ["--all", "--shard", "x/8"], ["--base"], ["--all", "--jobs"]]) {
+  for (const args of [["--frobnicate"], ["--shard", "3"], ["--shards", "--all"], ["--shards", "--changed"], ["--shards", "--file", SOURCE], ["--shards", "--shard", "0/2"], ["--all", "--jobs", "0"], ["--all", "--jobs", "x"], ["--all", "--shard", "3"], ["--all", "--shard", "x/8"], ["--base"], ["--all", "--jobs"]]) {
     const run = mutants(dir, cargo, args);
 
     assert.equal(run.code, 2, args.join(" "));
@@ -464,12 +526,12 @@ test("Report option exits 0 and writes summary: --report words a survivor, write
   assert.equal(broken.code, 2);
 });
 
-test("Report option exits 0 and writes summary: without --report the job summary is not written", () => {
+test("Report option exits 0 and writes summary: without --report a survivor is written to the job summary too, and fails", () => {
   const summary = join(scratch(), "summary.md");
   const run = mutants(changed(), tool({ exit: 2, files: { "missed.txt": MISSED } }), ["--base", "main"], { GITHUB_STEP_SUMMARY: summary });
 
   assert.equal(run.code, 1);
-  assert.equal(existsSync(summary), false);
+  assert.deepEqual(MISSED.filter((line) => !readFileSync(summary, "utf8").includes(line)), []);
 });
 
 test("Config excludes kill and is explained: the config excludes the one function that sends a signal, each exclusion has its reason above it, and git ignores the tool's output", () => {
@@ -488,22 +550,58 @@ test("Config excludes kill and is explained: the config excludes the one functio
   assert.ok(readFileSync(join(ROOT, ".gitignore"), "utf8").split("\n").includes("/core/mutants.out*/"));
 });
 
+/** The text of each job of mutants.yml, by its id. */
+function workflowJobs() {
+  const jobs = readFileSync(join(ROOT, ".github/workflows/mutants.yml"), "utf8").split(/^jobs:\n/m)[1];
+  return Object.fromEntries(jobs.split(/^(?= {2}[\w-]+:\n)/m).map((job) => [/^ {2}([\w-]+):/.exec(job)[1], job]));
+}
+
 test("Workflow matches pinned version and runs always: the workflow pins the script's version, runs on every pull request, and shards the weekly run", () => {
   const workflow = readFileSync(join(ROOT, ".github/workflows/mutants.yml"), "utf8");
-  const [, triggers, jobs] = workflow.match(/^on:\n([\s\S]*?)^permissions:[\s\S]*?^jobs:\n([\s\S]*)$/m);
-  const [, gateJob, diffJob, allJob] = jobs.match(/^ {2}rust-changed:\n([\s\S]*?)^ {2}in-diff:\n([\s\S]*?)^ {2}all:\n([\s\S]*)$/m);
+  const [, triggers] = workflow.match(/^on:\n([\s\S]*?)^permissions:/m);
+  const { count, shard, all } = workflowJobs();
 
-  assert.deepEqual([...workflow.matchAll(/cargo-mutants@(\S+)/g)].map(([, version]) => version), [VERSION, VERSION]);
+  assert.deepEqual([...workflow.matchAll(/cargo-mutants@(\S+)/g)].map(([, version]) => version), [VERSION, VERSION, VERSION]);
   assert.doesNotMatch(workflow, /paths(-ignore)?:/);
   assert.deepEqual(triggers.match(/^ {2}\w+:/gm), ["  pull_request:", "  schedule:", "  workflow_dispatch:"]);
-  assert.match(gateJob, /if: github\.event_name == 'pull_request'/);
-  assert.match(diffJob, /github\.event_name == 'pull_request'/);
-  assert.match(gateJob, /fetch-depth: 0/);
-  assert.match(diffJob, /fetch-depth: 0/);
-  assert.match(diffJob, /run: make mutants BASE=origin\/\$\{\{ github\.base_ref \}\}$/m);
-  assert.match(allJob, /if: github\.event_name != 'pull_request'/);
-  assert.match(allJob, /shard: \[0, 1, 2, 3, 4, 5, 6, 7\]/);
-  assert.match(allJob, /run: make mutants ALL=1 REPORT=1 SHARD=\$\{\{ matrix\.shard \}\}\/8$/m);
+  assert.match(count, /if: github\.event_name == 'pull_request'/);
+  assert.match(count, /fetch-depth: 0/);
+  assert.match(shard, /fetch-depth: 0/);
+  assert.match(all, /if: github\.event_name != 'pull_request'/);
+  assert.match(all, /shard: \[0, 1, 2, 3, 4, 5, 6, 7\]/);
+  assert.match(all, /run: make mutants ALL=1 REPORT=1 SHARD=\$\{\{ matrix\.shard \}\}\/8$/m);
+});
+
+test("Pull request shards come from the count: a Linux job counts, and each shard it names is one macOS job (#608)", () => {
+  const { count, shard } = workflowJobs();
+
+  assert.match(count, /runs-on: ubuntu-latest/);
+  assert.equal(count.match(/if: steps\.changed\.outputs\.rust != 'false'\n/g).length, 2);
+  assert.match(count, /rust=\$\(node scripts\/check\/mutants\.mjs --changed --base origin\/\$\{\{ github\.base_ref \}\}\)\n\s+echo "rust=\$rust" >> "\$GITHUB_OUTPUT"/);
+  assert.match(count, /shards: \$\{\{ steps\.shards\.outputs\.shards \}\}/);
+  // Apart from the echo, so that a failure of the script fails the step.
+  assert.match(count, /shards=\$\(node scripts\/check\/mutants\.mjs --shards --base origin\/\$\{\{ github\.base_ref \}\}\)\n\s+echo "shards=\$shards" >> "\$GITHUB_OUTPUT"/);
+  assert.match(shard, /needs: count/);
+  assert.match(shard, /if: needs\.count\.outputs\.shards != '\[\]'/);
+  assert.match(shard, /fail-fast: false/);
+  assert.match(shard, /shard: \$\{\{ fromJSON\(needs\.count\.outputs\.shards\) \}\}/);
+  assert.match(shard, /run: make mutants BASE=origin\/\$\{\{ github\.base_ref \}\} SHARD=\$\{\{ matrix\.shard \}\}$/m);
+});
+
+test("Verdict is green only when nothing is left untested: the required check passes for passed shards, or for a count of none (#608)", () => {
+  const verdict = workflowJobs()["in-diff"];
+  const script = verdict.match(/run: \|\n([\s\S]*)$/)[1];
+  const green = (COUNT, SHARDS, RESULT) => spawnSync("bash", ["-e", "-c", script], { env: { PATH: process.env.PATH, COUNT, SHARDS, RESULT } }).status === 0;
+
+  assert.match(verdict, /name: mutants \(rust, in diff\)\n/);
+  assert.match(verdict, /needs: \[count, shard\]/);
+  assert.match(verdict, /if: always\(\) && github\.event_name == 'pull_request'/);
+  assert.match(verdict, /COUNT: \$\{\{ needs\.count\.result \}\}\n\s+SHARDS: \$\{\{ needs\.count\.outputs\.shards \}\}\n\s+RESULT: \$\{\{ needs\.shard\.result \}\}/);
+  assert.equal(green("success", '["0/1"]', "success"), true);
+  assert.equal(green("success", "[]", "skipped"), true);
+  for (const result of ["failure", "cancelled", "skipped"]) assert.equal(green("success", '["0/2","1/2"]', result), false, result);
+  for (const count of ["failure", "cancelled"]) assert.equal(green(count, "", "skipped"), false, count);
+  assert.equal(green("success", "", "skipped"), false);
 });
 
 test("Make variables map to script options: make mutants hands its variables to the script as arguments", () => {
@@ -512,6 +610,7 @@ test("Make variables map to script options: make mutants hands its variables to 
   assert.equal(said(), "--base origin/main");
   assert.equal(said("BASE=origin/x"), "--base origin/x");
   assert.equal(said("ALL=1", "SHARD=3/8", "JOBS=4", "REPORT=1"), "--base origin/main --all --shard 3/8 --jobs 4 --report");
+  assert.equal(said("SHARD=0/2"), "--base origin/main --shard 0/2");
   assert.equal(said("FILE=core/crates/x/src/a.rs"), "--base origin/main --file core/crates/x/src/a.rs");
 });
 
@@ -677,22 +776,6 @@ test("Changed option prints true or false: --changed answers on stdout whether a
   assert.deepEqual(said(repo(), ["--all", "--changed"]), [0, "true\n", ""]);
   assert.deepEqual(said(changed(), ["--base", "no-such-ref", "--changed"]).slice(0, 2), [2, ""]);
   assert.deepEqual(calls(cargo), []);
-});
-
-test("Changed option prints true or false: a Linux job asks whether there is a Rust change; the macOS job is skipped only on a clear no (#546)", () => {
-  const workflow = readFileSync(join(ROOT, ".github/workflows/mutants.yml"), "utf8");
-  const [, gateJob, diffJob] = workflow.match(/^ {2}rust-changed:\n([\s\S]*?)^ {2}in-diff:\n([\s\S]*?)^ {2}all:\n/m);
-  const check = diffJob.split(/^ {6}- /m).find((step) => /run: make mutants/.test(step));
-
-  assert.match(gateJob, /runs-on: ubuntu-latest/);
-  assert.match(gateJob, /rust: \$\{\{ steps\.changed\.outputs\.rust \}\}/);
-  assert.match(gateJob, /rust=\$\(node scripts\/check\/mutants\.mjs --changed --base origin\/\$\{\{ github\.base_ref \}\}\)\n\s+echo "rust=\$rust" >> "\$GITHUB_OUTPUT"/);
-  assert.doesNotMatch(gateJob, /rustup|install-action/);
-  assert.match(diffJob, /needs: rust-changed/);
-  assert.match(diffJob, /!cancelled\(\)/);
-  assert.match(diffJob, /needs\.rust-changed\.outputs\.rust != 'false'/);
-  assert.doesNotMatch(gateJob, /echo "rust=\$\(/);
-  assert.doesNotMatch(check, /\bif:/);
 });
 
 /** A `git` that fails with `code` when `word` is among its arguments, and is the real one otherwise. */

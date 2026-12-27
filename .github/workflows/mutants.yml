@@ -3,11 +3,11 @@
 # saw is a finding. Both test jobs call `make mutants`, the target a contributor
 # runs locally: the script behind it takes the diff and makes the run safe.
 #
-# No `paths` filter on purpose: once the pull-request job is a required check,
-# a pull request whose workflow never started would wait for it for ever.
-# Instead a Linux job asks the script whether there is a Rust change, and the
-# macOS job runs only when there is one. A job skipped by its `if` reports as
-# skipped, which a required check takes as passed (#546).
+# No `paths` filter on purpose: the pull-request check is a required one, and a
+# pull request whose workflow never started would wait for it for ever. Instead
+# a Linux job counts the mutants in the diff, macOS jobs share them (none for no
+# mutant: macOS runners are scarce, #546), and a last Linux job gives the one
+# verdict (#608).
 name: mutants
 
 on:
@@ -26,13 +26,14 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  rust-changed:
-    name: mutants (is there a Rust change)
+  count:
+    name: mutants (how many shards)
     if: github.event_name == 'pull_request'
-    # The question needs node and git only, so it costs no macOS runner.
+    # The tool lists the mutants from the source text and builds nothing, so
+    # the question costs no macOS runner.
     runs-on: ubuntu-latest
     outputs:
-      rust: ${{ steps.changed.outputs.rust }}
+      shards: ${{ steps.shards.outputs.shards }}
     steps:
       # The whole history: the answer is about the lines changed since the
       # branch left its base.
@@ -44,24 +45,43 @@ jobs:
         with:
           node-version: '22'
 
-      # The answer is taken apart from the echo, so a failure of the script
-      # fails this step instead of writing an empty answer.
+      # Asked first, so that the required check of a pull request with no Rust
+      # change does not hang on two downloads. The answer is taken apart from
+      # the echo, so a failure of the script fails this step instead of writing
+      # an empty answer.
       - name: is there a Rust change
         id: changed
         run: |
           rust=$(node scripts/check/mutants.mjs --changed --base origin/${{ github.base_ref }})
           echo "rust=$rust" >> "$GITHUB_OUTPUT"
 
-  in-diff:
-    name: mutants (rust, in diff)
-    needs: rust-changed
-    # Skipped only on a clear "false": a failed question leaves no answer, the
-    # job runs, and the script answers it again.
-    if: >-
-      !cancelled() && github.event_name == 'pull_request' &&
-      needs.rust-changed.outputs.rust != 'false'
+      - name: install the pinned toolchain
+        if: steps.changed.outputs.rust != 'false'
+        run: rustup toolchain install
+
+      - uses: taiki-e/install-action@v2
+        if: steps.changed.outputs.rust != 'false'
+        with:
+          tool: cargo-mutants@27.1.0
+
+      - name: how many shards
+        id: shards
+        run: |
+          shards=$(node scripts/check/mutants.mjs --shards --base origin/${{ github.base_ref }})
+          echo "shards=$shards" >> "$GITHUB_OUTPUT"
+
+  shard:
+    # GitHub adds the shard to the name.
+    name: mutants (rust, in diff, shard)
+    needs: count
+    if: needs.count.outputs.shards != '[]'
     # macOS for the reason test.yml gives: the daemon's tests need it.
     runs-on: macos-latest
+    strategy:
+      # Every survivor is wanted at once, not only those of the first red shard.
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.count.outputs.shards) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -83,14 +103,35 @@ jobs:
           tool: cargo-mutants@27.1.0
 
       - name: make mutants
-        run: make mutants BASE=origin/${{ github.base_ref }}
+        run: make mutants BASE=origin/${{ github.base_ref }} SHARD=${{ matrix.shard }}
 
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: mutants-in-diff
+          name: mutants-in-diff-${{ strategy.job-index }}
           path: core/mutants.out
           if-no-files-found: ignore
+
+  in-diff:
+    # The required check of the `Protect main` ruleset: the name must stay.
+    name: mutants (rust, in diff)
+    needs: [count, shard]
+    # `always()`: a job that is skipped passes a required check, so this one
+    # must run and say no when a shard failed or never got a runner.
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: every shard passed, or there was no mutant
+        env:
+          COUNT: ${{ needs.count.result }}
+          SHARDS: ${{ needs.count.outputs.shards }}
+          RESULT: ${{ needs.shard.result }}
+        run: |
+          echo "count: $COUNT; shards: $SHARDS; result: $RESULT"
+          case "$COUNT $RESULT $SHARDS" in
+            "success success "*|"success skipped []") ;;
+            *) echo "::error::a shard failed or did not run; the shards have the report"; exit 1 ;;
+          esac
 
   all:
     name: mutants (rust, all)

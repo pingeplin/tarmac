@@ -46,8 +46,13 @@ workflow that reruns such jobs by itself; keep the number of macOS jobs low.
 
 The CI layout: `fmt (swift)` and `lint (swift)` run on Ubuntu in a `swift:6.3-noble`
 container; `macOS checks` runs `lint (swiftc)`, `lint (rust)` and the tests of the
-check scripts; `mutants (rust, in diff)` runs only when the Ubuntu job
-`mutants (is there a Rust change)` does not answer `false`. The check scripts
+check scripts. For `mutants`, the Ubuntu job `mutants (how many shards)` counts the
+mutants in the diff, zero to four macOS jobs `mutants (rust, in diff, shard)`
+share them, and the Ubuntu job `mutants (rust, in diff)` is the verdict and the
+required check. The verdict is red also when a shard was cancelled because no
+runner was free: read the shard's annotations as above, and
+`gh run rerun <run id> --failed` runs that shard and the verdict again. A
+survivor is in the summary on the run's page. The check scripts
 cannot run in a Linux container as they are (root reads files with mode 000,
 and GNU make 4 adds "Leaving directory" lines to `make -n`).
 
