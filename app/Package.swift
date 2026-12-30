@@ -41,7 +41,8 @@ let package = Package(
             dependencies: ["TarmacKit", "TarmacTerm", "Sparkle"],
             resources: [.copy("Resources/DocTemplate.html"), .copy("Resources/Web")],
             swiftSettings: strict,
-            // Where Sparkle.framework is: in the bundle, then beside an unbundled build.
+            // Where Sparkle.framework is: in the bundle, then beside an unbundled
+            // build. SwiftPM adds a path for the second case in some packages only.
             linkerSettings: [
                 .unsafeFlags([
                     "-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks",

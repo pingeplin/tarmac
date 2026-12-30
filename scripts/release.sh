@@ -118,8 +118,10 @@ xpath() { xmllint --xpath "$2" "$1" 2>/dev/null; }
 # the feed and the dmg in dist/ both signed by our key. generate_appcast exits 0
 # when it left the dmg's signature out.
 check_appcast() {
-  local file="$1" signature
+  local file="$1" app signature
+  app="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' packaging/Info.plist)"
   [ "$(xpath "$file" 'count(//item)')" = 1 ] || die "the appcast does not hold one item"
+  [ "$(xpath "$file" 'string(//channel/*[local-name()="bundleIdentifier"])')" = "$app" ] || die "the appcast is not for $app"
   [ "$(xpath "$file" 'string(//item/*[local-name()="version"])')" = "$VERSION" ] || die "the appcast's version is not $VERSION"
   [ "$(xpath "$file" 'string(//item/enclosure/@url)')" = "$DOWNLOADS/Tarmac-$VERSION.dmg" ] \
     || die "the appcast's address is not $DOWNLOADS/Tarmac-$VERSION.dmg"

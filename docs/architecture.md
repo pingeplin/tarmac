@@ -1023,11 +1023,12 @@ update request.
 - **Where it comes from.** A `binaryTarget` in `app/Package.swift`: the release
   zip Sparkle publishes, pinned by its checksum. SwiftPM downloads it. The same
   zip holds the tools `scripts/release.sh` signs updates with. Only `TarmacApp`
-  may import it (`make arch-check`).
+  depends on it; `make arch-check` refuses an import of it in `TarmacKit` and
+  `TarmacTerm`.
 - **Where it is found.** `scripts/bundle.sh` puts it in `Contents/Frameworks`
-  without its XPC services, which only a sandboxed app uses. The executable has
-  two run paths, one for the bundle and one for an unbundled build, where SwiftPM
-  puts the framework beside the binary.
+  without its XPC services, which only a sandboxed app uses. The executable gets
+  a run path for the bundle and one for an unbundled build, where SwiftPM puts the
+  framework beside the binary.
 - **What an installed copy trusts.** `packaging/Info.plist` names the feed
   (`releases/latest/download/appcast.xml`) and the public key. The feed and the
   `.dmg` must both be signed with that key. The private key is only in the

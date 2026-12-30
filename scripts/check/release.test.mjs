@@ -29,20 +29,23 @@ const cask = (version, sha) => `cask "tarmac" do\n  version "${version}"\n  sha2
 
 const item = ({ version = VERSION, url = `${ADDRESS}/Tarmac-${version}.dmg`, signature = ' sparkle:edSignature="dmg-ok"' } = {}) =>
   `        <item>\n            <sparkle:version>${version}</sparkle:version>\n            <enclosure url="${url}" length="4"${signature}></enclosure>\n        </item>\n`;
-const feed = (...items) => `<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">\n    <channel>\n${items.join("")}    </channel>\n</rss><!-- sparkle-signatures:\nedSignature: feed-ok\n-->\n`;
+const APP = "com.tarmac.desktop";
+const feed = (...items) => `<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">\n    <channel>\n        <sparkle:bundleIdentifier>${APP}</sparkle:bundleIdentifier>\n${items.join("")}    </channel>\n</rss><!-- sparkle-signatures:\nedSignature: feed-ok\n-->\n`;
 
 // ------------------------------------------------------------- the stubs
 
 const sh = (body) => `#!/bin/bash\nset -eu\necho "$(basename "$0") $*" >> "$CALLS"\n${body}\n`;
+/** A tool of Sparkle's: without the account it would use the key of another one. */
+const signing = (body) => sh(`case " $* " in *" --account tarmac "*) ;; *) echo "no key for this account"; exit 1 ;; esac${body}`);
 
 /** Sparkle's tools with the rules of the real ones that release.sh depends on. */
 const SPARKLE = {
-  generate_keys: sh(`
+  generate_keys: signing(`
 case " $* " in *" -p "*) ;; *) echo made > "$STATE/new-key"; exit 0 ;; esac
 [ "$KEYCHAIN" != none ] || { echo "ERROR: No existing signing key found!"; exit 1; }
 echo "$KEYCHAIN"`),
   // Adds its item to a feed that is already at the output path.
-  generate_appcast: sh(`
+  generate_appcast: signing(`
 [ "\${APPCAST_TOOL:-}" != fails ] || exit 1
 out= dir= prefix=
 while [ $# -gt 0 ]; do
@@ -59,7 +62,7 @@ out="\${out:-$dir/appcast.xml}"
 old="$([ ! -f "$out" ] || sed -n '/<item>/,/<\\/item>/p' "$out")"
 { sed '/<\\/channel>/,$d' "$STATE/feed.xml"; [ -z "$old" ] || echo "$old"; sed -n '/<\\/channel>/,$p' "$STATE/feed.xml"; } > "$out.new"
 mv "$out.new" "$out"`),
-  sign_update: sh(`
+  sign_update: signing(`
 file= signature= verify=
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -141,7 +144,7 @@ function makeTemplate() {
     ".gitignore": "/dist/\n/app/.build/\n",
     "core/Cargo.toml": '[workspace.package]\nversion = "1.2.2"\n',
     "core/Cargo.lock": lock("1.2.2"),
-    "packaging/Info.plist": plist(`<key>SUPublicEDKey</key><string>${KEY}</string>`),
+    "packaging/Info.plist": plist(`<key>CFBundleIdentifier</key><string>${APP}</string><key>SUPublicEDKey</key><string>${KEY}</string>`),
     [CASK]: cask("1.2.2", "0".repeat(64)),
     [APPCAST]: feed(item({ version: "1.2.2" })),
   });
@@ -285,13 +288,18 @@ test("A fresh clone gets the tools before the key check", () => {
   assert.ok(!order.includes(-1), names.join(" "));
 });
 
-test("A pre-release version is refused", () => {
-  const f = fixture();
+for (const [name, version] of [
+  ["A pre-release version", "1.2.3-beta"],
+  ["A version with a v", "v1.2.3"],
+]) {
+  test(`${name} is refused`, () => {
+    const f = fixture();
 
-  refused(f.release({ VERSION: "1.2.3-beta" }), f, /not x\.y\.z/);
+    refused(f.release({ VERSION: version }), f, /not x\.y\.z/);
 
-  assert.deepEqual(f.calls(), []);
-});
+    assert.deepEqual(f.calls(), []);
+  });
+}
 
 // ---------------------------------------------------------- the appcast
 
@@ -309,6 +317,8 @@ test("The appcast is made for the DMG's version and address", () => {
   assert.equal(readFileSync(join(f.state, "archives"), "utf8"), `Tarmac-${VERSION}.dmg\n`);
   assert.equal(f.onMain(APPCAST), feed(item()));
   assert.equal(readFileSync(join(f.state, "asset-appcast.xml"), "utf8"), feed(item()));
+  const names = f.calls().map((line) => line.split(" ")[0]);
+  assert.ok(names.indexOf("generate_appcast") < names.indexOf("hdiutil"), "both mount the dmg, so the appcast comes first");
 });
 
 test("The last release's item is not kept", () => {
@@ -321,13 +331,15 @@ test("The last release's item is not kept", () => {
   assert.deepEqual(f.onMain(APPCAST).match(/<sparkle:version>.*</g), [`<sparkle:version>${VERSION}<`]);
 });
 
-for (const [name, wrong, why] of [
-  ["another version", item({ version: "1.2.4", url: `${ADDRESS}/Tarmac-${VERSION}.dmg` }), /version/],
-  ["another address", item({ url: `https://github.com/${REPO}/releases/download/Tarmac-${VERSION}.dmg` }), /address/],
+for (const [name, text, why] of [
+  ["two versions", feed(item(), item({ version: "1.2.2" })), /one item/],
+  ["another app", feed(item()).replace(APP, "com.example.other"), /com\.tarmac\.desktop/],
+  ["another version", feed(item({ version: "1.2.4", url: `${ADDRESS}/Tarmac-${VERSION}.dmg` })), /version/],
+  ["another address", feed(item({ url: `https://github.com/${REPO}/releases/download/Tarmac-${VERSION}.dmg` })), /address/],
 ]) {
   test(`An appcast of ${name} is refused`, () => {
     const f = fixture();
-    write(f.state, { "feed.xml": feed(wrong) });
+    write(f.state, { "feed.xml": text });
 
     refused(f.release(), f, why);
   });
@@ -372,8 +384,8 @@ test("A run that stopped before the merge goes on with the same DMG and commit",
 });
 
 /** A fixture whose main already pins the version and the DMG in dist/. */
-function landed(appcast = feed(item())) {
-  const f = fixture();
+function landed({ appcast = feed(item()), tools } = {}) {
+  const f = fixture({ tools });
   f.land({ [CASK]: cask(VERSION, sha256("dmg1")), [APPCAST]: appcast, "core/Cargo.toml": `version = "${VERSION}"\n`, "core/Cargo.lock": lock(VERSION) });
   write(f.checkout, { [DMG]: "dmg1" });
   return f;
@@ -381,6 +393,7 @@ function landed(appcast = feed(item())) {
 
 test("A run that stopped after the merge uploads the files of main", () => {
   const f = landed();
+  git(f.checkout, "reset", "-q", "--hard", "HEAD~1");
   write(f.checkout, { [APPCAST]: "not main's\n" });
 
   const run = f.release();
@@ -391,8 +404,25 @@ test("A run that stopped after the merge uploads the files of main", () => {
   assert.equal(readFileSync(join(f.state, "asset-appcast.xml"), "utf8"), f.onMain(APPCAST));
 });
 
+test("A run that stopped after the merge gets the tools again in a fresh clone", () => {
+  const f = landed({ tools: false });
+
+  const run = f.release();
+
+  assert.equal(run.code, 0, run.err);
+});
+
+test("A DMG that is not the one main pins is not uploaded", () => {
+  const f = landed();
+  write(f.checkout, { [DMG]: "dmg2" });
+
+  refused(f.release(), f, /not in dist/);
+
+  assert.deepEqual(f.called("gh").filter((line) => line.startsWith("gh release create")), []);
+});
+
 test("An appcast of main with a broken signature is not uploaded", () => {
-  const f = landed(feed(item()).replace("feed-ok", "feed-bad"));
+  const f = landed({ appcast: feed(item()).replace("feed-ok", "feed-bad") });
 
   refused(f.release(), f, /signature/);
 

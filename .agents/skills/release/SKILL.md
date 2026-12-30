@@ -45,8 +45,9 @@ This skill is git-tracked, so secrets live elsewhere — pull them from the
   keychain prompt. Never run `generate_keys` without `-p` here: it makes a new key
   when it finds none.
   **There must be one offline backup** (`generate_keys --account tarmac -x
-  <file>`, kept in 1Password, the file then deleted). Without the key, no
-  installed copy takes an update until a feed under a new key is about 20 days old.
+  <file>`, kept in 1Password, the file then deleted). Without the key, an
+  installed copy takes no update until it has seen the feed's signature fail for
+  20 days, counted from its own first failed check.
 
 ## Run
 
