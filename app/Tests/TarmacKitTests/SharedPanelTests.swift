@@ -14,7 +14,8 @@ final class SharedPanelTests: XCTestCase {
     }
 
     func testAMessageLiesOverEveryUpdatePanel() {
-        for update in [nil, latest, offer] {
+        let downloading = UpdatePanel(title: "downloading", progress: .moving, buttons: [.cancel])
+        for update in [nil, latest, offer, downloading] {
             XCTAssertEqual(shared(.blocked).panel(over: update), CommandLineTool.Message.blocked.panel)
         }
     }
@@ -25,6 +26,20 @@ final class SharedPanelTests: XCTestCase {
         XCTAssertTrue(panel.takes(.ok))
         XCTAssertEqual(panel.panel(over: latest), latest)
         XCTAssertFalse(panel.takes(.ok))
+    }
+
+    func testTheUpdateGoesOnUnderAMessage() {
+        var notice = UpdateNotice(current: "0.29.0")
+        notice.handle(.asked)
+        notice.handle(.checkStarted)
+        var panel = shared(.installed)
+
+        notice.handle(.found(version: "0.30.0", byUser: true))
+        XCTAssertEqual(
+            panel.panel(over: notice.panel(runningTerminals: 1)), CommandLineTool.Message.installed.panel)
+
+        XCTAssertTrue(panel.takes(.ok))
+        XCTAssertEqual(panel.panel(over: notice.panel(runningTerminals: 1))?.buttons, [.update, .later, .skip])
     }
 
     func testWithoutAMessageThePanelIsTheUpdates() {

@@ -110,10 +110,11 @@ public enum CommandLineTool {
         return message.hasSuffix("(-128)") ? nil : .failed(reason(message))
     }
 
-    /// `ln: <path>: File exists (1)` gives `File exists.`
+    /// `ln: <path>: File exists (1)` gives `File exists.` macOS's own errors are in the
+    /// user's language and can end in a full stop already.
     private static func reason(_ message: String) -> String {
         let said = message.replacing(/\s*\(-?\d+\)$/, with: "").components(separatedBy: ": ").last ?? ""
-        if said.isEmpty { return "The command failed." }
-        return said.hasSuffix(".") ? said : said + "."
+        guard let end = said.last else { return "The command failed." }
+        return ".。!！?？".contains(end) ? said : said + "."
     }
 }

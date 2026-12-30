@@ -88,6 +88,7 @@ final class CommandLineToolTests: XCTestCase {
             (Self.noSpace, "No space left on device."),
             ("ln: /usr/local/bin//tarmac: File exists\n", "File exists."),
             ("0:9: execution error: Not allowed. (-60007)", "Not allowed."),
+            ("0:19: execution error: 發生類型-60007的錯誤。 (-60007)\n", "發生類型-60007的錯誤。"),
             ("", "The command failed."), ("\n", "The command failed."),
         ] {
             for found in [Tool.Found.nothing, Self.old, .other] {
@@ -231,6 +232,7 @@ final class CommandLineToolTests: XCTestCase {
             try makeLink(to: old)
             XCTAssertFalse([0, Tool.needsPassword].contains(try make()), old)
             XCTAssertEqual(Tool.look(at: link), .link(to: old))
+            XCTAssertEqual(try entries(folder), ["tarmac"])
             try FileManager.default.removeItem(atPath: link)
         }
         XCTAssertEqual(try entries(elsewhere), [])

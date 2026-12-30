@@ -60,6 +60,8 @@ final class UpdatePanelView: NSView, FontFollowing, ThemeFollowing {
     func show(_ panel: UpdatePanel?) {
         gate.show(panel?.buttons ?? [], at: ProcessInfo.processInfo.systemUptime)
         isHidden = panel == nil
+        // A message covers a download, which goes on reporting.
+        guard panel != content else { return }
         // A download reports many times a second, mostly only a longer bar.
         if let progress = panel?.progress, onlyTheBarMoves(to: panel) {
             bar.progress = progress
