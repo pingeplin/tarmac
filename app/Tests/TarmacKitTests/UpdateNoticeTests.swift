@@ -139,6 +139,34 @@ final class UpdateNoticeTests: XCTestCase {
         XCTAssertEqual(notice(cancelled + [Self.found]).mark, Self.mark)
     }
 
+    /// Sparkle can give its cancellation block after the press on Cancel.
+    func testACancelIsRememberedUntilTheSessionEnds() {
+        for events in [Self.checking, Self.downloading] {
+            XCTAssertFalse(notice(events).isCancelled)
+            XCTAssertTrue(notice(events + [.cancelled]).isCancelled)
+            XCTAssertTrue(notice(events + [.cancelled, .asked]).isCancelled, "the old session is still open")
+            XCTAssertFalse(notice(events + [.cancelled, .sessionEnded]).isCancelled)
+            XCTAssertFalse(notice(events + [.cancelled, .asked, .checkStarted]).isCancelled)
+        }
+    }
+
+    func testCancelOfAKeptRequestCancelsNoSession() {
+        XCTAssertFalse(notice([.asked, .cancelled]).isCancelled)
+        XCTAssertFalse(notice(Self.installing + [.cancelled]).isCancelled)
+    }
+
+    func testABackgroundFindIsNotOfferedInAStartedCheck() {
+        let after = notice(Self.checking + [Self.foundInBackground])
+
+        XCTAssertFalse(after.isOffering)
+        XCTAssertEqual(after.panel(runningTerminals: 0), panel(Self.checking))
+    }
+
+    func testAnOfferEndsWithTheSessionAndNotWithAnError() {
+        XCTAssertNil(panel(Self.offered + [.dismissed]))
+        XCTAssertEqual(panel(Self.offered + [.failed(codes: [2001])]), panel(Self.offered))
+    }
+
     func testAskingAgainDoesNotDisturbACheckAnOfferOrAnUpdate() {
         for events in [Self.checking, Self.offered, Self.downloading, Self.installing] {
             XCTAssertNotNil(panel(events))
@@ -186,6 +214,11 @@ final class UpdateNoticeTests: XCTestCase {
 
         XCTAssertEqual(half?.detail, "13 MB of 31 MB")
         XCTAssertEqual(half?.progress, .fraction(13.0 / 31.0))
+    }
+
+    func testASizeIsRoundedToTheNearestMegabyte() {
+        XCTAssertEqual(
+            download(.downloadExpects(31_400_000), .downloadReceived(13_600_000))?.detail, "14 MB of 31 MB")
     }
 
     func testAMissingSizeGivesAMovingBar() {

@@ -26,6 +26,7 @@ final class UpdatePanelView: NSView, FontFollowing, ThemeFollowing {
     private let buttons: [(id: UpdatePanel.Button, view: ChromeButton)] =
         [.update, .later, .skip, .cancel, .ok].map { ($0, ChromeButton($0.title, look: $0.isMain ? .main : .plain)) }
     private var content: UpdatePanel?
+    private var gate = PressGate()
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { false }
@@ -39,7 +40,7 @@ final class UpdatePanelView: NSView, FontFollowing, ThemeFollowing {
         body.isSelectable = false
         for view in [title, body, bar, detail, link] as [NSView] { addSubview(view) }
         for (id, view) in buttons {
-            view.onClick = { [weak self] in self?.onPress?(id) }
+            view.onClick = { [weak self] in self?.press(id) }
             addSubview(view)
         }
         link.onClick = { [weak self] in
@@ -52,8 +53,33 @@ final class UpdatePanelView: NSView, FontFollowing, ThemeFollowing {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    func show(_ panel: UpdatePanel) {
+    private func press(_ button: UpdatePanel.Button) {
+        if gate.takes(at: ProcessInfo.processInfo.systemUptime) { onPress?(button) }
+    }
+
+    /// Nil closes the panel.
+    func show(_ panel: UpdatePanel?) {
+        gate.show(panel?.buttons ?? [], at: ProcessInfo.processInfo.systemUptime)
+        isHidden = panel == nil
+        // A download reports many times a second, mostly only a longer bar.
+        if let progress = panel?.progress, onlyTheBarMoves(to: panel) {
+            bar.progress = progress
+            content = panel
+            return
+        }
         content = panel
+        if let panel { fill(panel) }
+        styleBody()
+    }
+
+    private func onlyTheBarMoves(to panel: UpdatePanel?) -> Bool {
+        guard content?.progress != nil else { return false }
+        var moved = content
+        moved?.progress = panel?.progress
+        return moved == panel
+    }
+
+    private func fill(_ panel: UpdatePanel) {
         title.stringValue = panel.title
         body.isHidden = panel.body == nil
         bar.isHidden = panel.progress == nil
@@ -64,7 +90,6 @@ final class UpdatePanelView: NSView, FontFollowing, ThemeFollowing {
         link.isHidden = panel.link == nil
         link.text = panel.link?.title ?? ""
         setAccessibilityLabel(panel.title)
-        styleBody()
     }
 
     func fontsChanged() {

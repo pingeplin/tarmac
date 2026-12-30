@@ -18,8 +18,10 @@ public struct UpdateNotice: Equatable, Sendable {
         case unpacking
         /// `codes`: see `codes(of:)`.
         case failed(codes: [Int])
-        /// The updater ended its session.
+        /// The updater closes what it showed.
         case dismissed
+        /// The updater has no session open any more.
+        case sessionEnded
     }
 
     private enum Phase: Equatable {
@@ -55,6 +57,10 @@ public struct UpdateNotice: Equatable, Sendable {
     /// The user pressed Update and did not cancel: the one consent to restart.
     public var isInstalling: Bool { phase == .installing }
 
+    /// The user cancelled a check or a download of the session that is still open.
+    /// Sparkle can give the block that cancels after the press.
+    public private(set) var isCancelled = false
+
     public var mark: String? { newer.map { "↑ \($0) available" } }
 
     public mutating func handle(_ event: Event) {
@@ -63,7 +69,16 @@ public struct UpdateNotice: Equatable, Sendable {
         case .notFound, .skipped: newer = nil
         default: break
         }
+        switch event {
+        case .cancelled where phase == .checking(kept: false) || isDownloading: isCancelled = true
+        case .checkStarted, .sessionEnded: isCancelled = false
+        default: break
+        }
         phase = next(event) ?? phase
+    }
+
+    private var isDownloading: Bool {
+        if case .downloading = phase { true } else { false }
     }
 
     private func next(_ event: Event) -> Phase? {

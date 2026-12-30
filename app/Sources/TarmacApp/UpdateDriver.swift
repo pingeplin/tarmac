@@ -3,21 +3,21 @@ import Sparkle
 import TarmacKit
 
 /// Sparkle's calls, as events of `UpdateNotice`, and the user's presses, as
-/// answers to Sparkle (spec 2612.0006, D6). Every block of Sparkle's is called
-/// once; only a press on Update answers *install*.
+/// answers to Sparkle (spec 2612.0006, D6). No block of Sparkle's is called twice,
+/// and only a press on Update answers *install*.
 @MainActor
 final class UpdateDriver: NSObject, SPUUserDriver {
     /// Tells the notice of an event and gives back what it became.
     private let tell: (UpdateNotice.Event) -> UpdateNotice
+    private let isCancelled: () -> Bool
 
     /// The answer to the update that the panel offers.
     private var answer: ((SPUUserUpdateChoice) -> Void)?
     private var cancellation: (() -> Void)?
-    /// Cancel was pressed before Sparkle gave the block for it.
-    private var cancelled = false
 
-    init(tell: @escaping (UpdateNotice.Event) -> UpdateNotice) {
+    init(tell: @escaping (UpdateNotice.Event) -> UpdateNotice, isCancelled: @escaping () -> Bool) {
         self.tell = tell
+        self.isCancelled = isCancelled
     }
 
     /// A press on a button of the panel. The notice hears of it first, because
@@ -35,18 +35,16 @@ final class UpdateDriver: NSObject, SPUUserDriver {
             reply(.skip)
         case .cancel:
             _ = tell(.cancelled)
-            cancelled = cancellation == nil
             cancellation.take()?()
         case .ok:
             _ = tell(.closed)
         }
     }
 
-    /// A Cancel is good for the session it was pressed in.
     func sessionEnded() {
-        cancelled = false
         cancellation = nil
         answer = nil
+        _ = tell(.sessionEnded)
     }
 
     private func reply(_ choice: SPUUserUpdateChoice) {
@@ -54,12 +52,7 @@ final class UpdateDriver: NSObject, SPUUserDriver {
     }
 
     private func offerCancel(_ block: @escaping () -> Void) {
-        if cancelled {
-            cancelled = false
-            block()
-        } else {
-            cancellation = block
-        }
+        if isCancelled() { block() } else { cancellation = block }
     }
 
     // MARK: SPUUserDriver

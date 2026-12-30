@@ -97,6 +97,12 @@ final class ChromeButton: NSView, FontFollowing, ThemeFollowing {
         underline.path = line
     }
 
+    /// A layer that is added by hand keeps a scale of 1.
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        underline.contentsScale = window?.backingScaleFactor ?? 1
+    }
+
     /// The label is not a target of its own.
     override func hitTest(_ point: NSPoint) -> NSView? {
         !isHidden && bounds.contains(convert(point, from: superview)) ? self : nil

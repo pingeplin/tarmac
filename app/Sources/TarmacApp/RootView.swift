@@ -199,13 +199,6 @@ final class RootView: NSView, FontFollowing, ThemeFollowing {
         needsLayout = true
     }
 
-    /// Shows the update panel, or hides it with nil.
-    func showUpdatePanel(_ panel: UpdatePanel?) {
-        updatePanel.isHidden = panel == nil
-        if let panel { updatePanel.show(panel) }
-        needsLayout = true
-    }
-
     /// The window above the status bar: the board, and what every overlay is
     /// measured from.
     private var boardArea: NSRect {

@@ -1915,12 +1915,14 @@ events and gives the mark and the panel, and knows nothing of Sparkle.
   open, and it opens one for its own searches too. The panel shows *Checking for
   updates* at once, and the check starts when `sessionInProgress` turns false.
 - **Update is the only consent.** Nothing is downloaded before it, and the panel
-  names the terminals that restart, on all boards. After it Tarmac installs and
-  restarts with no second question; Cancel is there until unpacking starts. An
+  says how many terminals restart, on all boards. After it Tarmac installs and
+  restarts with no second question; Cancel is there until unpacking starts. The
+  panel takes no press for half a second after its buttons changed (`PressGate`),
+  because Update comes up where Cancel was. An
   update restarts the daemon, whose version is always the app's.
 - **The panel takes no key.** Neither it nor the mark takes first responder.
 - **Failures** are worded by the phase and by whether a signature failed; the codes
-  go to stderr. A refused administrator password closes the panel.
+  go to the system's log (`/usr/bin/log show --predicate 'category == "update"'`). A refused administrator password closes the panel.
 - **The daily check's switch** is Sparkle's own setting, in the app's user defaults,
   not in `app-prefs.json`.
 - **In a debug build** `TARMAC_DEV_UPDATE=<state>` shows one state

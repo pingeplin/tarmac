@@ -1,6 +1,7 @@
 import AppKit
 import Sparkle
 import TarmacKit
+import os
 
 /// The updater of the installed app (spec 2612.0006): when a check starts, what
 /// the mark and the panel show, and the switch of the Settings pane. What a
@@ -9,15 +10,20 @@ import TarmacKit
 final class UpdateController: NSObject, NSMenuItemValidation {
     static let checkAction = #selector(checkForUpdates(_:))
 
+    private static let logger = Logger(subsystem: "com.tarmac.desktop", category: "update")
+
     private let rootView: RootView
     private let version: String
     private let runningTerminals: () -> Int
     private let showWindow: () -> Void
     private var notice: UpdateNotice
-    private lazy var driver = UpdateDriver { [weak self] in
-        self?.handle($0)
-        return self?.notice ?? UpdateNotice(current: "")
-    }
+    private lazy var driver = UpdateDriver(
+        tell: { [weak self] in
+            self?.handle($0)
+            return self?.notice ?? UpdateNotice(current: "")
+        },
+        isCancelled: { [weak self] in self?.notice.isCancelled ?? true }
+    )
     /// Nil in a build that must not update itself, and when Sparkle refused.
     private var updater: SPUUpdater?
     private var session: NSKeyValueObservation?
@@ -108,12 +114,14 @@ final class UpdateController: NSObject, NSMenuItemValidation {
 
     private func render() {
         rootView.statusBar.setUpdateMark(notice.mark)
-        rootView.showUpdatePanel(notice.panel(runningTerminals: notice.isOffering ? runningTerminals() : 0))
+        rootView.updatePanel.show(notice.panel(runningTerminals: notice.isOffering ? runningTerminals() : 0))
     }
 
+    /// To the system's log: an app that Finder started has no stderr.
     private static func log(_ error: any Error) {
         let error = error as NSError
-        Log.stderr("update: \(UpdateNotice.codes(of: error)) \(error.localizedDescription)")
+        let codes = UpdateNotice.codes(of: error).map(String.init).joined(separator: ", ")
+        logger.error("\(codes, privacy: .public): \(error.localizedDescription, privacy: .public)")
     }
 }
 

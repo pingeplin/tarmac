@@ -382,6 +382,7 @@ extension AppController {
         updatePrimacy(on: board)
         spawnPending(on: board)
         persistLayout(for: board)
+        refreshSwitcherIfOpen()
     }
 
     /// A daemon `term_new` (2611.0016): the card goes beside its owner, which
