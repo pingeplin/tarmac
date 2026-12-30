@@ -68,6 +68,8 @@ final class AppController {
     let fonts: FontSettings
     let theme: ThemeSettings
     weak var window: NSWindow?
+    /// The number of running terminals, on any board, may have changed.
+    var onTerminalsChanged: (() -> Void)?
 
     /// The handshake has completed: requests may be made. Narrower than
     /// `connectionStatus.connected`, which is already true while it is pending.

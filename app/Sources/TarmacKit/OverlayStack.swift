@@ -5,12 +5,13 @@
 /// are the pills that could not clear a card, which go inside the board, under
 /// its cards.
 public enum OverlayStack: CaseIterable, Sendable {
-    case zoomControl, minimap, hints, toasts, switcher, inbox
+    case zoomControl, minimap, hints, toasts, switcher, inbox, update
 
     /// The overlay's `z-index` in `desktop/src/theme/chrome.css`. The switcher's
     /// veil (79) and panel (80) are one view here. The inbox panel (2611.0013)
     /// has none either: over the pills, the zoom control and the minimap,
-    /// under the toasts and the switcher.
+    /// under the toasts and the switcher. Nor has the update panel (2612.0006):
+    /// over the zoom control, under the inbox.
     public var zIndex: Int {
         switch self {
         case .zoomControl, .minimap: return 50
@@ -18,6 +19,7 @@ public enum OverlayStack: CaseIterable, Sendable {
         case .toasts: return 70
         case .switcher: return 80
         case .inbox: return 60
+        case .update: return 55
         }
     }
 
@@ -30,7 +32,7 @@ public enum OverlayStack: CaseIterable, Sendable {
 
     private var isCorner: Bool {
         switch self {
-        case .zoomControl, .minimap, .toasts: true
+        case .zoomControl, .minimap, .update, .toasts: true
         case .hints, .switcher, .inbox: false
         }
     }

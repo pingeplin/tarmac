@@ -1,7 +1,7 @@
 import AppKit
 import TarmacKit
 
-/// The Settings window (specs 2610.0005, 2610.0007, 2611.0025): a sidebar of
+/// The Settings window (specs 2610.0005, 2610.0007, 2611.0025, 2612.0006): a sidebar of
 /// the panes and, beside it, the pane that is selected. Every pane is laid out
 /// in the window at all times and the others are hidden, so the window has one
 /// size. The pane it shows is kept for the session: the window is closed, not
@@ -19,14 +19,16 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private let fonts: FontsPane
     private let theme: ThemePane
     private let documents: DocumentsPane
+    private let updates: UpdatesPane
     private let sidebar = SettingsSidebar()
     private let heading = NSTextField(labelWithString: "")
     private lazy var window = makeWindow()
 
-    init(fonts: FontSettings, theme: ThemeSettings, documents: DocumentSettings) {
+    init(fonts: FontSettings, theme: ThemeSettings, documents: DocumentSettings, updates: UpdateController) {
         self.fonts = FontsPane(fonts: fonts)
         self.theme = ThemePane(theme: theme)
         self.documents = DocumentsPane(documents: documents)
+        self.updates = UpdatesPane(updates: updates)
     }
 
     @objc func show(_ sender: Any?) {
@@ -34,6 +36,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             fonts.reload()
             theme.reload()
             documents.reload()
+            updates.reload()
         }
         window.makeKeyAndOrderFront(nil)
     }
@@ -43,6 +46,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         case .fonts: fonts.view
         case .theme: theme.view
         case .documents: documents.view
+        case .updates: updates.view
         }
     }
 

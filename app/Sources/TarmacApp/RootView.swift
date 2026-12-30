@@ -22,6 +22,7 @@ final class RootView: NSView, FontFollowing, ThemeFollowing {
     // The controller drives its contents + key handling.
     let boardSwitcher = BoardSwitcherView()
     let inboxPanel = InboxPanelView()
+    let updatePanel = UpdatePanelView()
 
     /// Supplies the mounted board's signalling cards, in card order. The
     /// controller knows the labels and bell times the board does not.
@@ -47,6 +48,7 @@ final class RootView: NSView, FontFollowing, ThemeFollowing {
         addSubview(statusBar)
         boardSwitcher.isHidden = true
         inboxPanel.isHidden = true
+        updatePanel.isHidden = true
         for layer in OverlayStack.backToFront { addSubview(overlay(layer)) }
         board.mountUnderCards(offHints.under)
 
@@ -85,6 +87,7 @@ final class RootView: NSView, FontFollowing, ThemeFollowing {
         case .toasts: return toasts
         case .switcher: return boardSwitcher
         case .inbox: return inboxPanel
+        case .update: return updatePanel
         }
     }
 
@@ -175,9 +178,9 @@ final class RootView: NSView, FontFollowing, ThemeFollowing {
     /// the board's coordinates: each toast, not the column's sheet.
     private var chromeOverHints: [CGRect] {
         OverlayStack.pillChrome.flatMap { layer -> [CGRect] in
-            layer == .toasts
-                ? toasts.frames.map { board.convert($0, from: toasts) }
-                : [board.convert(overlay(layer).frame, from: self)]
+            if layer == .toasts { return toasts.frames.map { board.convert($0, from: toasts) } }
+            let view = overlay(layer)
+            return view.isHidden ? [] : [board.convert(view.frame, from: self)]
         }
     }
 
@@ -193,6 +196,13 @@ final class RootView: NSView, FontFollowing, ThemeFollowing {
     func setInboxVisible(_ visible: Bool) {
         guard visible != !inboxPanel.isHidden else { return }
         inboxPanel.isHidden = !visible
+        needsLayout = true
+    }
+
+    /// Shows the update panel, or hides it with nil.
+    func showUpdatePanel(_ panel: UpdatePanel?) {
+        updatePanel.isHidden = panel == nil
+        if let panel { updatePanel.show(panel) }
         needsLayout = true
     }
 
@@ -223,6 +233,13 @@ final class RootView: NSView, FontFollowing, ThemeFollowing {
             height: Minimap.mapHeight
         )
         toasts.keepAbove = toasts.convert(minimap.frame, from: self)
+
+        // The update panel: left 12, 8 above the status bar, over the zoom control.
+        if !updatePanel.isHidden {
+            let size = updatePanel.fittedSize
+            updatePanel.frame = NSRect(
+                x: 12, y: area.maxY - 8 - size.height, width: size.width, height: size.height)
+        }
 
         // ⌘K switcher: covers the board area and leaves the status bar legible;
         // the panel centers itself within.

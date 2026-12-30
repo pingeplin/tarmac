@@ -17,12 +17,17 @@ final class ChromeLabel: NSTextField, FontFollowing, ThemeFollowing {
     static let cellInset: CGFloat = 2
 
     private var size: CGFloat = NSFont.systemFontSize
+    private var weight = NSFont.Weight.regular
     private var color: () -> NSColor = { .labelColor }
 
-    convenience init(_ text: String = "", size: CGFloat, color: @escaping @autoclosure () -> NSColor) {
+    convenience init(
+        _ text: String = "", size: CGFloat, weight: NSFont.Weight = .regular,
+        color: @escaping @autoclosure () -> NSColor
+    ) {
         self.init(labelWithString: text)
         self.size = size
-        font = Theme.mono(size)
+        self.weight = weight
+        font = Theme.mono(size, weight: weight)
         self.color = color
         textColor = color()
         lineBreakMode = .byTruncatingTail
@@ -40,7 +45,7 @@ final class ChromeLabel: NSTextField, FontFollowing, ThemeFollowing {
     }
 
     func fontsChanged() {
-        font = Theme.mono(size)
+        font = Theme.mono(size, weight: weight)
         superview?.needsLayout = true
     }
 

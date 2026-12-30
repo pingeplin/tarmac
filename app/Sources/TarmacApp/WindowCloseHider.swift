@@ -24,6 +24,14 @@ final class WindowCloseHider: NSObject, NSWindowDelegate {
         return false
     }
 
+    /// Brings the window back from wherever it is, for something the user asked
+    /// for that shows in it.
+    func show() {
+        _ = hidden.takeRestore()
+        if window?.isMiniaturized == true { window?.deminiaturize(nil) }
+        window?.makeKeyAndOrderFront(nil)
+    }
+
     func restore() {
         guard hidden.takeRestore() else { return }
         window?.makeKeyAndOrderFront(nil)

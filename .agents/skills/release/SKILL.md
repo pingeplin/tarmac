@@ -21,10 +21,6 @@ to decide before running it and what to do when a step fails.
   user — the command publishes, and nothing after it asks again. `x.y.z` only:
   the script refuses `x.y.z-beta`, because the tap takes every version and
   Sparkle would never offer the final one to who has the beta.
-- **Is the update notice in the app yet?** The cask says `auto_updates true` and
-  the bundle carries Sparkle, but no code starts it (#619). **Cut no release from
-  `main` until that code has landed**: a user of such a release would have no
-  updater. Remove this item when it lands.
 - **Summary.** One short phrase for the commit subject
   `release: x.y.z — <summary>`.
 - **Tree.** A fresh release starts from a clean `main`, level with
