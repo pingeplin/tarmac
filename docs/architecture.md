@@ -955,14 +955,15 @@ applies the answer; the rule is where the test is.
 ### The libghostty-vt dependency
 
 libghostty-vt is the terminal-emulation library of
-[Ghostty](https://github.com/ghostty-org/ghostty) (MIT), and the Swift
-package's only dependency outside the SDK. Tarmac does not build it: it
-downloads the archive Ghostty's own CI compiled.
+[Ghostty](https://github.com/ghostty-org/ghostty) (MIT), and one of the Swift
+package's two dependencies outside the SDK; the other is
+[Sparkle](#the-sparkle-dependency). Tarmac does not build it: it downloads the
+archive Ghostty's own CI compiled.
 
 **What is linked.** The XCFramework holds static archives. The package links
 its macOS slice (`libghostty-vt.a`, arm64 and x86_64; the bundle is arm64-only)
-into the executable, so a built `Tarmac.app` has no `Contents/Frameworks` and no
-dynamic reference to the library; nothing is fetched at install or run time.
+into the executable, so a built `Tarmac.app` has no dynamic reference to the
+library; nothing is fetched at install or run time.
 Every build stages it through the one script — `make app`, `make test`, CI
 (`.github/workflows/test.yml`, cached on the script's hash) and
 `scripts/dmg.sh` by way of `scripts/bundle.sh` — so a released `.dmg`
@@ -1012,6 +1013,30 @@ signature is no longer published.
 **How long the file stays.** Retention is undocumented; a fresh checkout needs
 the pinned file or a mirror. Ways out: mirror the zip, build from
 `libghostty-vt-source.tar.gz`, or pin a tag.
+
+### The Sparkle dependency
+
+[Sparkle](https://sparkle-project.org) 2.11.2 (MIT) is the updater framework.
+**It is linked and shipped, but no code starts it yet**, so the app makes no
+update request.
+
+- **Where it comes from.** A `binaryTarget` in `app/Package.swift`: the release
+  zip Sparkle publishes, pinned by its checksum. SwiftPM downloads it. The same
+  zip holds the tools `scripts/release.sh` signs updates with. Only `TarmacApp`
+  may import it (`make arch-check`).
+- **Where it is found.** `scripts/bundle.sh` puts it in `Contents/Frameworks`
+  without its XPC services, which only a sandboxed app uses. The executable has
+  two run paths, one for the bundle and one for an unbundled build, where SwiftPM
+  puts the framework beside the binary.
+- **What an installed copy trusts.** `packaging/Info.plist` names the feed
+  (`releases/latest/download/appcast.xml`) and the public key. The feed and the
+  `.dmg` must both be signed with that key. The private key is only in the
+  maintainer's login keychain, and a release stops before it builds when the two
+  do not match.
+- **The feed.** `appcast.xml` in `packaging/` holds one item, the newest version.
+  The first release with Sparkle creates it. `scripts/release.sh` makes it from the stapled `.dmg`, commits it beside the
+  cask, and uploads the bytes that are on `main`. It is signed over its exact
+  bytes, so it is never edited by hand.
 
 ### The daemon link
 
@@ -2481,10 +2506,9 @@ Known shortfalls of the native app, each with the file a fix would start in.
   Ghostty builds into libghostty-vt, the Rust crates linked into the two
   binaries (`cargo tree -e normal,no-proc-macro`) — were written by hand on
   2026-10-02, so a new dependency or a Ghostty bump needs them updated by
-  hand. Two things it does not cover: the
-  copy of `tarmac` at the root of the `.dmg` has its notices only inside
-  `Tarmac.app`, and an x86_64 build would link simdutf's CPU detection, which
-  carries a BSD notice of its own. `NOTICE`, `THIRD-PARTY-LICENSES`.
+  hand; so does a Sparkle bump, whose licence file lists the parts it carries.
+  It does not cover an x86_64 build, which would link simdutf's CPU detection,
+  with a BSD notice of its own. `NOTICE`, `THIRD-PARTY-LICENSES`.
 - **libghostty-vt is a download that only Ghostty keeps.** The build fetches one
   pinned commit's prebuilt archive, its retention is undocumented, and the build
   checks its hash but not Ghostty's signature, which the repo keeps for a check

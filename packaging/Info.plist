@@ -9,6 +9,8 @@
   - CFBundleExecutable keeps the Tauri binary's name for the same reason the
     identifier stays: the process name users and scripts already see.
   - LSMinimumSystemVersion matches app/Package.swift's `.macOS(.v26)`.
+  - The SU keys are Sparkle's. Every installed copy trusts only SUPublicEDKey,
+    and SUFeedURL is baked into it too: change neither (the release skill).
 -->
 <plist version="1.0">
 <dict>
@@ -40,5 +42,17 @@
 	<true/>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>SUFeedURL</key>
+	<string>https://github.com/pingeplin/tarmac/releases/latest/download/appcast.xml</string>
+	<key>SURequireSignedFeed</key>
+	<true/>
+	<key>SURequireFeedBundleIdentifier</key>
+	<true/>
+	<key>SUVerifyUpdateBeforeExtraction</key>
+	<true/>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUAllowsAutomaticUpdates</key>
+	<false/>
 </dict>
 </plist>

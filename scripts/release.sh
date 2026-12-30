@@ -1,8 +1,9 @@
 #!/bin/bash
 # Cut a whole release from this Mac: build + notarize the .dmg (scripts/dmg.sh),
-# land the version bump on main, publish the GitHub release, update the Homebrew
-# tap, and check what users will download. Local only by design — the Developer
-# ID key and the notarytool profile never leave the login keychain.
+# make the signed appcast, land the version bump on main, publish the GitHub
+# release, update the Homebrew tap, and check what users will download. Local
+# only by design — the Developer ID key, the update-signing key and the
+# notarytool profile never leave the login keychain.
 #
 # Usage, from a clean main level with origin/main:
 #   DEVID_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
@@ -23,7 +24,11 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REPO="pingeplin/tarmac"
 TAP="pingeplin/homebrew-tarmac"
 CASK="packaging/Casks/tarmac.rb"
-RELEASE_FILES=("$CASK" core/Cargo.toml core/Cargo.lock)
+APPCAST="packaging/appcast.xml"
+FEED="https://github.com/$REPO/releases/latest/download/appcast.xml"
+SPARKLE="app/.build/artifacts/app/Sparkle/bin"
+SPARKLE_ACCOUNT="${SPARKLE_ACCOUNT:-tarmac}"
+RELEASE_FILES=("$CASK" "$APPCAST" core/Cargo.toml core/Cargo.lock)
 EVERYTHING_ELSE=(.)
 for f in "${RELEASE_FILES[@]}"; do EVERYTHING_ELSE+=(":(exclude)$f"); done
 
@@ -49,6 +54,23 @@ stamp_cask() {
   sed -i '' -e "s/^  version \".*\"/  version \"$VERSION\"/" -e "s/^  sha256 \".*\"/  sha256 \"$1\"/" "$CASK"
   [ "$(cask_field version < "$CASK")" = "$VERSION" ] && [ "$(cask_field sha256 < "$CASK")" = "$1" ] \
     || die "could not stamp version and sha256 into $CASK"
+}
+
+# Sparkle's tools come with the package, so a fresh clone has none.
+fetch_sparkle_tools() {
+  scripts/fetch-ghostty-vt.sh >/dev/null
+  swift package --package-path app resolve || die "could not get Sparkle's tools"
+}
+
+# Every installed copy trusts only the key in its Info.plist. Always -p: without
+# it the tool makes a new key when it finds none.
+check_signing_key() {
+  local want got
+  want="$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' packaging/Info.plist)" \
+    || die "packaging/Info.plist has no SUPublicEDKey"
+  got="$("$SPARKLE/generate_keys" --account "$SPARKLE_ACCOUNT" -p)" \
+    || die "cannot read the update-signing key '$SPARKLE_ACCOUNT': $got"
+  [ "$got" = "$want" ] || die "the keychain's update-signing key is $got, packaging/Info.plist names $want"
 }
 
 # Everything since the tag before <ref>.
@@ -90,8 +112,41 @@ build_dmg() {
   fi
 }
 
-# The real Gatekeeper verdict is on the app inside: the ticket staples to the
-# dmg, and the dmg itself carries no signature to assess.
+xpath() { xmllint --xpath "$2" "$1" 2>/dev/null; }
+
+# Dies unless the feed <file> offers this version's dmg and nothing else, with
+# the feed and the dmg in dist/ both signed by our key. generate_appcast exits 0
+# when it left the dmg's signature out.
+check_appcast() {
+  local file="$1" signature
+  [ "$(xpath "$file" 'count(//item)')" = 1 ] || die "the appcast does not hold one item"
+  [ "$(xpath "$file" 'string(//item/*[local-name()="version"])')" = "$VERSION" ] || die "the appcast's version is not $VERSION"
+  [ "$(xpath "$file" 'string(//item/enclosure/@url)')" = "$DOWNLOADS/Tarmac-$VERSION.dmg" ] \
+    || die "the appcast's address is not $DOWNLOADS/Tarmac-$VERSION.dmg"
+  "$SPARKLE/sign_update" --account "$SPARKLE_ACCOUNT" --verify "$file" || die "the appcast's own signature is not valid"
+  signature="$(xpath "$file" 'string(//item/enclosure/@*[local-name()="edSignature"])')"
+  [ -n "$signature" ] || die "the appcast has no signature for the dmg"
+  "$SPARKLE/sign_update" --account "$SPARKLE_ACCOUNT" --verify "$DMG" "$signature" \
+    || die "the appcast's signature for the dmg is not valid"
+}
+
+# The tool dates the item by the file's creation date, so it gets a hard link:
+# a copy would change a commit whose checks already ran. In dist/, because a
+# hard link cannot leave the volume.
+make_appcast() {
+  local dir="$ROOT/dist/appcast"
+  say "appcast"
+  rm -rf "$dir"
+  mkdir "$dir"
+  ln "$DMG" "$dir/"
+  "$SPARKLE/generate_appcast" --account "$SPARKLE_ACCOUNT" --download-url-prefix "$DOWNLOADS/" \
+    --maximum-versions 1 --maximum-deltas 0 -o "$dir/appcast.xml" "$dir" || die "could not make the appcast"
+  check_appcast "$dir/appcast.xml"
+  mv "$dir/appcast.xml" "$APPCAST"
+  rm -rf "$dir"
+}
+
+# The real Gatekeeper verdict is on the app inside: that is what a user opens.
 assess_dmg() {
   say "Gatekeeper assessment"
   local mnt="$WORK/mnt" verdict
@@ -161,8 +216,10 @@ ensure_bump_landed() {
     return
   fi
   require_releasable_tree
+  check_signing_key
   build_dmg
   stamp_cask "$(dmg_sha "$DMG")"
+  make_appcast
   assess_dmg
   land_bump
 }
@@ -172,6 +229,8 @@ publish_release() {
   local sha bump notes
   [ -f "$DMG" ] && sha="$(dmg_sha "$DMG")" && [ "$sha" = "$(pinned sha256)" ] \
     || die "main pins a dmg that is not in dist/ — it cannot be rebuilt byte for byte; release a new version"
+  git show origin/main:"$APPCAST" > "$WORK/appcast.xml" || die "main has no $APPCAST"
+  check_appcast "$WORK/appcast.xml"
   # The commit the dmg was built for, not whatever has merged since.
   bump="$(git log -1 --format=%H origin/main -- "$CASK")"
   if [ -n "${NOTES_FILE:-}" ]; then
@@ -185,7 +244,7 @@ arm64 only. sha256: \`$sha\`"
   fi
   # An upload that was cut short leaves a draft holding the tag.
   [ "$(release_draft_state)" != true ] || gh release delete "v$VERSION" --repo "$REPO" --yes
-  gh release create "v$VERSION" "$DMG" --repo "$REPO" --target "$bump" --title "v$VERSION" --notes "$notes"
+  gh release create "v$VERSION" "$DMG" "$WORK/appcast.xml" --repo "$REPO" --target "$bump" --title "v$VERSION" --notes "$notes"
 }
 
 update_tap() {
@@ -205,16 +264,18 @@ update_tap() {
   merge_pr "$TAP" "$pr" || die "$TAP#$pr did not merge"
 }
 
-# What a user gets: the published asset and the tap's cask, not local copies.
+# What a user gets: the published assets and the tap's cask, not local copies.
 verify_published() {
   say "verifying what was published"
   local want got tapped
   want="$(pinned sha256)"
-  got="$(curl -fsSL "https://github.com/$REPO/releases/download/v$VERSION/Tarmac-$VERSION.dmg" | shasum -a 256 | awk '{print $1}')"
+  got="$(curl -fsSL "$DOWNLOADS/Tarmac-$VERSION.dmg" | shasum -a 256 | awk '{print $1}')"
   [ "$got" = "$want" ] || die "published dmg is $got, the cask pins $want"
   tapped="$(gh api "repos/$TAP/contents/Casks/tarmac.rb" -H 'Accept: application/vnd.github.raw')"
   [ "$(cask_field version <<<"$tapped")" = "$VERSION" ] && [ "$(cask_field sha256 <<<"$tapped")" = "$want" ] \
     || die "the tap's cask does not pin $VERSION / $want"
+  curl -fsSL "$FEED" -o "$WORK/published.xml" || die "no published appcast at $FEED"
+  git show origin/main:"$APPCAST" | cmp -s - "$WORK/published.xml" || die "the published appcast is not main's $APPCAST"
   echo "    v$VERSION  sha256 $want"
 }
 
@@ -230,7 +291,10 @@ main() {
   VERSION="${VERSION:?set VERSION to the version being released}"
   BRANCH="release-$VERSION"
   DMG="$ROOT/dist/Tarmac-$VERSION.dmg"
-  [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || die "VERSION '$VERSION' is not x.y.z"
+  DOWNLOADS="https://github.com/$REPO/releases/download/v$VERSION"
+  # No pre-releases: the tap takes every version, and Sparkle reads 1.2.3-beta
+  # and 1.2.3 as equal, so it would never offer the final one.
+  [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "VERSION '$VERSION' is not x.y.z"
   gh auth status >/dev/null 2>&1 || die "gh is not authenticated (gh auth login)"
   cd "$ROOT"
   WORK="$(mktemp -d "${TMPDIR:-/tmp}/tarmac-release.XXXXXX")"
@@ -240,6 +304,7 @@ main() {
   if [ "$(release_draft_state)" = false ]; then
     say "v$VERSION is already published"
   else
+    fetch_sparkle_tools
     ensure_bump_landed
     publish_release
   fi

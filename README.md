@@ -208,7 +208,7 @@ stderr an installed shim that is out of date.
 | `docs/` | Engineering docs — see the [docs map](#docs) below. |
 | `scripts/` | `fetch-ghostty-vt.sh` (stage the pinned XCFramework), `bundle.sh` (unsigned `.app`), `dmg.sh` (sign + notarized `.dmg`), `release.sh` (the whole release: `dmg.sh`, then the bump PR, the GitHub release and the Homebrew tap), `docs-check.mjs`, the check scripts and their tests in `scripts/check/` (`fmt.mjs`, the formatter check, and `report.mjs`, which words every failed check), and the QA driver's scenario suites in `scripts/qa/`. |
 | `qa/` | Hand-run QA records and the probe pages they use. Those dated before 2026-10 were run against the Tauri app. |
-| `packaging/` | The bundle's `Info.plist`, icon, and the Homebrew cask. |
+| `packaging/` | The bundle's `Info.plist`, icon, the Homebrew cask, and the signed update feed of the newest release (`appcast.xml`). |
 | `Makefile` | The build / test / run entrypoint. |
 
 ## Tests

@@ -17,6 +17,7 @@ DIST="$ROOT/dist"
 APP="$DIST/Tarmac.app"
 CONTENTS="$APP/Contents"
 MACOS="$CONTENTS/MacOS"
+FRAMEWORKS="$CONTENTS/Frameworks"
 RES="$CONTENTS/Resources"
 RUST_BIN="$ROOT/core/target/release"
 
@@ -48,13 +49,17 @@ done
 
 echo "==> assembling $APP (version $VERSION)"
 rm -rf "$APP"
-mkdir -p "$MACOS" "$RES"
+mkdir -p "$MACOS" "$FRAMEWORKS" "$RES"
 
 cp "$SWIFT_BIN/TarmacApp" "$MACOS/tarmac-app"
 # Names must be exactly tarmacd / tarmac: the app spawns the daemon beside its
 # own executable and puts that directory on every PTY's PATH.
 cp "$RUST_BIN/tarmacd" "$MACOS/tarmacd"
 cp "$RUST_BIN/tarmac" "$MACOS/tarmac"
+
+# Only a sandboxed app uses Sparkle's XPC services.
+cp -R "$SWIFT_BIN/Sparkle.framework" "$FRAMEWORKS/"
+rm -rf "$FRAMEWORKS/Sparkle.framework/XPCServices" "$FRAMEWORKS/Sparkle.framework/Versions/B/XPCServices"
 
 # The app's SwiftPM resource bundle, flattened into Contents/Resources: codesign
 # rejects loose content at the bundle root, where SwiftPM's own accessor would
@@ -85,4 +90,5 @@ cp "$ROOT/LICENSE" "$ROOT/NOTICE" "$ROOT/THIRD-PARTY-LICENSES" "$RES/"
 
 echo "==> assembled $APP"
 echo "    Contents/MacOS:     $(ls "$MACOS" | tr '\n' ' ')"
+echo "    Contents/Frameworks: $(ls "$FRAMEWORKS" | tr '\n' ' ')"
 echo "    Contents/Resources: $(ls "$RES" | tr '\n' ' ')"
