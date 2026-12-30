@@ -15,9 +15,8 @@ Part of the `coding-style` skill (`../SKILL.md`).
   `app/Package.swift`). That a decision does not stay behind in the shell is
   still convention — a reviewer checks it.
 - **`TarmacKit` takes its world by argument.** No ambient clock, no environment,
-  no timer: `app/Sources/TarmacKit/ScrollbackGate.swift` and
-  `app/Sources/TarmacKit/PendingPersists.swift` hand out a generation or a token
-  and are told when the caller's timer fired; `QuitGuard` is passed the event's
+  no timer: `app/Sources/TarmacKit/PendingPersists.swift` hands out a token and
+  is told when the caller's timer fired; `QuitGuard` is passed the event's
   bits, the time and the key state; `ChannelPaths` is passed the override and
   the home directory. The few modules that do I/O — the daemon link, the dev
   socket, file reads — keep every decision in a pure sibling, as `DaemonLaunch`

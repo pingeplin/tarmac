@@ -1361,14 +1361,17 @@ with a fresh shell (`FocusedClose`).
 **Scrollback restore.** Every terminal card, when it is created, sends
 `ScrollbackRequest` and holds that terminal's live `Output` — up to 256 KiB —
 until the `Scrollback` reply arrives (`ScrollbackGate`, run by
-`app/Sources/TarmacApp/ScrollbackRestore.swift`). The ring *replaces* what the
+`app/Sources/TarmacKit/ScrollbackRestore.swift`). The ring *replaces* what the
 card shows: the view is reset, then the ring is *replayed* — fed with the PTY
 reply, bell and clipboard hooks muted, since its queries were answered when
 they were live. What was held is discarded, because the ring is a superset. An empty ring —
 the daemon's answer for a terminal that has exited — replaces nothing, so a dead
-card keeps its screen. No
-reply within 2 s (a daemon that predates the request) releases the held bytes
-in order instead. On a board's first `Restore` on a new connection — the active
+card keeps its screen. The
+hold has no time limit: what is held can be the daemon's own replay of the
+ring, and to feed it as live output would answer its queries into the shell
+(#618). The daemon always replies; one older than v0.10.0 does not know the
+request, and against it a terminal card stays blank. A lost connection releases
+the held bytes in order, muted like a replay. On a board's first `Restore` on a new connection — the active
 board at the reconnect, any other when it is next switched to — the gate is
 armed again for each of its surviving terminals, so the daemon's one-time
 `Output` replay is never appended to history the card already shows.
