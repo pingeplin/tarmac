@@ -40,7 +40,8 @@ final class UpdatePanelView: NSView, FontFollowing, ThemeFollowing {
         body.isSelectable = false
         for view in [title, body, bar, detail, link] as [NSView] { addSubview(view) }
         for (id, view) in buttons {
-            view.onClick = { [weak self] in self?.press(id) }
+            view.onClick = { [weak self] in self?.onPress?(id) }
+            view.takesPress = { [weak self] in self?.gate.takes(at: $0) ?? false }
             addSubview(view)
         }
         link.onClick = { [weak self] in
@@ -52,10 +53,6 @@ final class UpdatePanelView: NSView, FontFollowing, ThemeFollowing {
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
-
-    private func press(_ button: UpdatePanel.Button) {
-        if gate.takes(at: ProcessInfo.processInfo.systemUptime) { onPress?(button) }
-    }
 
     /// Nil closes the panel.
     func show(_ panel: UpdatePanel?) {

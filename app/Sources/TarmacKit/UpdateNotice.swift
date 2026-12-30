@@ -66,7 +66,8 @@ public struct UpdateNotice: Equatable, Sendable {
     public mutating func handle(_ event: Event) {
         switch event {
         case .found(let version, _): newer = version
-        case .notFound, .skipped: newer = nil
+        case .notFound: newer = nil
+        case .skipped where isOffering: newer = nil
         default: break
         }
         switch event {

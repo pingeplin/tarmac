@@ -111,8 +111,8 @@ final class UpdateDriver: NSObject, SPUUserDriver {
 
     func showExtractionReceivedProgress(_ progress: Double) {}
 
-    /// Update was the consent (D5). After a Cancel that came too late, *skip*
-    /// drops the staged update; the version itself is not skipped.
+    /// Update was the consent (D5). Sparkle ends the session on a Cancel and does not
+    /// get here; if it does, *skip* drops the staged update, not the version.
     func showReady(toInstallAndRelaunch reply: @escaping (SPUUserUpdateChoice) -> Void) {
         reply(tell(.unpacking).isInstalling ? .install : .skip)
     }

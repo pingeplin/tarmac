@@ -20,6 +20,15 @@ final class PressGateTests: XCTestCase {
             gate(([.update, .later, .skip], 0), ([.cancel], 10)).takes(at: 10.2), "a double click on Update")
     }
 
+    /// A click that waited in a busy app is older than the change it is handled after.
+    func testAPressFromBeforeTheChangeDoesNothing() {
+        XCTAssertFalse(gate(([.cancel], 0), ([.update, .later, .skip], 10)).takes(at: 9.9))
+    }
+
+    func testAPanelThatOpensAgainStartsTheTimeAgain() {
+        XCTAssertFalse(gate(([.cancel], 0), ([], 10), ([.cancel], 10.1)).takes(at: 10.2))
+    }
+
     func testNewTextOverTheSameButtonsKeepsThem() {
         let downloading = gate(([.cancel], 0), ([.cancel], 10), ([.cancel], 10.4))
 

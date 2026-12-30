@@ -68,6 +68,13 @@ final class UpdateNoticeTests: XCTestCase {
         XCTAssertNil(notice.mark)
     }
 
+    func testOnlyAnOfferCanBeSkipped() {
+        let downloading = notice(Self.downloading + [.skipped])
+
+        XCTAssertEqual(downloading.mark, Self.mark)
+        XCTAssertEqual(downloading.panel(runningTerminals: 0), panel(Self.downloading))
+    }
+
     func testNothingNewerClearsTheMark() {
         let asked = notice([Self.foundInBackground] + Self.latest)
         XCTAssertEqual(
@@ -145,6 +152,7 @@ final class UpdateNoticeTests: XCTestCase {
             XCTAssertFalse(notice(events).isCancelled)
             XCTAssertTrue(notice(events + [.cancelled]).isCancelled)
             XCTAssertTrue(notice(events + [.cancelled, .asked]).isCancelled, "the old session is still open")
+            XCTAssertTrue(notice(events + [.cancelled, .dismissed]).isCancelled)
             XCTAssertFalse(notice(events + [.cancelled, .sessionEnded]).isCancelled)
             XCTAssertFalse(notice(events + [.cancelled, .asked, .checkStarted]).isCancelled)
         }

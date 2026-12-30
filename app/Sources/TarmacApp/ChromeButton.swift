@@ -18,6 +18,9 @@ final class ChromeButton: NSView, FontFollowing, ThemeFollowing {
     private static let barePad = NSSize(width: 5, height: 1)
 
     var onClick: (() -> Void)?
+    /// Whether a press at this time, on the clock of `systemUptime`, counts.
+    var takesPress: (TimeInterval) -> Bool = { _ in true }
+    private var pressed = false
     private let look: Look
     private let label: ChromeLabel
     private let underline = CAShapeLayer()
@@ -108,13 +111,18 @@ final class ChromeButton: NSView, FontFollowing, ThemeFollowing {
         !isHidden && bounds.contains(convert(point, from: superview)) ? self : nil
     }
 
-    override func mouseDown(with event: NSEvent) {}
+    /// The second click of a double click is not a press of its own: the first may
+    /// have put another button here.
+    override func mouseDown(with event: NSEvent) {
+        pressed = event.clickCount == 1 && takesPress(event.timestamp)
+    }
 
     override func mouseUp(with event: NSEvent) {
-        if bounds.contains(convert(event.locationInWindow, from: nil)) { onClick?() }
+        if pressed, bounds.contains(convert(event.locationInWindow, from: nil)) { onClick?() }
     }
 
     override func accessibilityPerformPress() -> Bool {
+        guard takesPress(ProcessInfo.processInfo.systemUptime) else { return false }
         onClick?()
         return true
     }

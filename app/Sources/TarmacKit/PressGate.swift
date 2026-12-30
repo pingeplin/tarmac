@@ -4,7 +4,7 @@ import Foundation
 /// 2612.0006, D13). The first button always has the same place, so *Update* comes
 /// up under a pointer that was on *Cancel*, and the other way round.
 public struct PressGate: Sendable {
-    /// A double click is over by then, and a press aimed at the old button too.
+    /// Longer than it takes to see that the buttons changed and to hold back.
     private static let settle: TimeInterval = 0.5
 
     private var buttons: [UpdatePanel.Button] = []
@@ -18,7 +18,9 @@ public struct PressGate: Sendable {
         changedAt = now
     }
 
-    public func takes(at now: TimeInterval) -> Bool {
-        now - changedAt >= Self.settle
+    /// `pressed` is when the mouse button went down, not when it came up or when a
+    /// busy app got to it.
+    public func takes(at pressed: TimeInterval) -> Bool {
+        pressed - changedAt >= Self.settle
     }
 }

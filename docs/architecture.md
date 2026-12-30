@@ -1917,7 +1917,7 @@ events and gives the mark and the panel, and knows nothing of Sparkle.
 - **Update is the only consent.** Nothing is downloaded before it, and the panel
   says how many terminals restart, on all boards. After it Tarmac installs and
   restarts with no second question; Cancel is there until unpacking starts. The
-  panel takes no press for half a second after its buttons changed (`PressGate`),
+  panel's buttons take no press for half a second after they changed (`PressGate`),
   because Update comes up where Cancel was. An
   update restarts the daemon, whose version is always the app's.
 - **The panel takes no key.** Neither it nor the mark takes first responder.
