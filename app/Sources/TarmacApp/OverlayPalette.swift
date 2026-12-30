@@ -47,10 +47,12 @@ enum OverlayPalette {
 
     /// `0 <y>px <blur>px rgba(0,0,0,0.5)`. A stylesheet's blur is twice the
     /// radius AppKit takes, which is how the card shadows are ported too.
+    /// A shadow follows the `isFlipped` of the view that casts it: this one is for
+    /// a flipped view, where a positive height is down.
     static func dropShadow(y: CGFloat, blur: CGFloat) -> NSShadow {
         let shadow = NSShadow()
         shadow.shadowColor = NSColor.black.withAlphaComponent(0.5)
-        shadow.shadowOffset = NSSize(width: 0, height: -y)
+        shadow.shadowOffset = NSSize(width: 0, height: y)
         shadow.shadowBlurRadius = blur / 2
         return shadow
     }
