@@ -69,10 +69,12 @@ final class UpdateNoticeTests: XCTestCase {
     }
 
     func testOnlyAnOfferCanBeSkipped() {
-        let downloading = notice(Self.downloading + [.skipped])
-
-        XCTAssertEqual(downloading.mark, Self.mark)
-        XCTAssertEqual(downloading.panel(runningTerminals: 0), panel(Self.downloading))
+        for events in [
+            [Self.foundInBackground], [Self.foundInBackground] + Self.checking, Self.downloading, Self.installing,
+        ] {
+            XCTAssertEqual(notice(events + [.skipped]), notice(events))
+            XCTAssertEqual(notice(events).mark, Self.mark)
+        }
     }
 
     func testNothingNewerClearsTheMark() {

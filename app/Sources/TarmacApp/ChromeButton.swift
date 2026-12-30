@@ -111,13 +111,12 @@ final class ChromeButton: NSView, FontFollowing, ThemeFollowing {
         !isHidden && bounds.contains(convert(point, from: superview)) ? self : nil
     }
 
-    /// The second click of a double click is not a press of its own: the first may
-    /// have put another button here.
     override func mouseDown(with event: NSEvent) {
-        pressed = event.clickCount == 1 && takesPress(event.timestamp)
+        pressed = takesPress(event.timestamp)
     }
 
     override func mouseUp(with event: NSEvent) {
+        defer { pressed = false }
         if pressed, bounds.contains(convert(event.locationInWindow, from: nil)) { onClick?() }
     }
 
