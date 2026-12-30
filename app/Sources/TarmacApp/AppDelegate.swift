@@ -21,6 +21,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // swift-format-ignore: NeverUseImplicitlyUnwrappedOptionals
     /// So does *Check for Updates…*.
     private var updates: UpdateController!
+    /// The menu item holds its target weakly.
+    private var commandLineTool: CommandLineToolController?
     private let closeHider = WindowCloseHider()
     #if DEBUG
         private let devDriver = DevDriver()
@@ -78,7 +80,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         controller.onTerminalsChanged = { [weak updates] in updates?.terminalsChanged() }
         settings = SettingsWindowController(fonts: fonts, theme: theme, documents: documents, updates: updates)
-        NSApp.mainMenu = MainMenu.build(quitGuard: quitGuard, settings: settings, updates: updates)
+        let commandLineTool = CommandLineToolController(
+            say: { [updates] in updates?.say($0) }, showWindow: { [closeHider] in closeHider.show() })
+        self.commandLineTool = commandLineTool
+        NSApp.mainMenu = MainMenu.build(
+            quitGuard: quitGuard, settings: settings, updates: updates, commandLineTool: commandLineTool)
 
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)

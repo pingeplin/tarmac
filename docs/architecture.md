@@ -1922,11 +1922,33 @@ events and gives the mark and the panel, and knows nothing of Sparkle.
   update restarts the daemon, whose version is always the app's.
 - **The panel takes no key.** Neither it nor the mark takes first responder.
 - **Failures** are worded by the phase and by whether a signature failed; the codes
-  go to the system's log (`/usr/bin/log show --predicate 'category == "update"'`). A refused administrator password closes the panel.
+  go to the system's log (`/usr/bin/log show --predicate 'category == "update"'`). A
+  refused administrator password closes the panel.
 - **The daily check's switch** is Sparkle's own setting, in the app's user defaults,
   not in `app-prefs.json`.
 - **In a debug build** `TARMAC_DEV_UPDATE=<state>` shows one state
   (`UpdateNotice.dev`), since such a build has no updater.
+
+### The command line tool
+
+Spec 2612.0007. *Install Command Line Tool…* links `/usr/local/bin/tarmac` to the
+CLI in the running bundle, for shells outside Tarmac; its own terminals find the CLI
+without it. `CommandLineTool` in `TarmacKit` decides, `CommandLineToolController`
+runs it.
+
+- **Only an app in `/Applications` or `~/Applications` makes the link.** That is
+  checked before the disk, so a dev build, the `.dmg` and a translocated app are told
+  to move and never ask for a password.
+- **It replaces only a link into a `Tarmac.app`.** Any other `tarmac` stays, and the
+  message names it.
+- **One shell text** makes the link, first as the user. Code 77 says that the folder
+  needs an administrator, and only then the same text runs again through `osascript`,
+  in a child process: `NSAppleScript` would hold the main thread, and with it every
+  terminal, while the password window is open.
+- **The result is read from the disk**, not from the exit code. A refused password
+  shows nothing.
+- **The messages lie over the update's panel** (`SharedPanel`). OK takes the message
+  away and does not reach the update; *Check for Updates…* takes it away too.
 
 ### Settings
 

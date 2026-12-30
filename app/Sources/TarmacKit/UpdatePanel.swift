@@ -39,6 +39,8 @@ public struct UpdatePanel: Equatable, Sendable {
     public var body: String?
     public var progress: Progress?
     public var detail: String?
+    /// Shown as code.
+    public var path: String?
     public var buttons: [Button] = []
     public var link: Link?
 }

@@ -17,6 +17,7 @@ enum Theme {
     static var bg3: NSColor { srgb(palette.bg3) }
     static var rowHover: NSColor { srgb(palette.rowHover) }
     static var termBg: NSColor { srgb(palette.terminal.background) }
+    static var termFg: NSColor { srgb(palette.terminal.foreground) }
     static var line: NSColor { srgb(palette.line) }
     static var lineSoft: NSColor { srgb(palette.lineSoft) }
     static var text: NSColor { srgb(palette.text) }

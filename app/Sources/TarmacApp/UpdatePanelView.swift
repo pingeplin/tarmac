@@ -1,7 +1,8 @@
 import AppKit
 import TarmacKit
 
-/// The one panel of an update (spec 2612.0006), at the board's bottom left. It
+/// The one panel of an update (spec 2612.0006) and of the command line tool
+/// (2612.0007), at the board's bottom left. It
 /// draws an `UpdatePanel` and reports presses. The views are made once and
 /// hidden when unused, so a press is not lost when the text changes under it.
 @MainActor
@@ -22,6 +23,7 @@ final class UpdatePanelView: NSView, FontFollowing, ThemeFollowing {
     private let body = NSTextField(wrappingLabelWithString: "")
     private let bar = UpdateProgressBar()
     private let detail = ChromeLabel(size: 10, color: Theme.faint)
+    private let path = CodeLabel()
     private let link = ChromeButton(look: .link)
     private let buttons: [(id: UpdatePanel.Button, view: ChromeButton)] =
         [.update, .later, .skip, .cancel, .ok].map { ($0, ChromeButton($0.title, look: $0.isMain ? .main : .plain)) }
@@ -38,7 +40,7 @@ final class UpdatePanelView: NSView, FontFollowing, ThemeFollowing {
         layer?.cornerRadius = 12
         shadow = OverlayPalette.dropShadow(y: 16, blur: 44)
         body.isSelectable = false
-        for view in [title, body, bar, detail, link] as [NSView] { addSubview(view) }
+        for view in [title, body, bar, detail, path, link] as [NSView] { addSubview(view) }
         for (id, view) in buttons {
             view.onClick = { [weak self] in self?.onPress?(id) }
             view.takesPress = { [weak self] in self?.gate.takes(at: $0) ?? false }
@@ -83,6 +85,8 @@ final class UpdatePanelView: NSView, FontFollowing, ThemeFollowing {
         if let progress = panel.progress { bar.progress = progress }
         detail.isHidden = panel.detail == nil
         detail.stringValue = panel.detail ?? ""
+        path.isHidden = panel.path == nil
+        path.text = panel.path ?? ""
         for (id, view) in buttons { view.isHidden = !panel.buttons.contains(id) }
         link.isHidden = panel.link == nil
         link.text = panel.link?.title ?? ""
@@ -121,7 +125,7 @@ final class UpdatePanelView: NSView, FontFollowing, ThemeFollowing {
     private var rows: [(view: NSView, height: CGFloat, gap: CGFloat)] {
         let all: [(view: NSView, height: CGFloat)] = [
             (title, Theme.chrome(Self.lineHeight)), (body, bodyHeight), (bar, UpdateProgressBar.height),
-            (detail, detail.lineHeight),
+            (detail, detail.lineHeight), (path, path.fittedHeight),
         ]
         return all.filter { !$0.view.isHidden }.map { ($0.view, $0.height, $0.view === title ? 0 : Self.gap) }
     }

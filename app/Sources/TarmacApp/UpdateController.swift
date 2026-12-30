@@ -17,6 +17,7 @@ final class UpdateController: NSObject, NSMenuItemValidation {
     private let runningTerminals: () -> Int
     private let showWindow: () -> Void
     private var notice: UpdateNotice
+    private var shared = SharedPanel()
     private lazy var driver = UpdateDriver(
         tell: { [weak self] in
             self?.handle($0)
@@ -45,7 +46,7 @@ final class UpdateController: NSObject, NSMenuItemValidation {
         self.showWindow = showWindow
         super.init()
         rootView.statusBar.onUpdateMark = { [weak self] in self?.ask() }
-        rootView.updatePanel.onPress = { [weak self] in self?.driver.press($0) }
+        rootView.updatePanel.onPress = { [weak self] in self?.press($0) }
         rootView.updatePanel.onLink = { link in ExternalLink.open(href: link) { NSWorkspace.shared.open($0) } }
     }
 
@@ -71,6 +72,16 @@ final class UpdateController: NSObject, NSMenuItemValidation {
         }
     }
 
+    /// A message of the command line tool over the update's panel; nil takes it away.
+    func say(_ message: CommandLineTool.Message?) {
+        shared.message = message
+        render()
+    }
+
+    private func press(_ button: UpdatePanel.Button) {
+        if shared.takes(button) { render() } else { driver.press(button) }
+    }
+
     /// The number of running terminals may have changed.
     func terminalsChanged() {
         if notice.isOffering { render() }
@@ -87,6 +98,7 @@ final class UpdateController: NSObject, NSMenuItemValidation {
 
     private func ask() {
         guard updater != nil else { return }
+        say(nil)
         handle(.asked)
         startKeptCheck()
     }
@@ -114,7 +126,8 @@ final class UpdateController: NSObject, NSMenuItemValidation {
 
     private func render() {
         rootView.statusBar.setUpdateMark(notice.mark)
-        rootView.updatePanel.show(notice.panel(runningTerminals: notice.isOffering ? runningTerminals() : 0))
+        let update = notice.panel(runningTerminals: notice.isOffering ? runningTerminals() : 0)
+        rootView.updatePanel.show(shared.panel(over: update))
     }
 
     /// To the system's log: an app that Finder started has no stderr.
