@@ -26,6 +26,13 @@ VERSION="${VERSION:?set VERSION to the version being released}"
 DIST="$ROOT/dist"
 APP="$DIST/Tarmac.app"
 DMG="$DIST/Tarmac-$VERSION.dmg"
+# How Finder shows the volume (scripts/dmg-window.py). It names the volume, the two
+# items and the picture's path, and it was tried on HFS+: keep them as they are.
+WINDOW="$ROOT/packaging/dmg/window.DS_Store"
+BACKGROUND="$ROOT/packaging/dmg/background.tiff"
+for file in "$WINDOW" "$BACKGROUND"; do
+  [ -f "$file" ] || { echo "missing: $file" >&2; exit 1; }
+done
 
 # 0. Stamp the Cargo version so CARGO_PKG_VERSION is the shipped version: the
 #    app's bundle version is stamped from the same $VERSION (scripts/bundle.sh),
@@ -53,16 +60,20 @@ for code in "$SPARKLE/Versions/B/Autoupdate" "$SPARKLE/Versions/B/Updater.app" "
 done
 codesign --verify --strict --verbose=2 "$APP"
 
-# 3. stage the .dmg: the app and a drag-target symlink to /Applications.
+# 3. stage the .dmg: the app, a drag-target symlink to /Applications, and the
+#    window that shows the drag.
 echo "==> staging .dmg layout"
 STAGE="$(mktemp -d "${TMPDIR:-/tmp}/tarmac-dmg.XXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
 cp -R "$APP" "$STAGE/Tarmac.app"
 ln -s /Applications "$STAGE/Applications"
+mkdir "$STAGE/.background"
+cp "$BACKGROUND" "$STAGE/.background/background.tiff"
+cp "$WINDOW" "$STAGE/.DS_Store"
 
 echo "==> building $DMG"
 rm -f "$DMG" "$DMG.src"
-hdiutil create -volname "Tarmac" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
+hdiutil create -volname "Tarmac" -srcfolder "$STAGE" -ov -fs HFS+ -format UDZO "$DMG"
 # Sparkle accepts an update signed with a new update key only when the dmg
 # carries our Developer ID.
 sign "$DMG"
