@@ -11,12 +11,25 @@ final class SampleLineTests: XCTestCase {
     private let atMs: Int64 = 1_794_478_500_000
     private let resource = SampleLine.Resource(pid: 9156, version: "0.20.1")
 
+    /// Visible for 240 s, then hidden for 60 s.
+    private var windowTime: WindowTime {
+        var time = WindowTime(isVisible: true, atNs: 0)
+        time.observe(isVisible: false, atNs: 240_000_000_000)
+        time.observe(isVisible: false, atNs: 300_000_000_000)
+        return time
+    }
+
+    private func usage(_ footprint: UInt64, energyNJ: UInt64 = 0) -> ProcessUsage {
+        ProcessUsage(footprint: footprint, energyNJ: energyNJ)
+    }
+
     /// The spec's example sample.
     private var full: Sample {
         Sample(
-            appFootprint: 149_063_264,
+            app: ProcessUsage(footprint: 149_063_264, energyNJ: 4_786_000_123_456),
             daemonPid: 9160,
-            daemonFootprint: 6_504_928,
+            daemon: ProcessUsage(footprint: 6_504_928, energyNJ: 554_000_000_000),
+            windowTime: windowTime,
             boardsCount: 2,
             boardsLoaded: 1,
             cardsHTML: 3,
@@ -24,11 +37,11 @@ final class SampleLineTests: XCTestCase {
             cardsTerminal: 1,
             pending: [Pending(path: "/a/dash.html", largest: 6, timesOver: 0)],
             webContent: [
-                WebContent(pid: 9201, path: "/a/dash.html", footprint: 120_390_544),
-                WebContent(pid: 9202, path: "/a/b.md", footprint: 100_000_000),
-                WebContent(pid: 9203, path: "/a/c.md", footprint: 90_000_000),
-                WebContent(pid: 9204, path: "/a/d.html", footprint: 52_486_256),
-                WebContent(pid: 9205, path: "/a/e.html", footprint: 50_000_000),
+                WebContent(pid: 9201, path: "/a/dash.html", usage: usage(120_390_544, energyNJ: 50_000)),
+                WebContent(pid: 9202, path: "/a/b.md", usage: usage(100_000_000, energyNJ: 40_000)),
+                WebContent(pid: 9203, path: "/a/c.md", usage: usage(90_000_000, energyNJ: 30_000)),
+                WebContent(pid: 9204, path: "/a/d.html", usage: usage(52_486_256, energyNJ: 20_000)),
+                WebContent(pid: 9205, path: "/a/e.html", usage: usage(50_000_000, energyNJ: 10_000)),
             ]
         )
     }
@@ -51,45 +64,56 @@ final class SampleLineTests: XCTestCase {
         let line = SampleLine.sample(full, resource: resource, atMs: atMs)
         XCTAssertEqual(
             line,
-            #"{"attrs":{"tarmac.app.memory.footprint":149063264,"tarmac.boards.count":2,"tarmac.boards.loaded":1,"tarmac.card.pending_events.max":6,"tarmac.card.pending_events.over_limit.times":0,"tarmac.card.pending_events.path":"/a/dash.html","tarmac.cards.html":3,"tarmac.cards.markdown":2,"tarmac.cards.terminal":1,"tarmac.daemon.memory.footprint":6504928,"tarmac.daemon.pid":9160,"tarmac.webcontent.largest.memory.footprint":120390544,"tarmac.webcontent.largest.path":"/a/dash.html","tarmac.webcontent.memory.footprint":412876800,"tarmac.webcontent.processes.count":5},"event":"tarmac.sample","resource":{"process.pid":9156,"service.name":"tarmac-app","service.version":"0.20.1"},"severity":"INFO","ts":"2026-11-12T10:15:00.000Z"}"#
+            #"{"attrs":{"tarmac.app.energy_nj":4786000123456,"tarmac.app.memory.footprint":149063264,"tarmac.boards.count":2,"tarmac.boards.loaded":1,"tarmac.card.pending_events.max":6,"tarmac.card.pending_events.over_limit.times":0,"tarmac.card.pending_events.path":"/a/dash.html","tarmac.cards.html":3,"tarmac.cards.markdown":2,"tarmac.cards.terminal":1,"tarmac.daemon.energy_nj":554000000000,"tarmac.daemon.memory.footprint":6504928,"tarmac.daemon.pid":9160,"tarmac.webcontent.energy_nj":{"9201":50000,"9202":40000,"9203":30000,"9204":20000,"9205":10000},"tarmac.webcontent.largest.memory.footprint":120390544,"tarmac.webcontent.largest.path":"/a/dash.html","tarmac.webcontent.memory.footprint":412876800,"tarmac.webcontent.processes.count":5,"tarmac.window.hidden_ms":60000,"tarmac.window.visible_ms":240000},"event":"tarmac.sample","resource":{"process.pid":9156,"service.name":"tarmac-app","service.version":"0.20.1"},"severity":"INFO","ts":"2026-11-12T10:15:00.000Z"}"#
         )
         XCTAssertNoThrow(try object(line))
     }
 
     /// "Missing daemon data omits daemon keys".
-    func testNoDaemonPidOrNoDaemonFootprintLeavesOutBothDaemonKeys() throws {
+    func testNoDaemonPidOrNoDaemonUsageLeavesOutTheDaemonKeys() throws {
         var noPid = full
         noPid.daemonPid = nil
-        var noFootprint = full
-        noFootprint.daemonFootprint = nil
-        for sample in [noPid, noFootprint] {
+        var unread = full
+        unread.daemon = nil
+        for sample in [noPid, unread] {
             let attrs = try attrs(of: sample)
             XCTAssertNil(attrs["tarmac.daemon.pid"])
             XCTAssertNil(attrs["tarmac.daemon.memory.footprint"])
+            XCTAssertNil(attrs["tarmac.daemon.energy_nj"])
             XCTAssertNotNil(attrs["tarmac.app.memory.footprint"])
         }
     }
 
-    func testTheAppFootprintIsLeftOutWhenItCannotBeRead() throws {
+    func testTheAppsUsageIsLeftOutWhenItCannotBeRead() throws {
         var sample = full
-        sample.appFootprint = nil
+        sample.app = nil
         let attrs = try attrs(of: sample)
         XCTAssertNil(attrs["tarmac.app.memory.footprint"])
+        XCTAssertNil(attrs["tarmac.app.energy_nj"])
         XCTAssertNotNil(attrs["tarmac.daemon.pid"])
+    }
+
+    func testTheWindowsTimeIsLeftOutWhenItIsNotKnown() throws {
+        var sample = full
+        sample.windowTime = nil
+        let attrs = try attrs(of: sample)
+        XCTAssertNil(attrs["tarmac.window.visible_ms"])
+        XCTAssertNil(attrs["tarmac.window.hidden_ms"])
     }
 
     private let webKeys = [
         "tarmac.webcontent.processes.count", "tarmac.webcontent.memory.footprint",
         "tarmac.webcontent.largest.memory.footprint", "tarmac.webcontent.largest.path",
+        "tarmac.webcontent.energy_nj",
     ]
 
     /// "No web content omits its keys".
     /// No view known, or none whose process could be read.
-    func testNoWebContentProcessLeavesOutTheFourWebContentKeys() throws {
+    func testNoWebContentProcessLeavesOutTheWebContentKeys() throws {
         var none = full
         none.webContent = []
         var unreadable = full
-        unreadable.webContent = [WebContent(pid: 9201, path: "/a/dash.html", footprint: nil)]
+        unreadable.webContent = [WebContent(pid: 9201, path: "/a/dash.html", usage: nil)]
         for sample in [none, unreadable] {
             let attrs = try attrs(of: sample)
             for key in webKeys { XCTAssertNil(attrs[key], key) }
@@ -103,9 +127,9 @@ final class SampleLineTests: XCTestCase {
     func testWebContentCountsDistinctPidsOnceAndNamesTheLargest() throws {
         var sample = full
         sample.webContent = [
-            WebContent(pid: 2, path: "/a/thirty.html", footprint: 30),
-            WebContent(pid: 1, path: "/a/ten.html", footprint: 10),
-            WebContent(pid: 2, path: "/a/twenty.md", footprint: 20),
+            WebContent(pid: 2, path: "/a/thirty.html", usage: usage(30)),
+            WebContent(pid: 1, path: "/a/ten.html", usage: usage(10)),
+            WebContent(pid: 2, path: "/a/twenty.md", usage: usage(20)),
         ]
         let attrs = try attrs(of: sample)
         XCTAssertEqual(attrs["tarmac.webcontent.processes.count"] as? Int, 2)
@@ -114,13 +138,27 @@ final class SampleLineTests: XCTestCase {
         XCTAssertEqual(attrs["tarmac.webcontent.largest.path"] as? String, "/a/thirty.html")
     }
 
+    /// "Web content energy is given by pid".
+    /// A sum would fall when a process ends, and hide what the others used.
+    func testWebContentEnergyIsGivenForEachPidAndNotSummed() throws {
+        var sample = full
+        sample.webContent = [
+            WebContent(pid: 2, path: "/a/two.html", usage: usage(1, energyNJ: 300)),
+            WebContent(pid: 1, path: "/a/one.html", usage: usage(1, energyNJ: 100)),
+            WebContent(pid: 2, path: "/a/two.md", usage: usage(1, energyNJ: 300)),
+            WebContent(pid: 3, path: "/a/gone.md", usage: nil),
+        ]
+        let energy = try XCTUnwrap(attrs(of: sample)["tarmac.webcontent.energy_nj"] as? [String: Int])
+        XCTAssertEqual(energy, ["1": 100, "2": 300])
+    }
+
     /// An entry whose process could not be read is left out of the count, the
     /// sum and the largest.
     func testAnUnreadableEntryIsNotCounted() throws {
         var sample = full
         sample.webContent = [
-            WebContent(pid: 1, path: "/a/gone.html", footprint: nil),
-            WebContent(pid: 2, path: "/a/b.md", footprint: 5),
+            WebContent(pid: 1, path: "/a/gone.html", usage: nil),
+            WebContent(pid: 2, path: "/a/b.md", usage: usage(5)),
         ]
         let attrs = try attrs(of: sample)
         XCTAssertEqual(attrs["tarmac.webcontent.processes.count"] as? Int, 1)
@@ -201,7 +239,7 @@ final class SampleLineTests: XCTestCase {
         let path = #"/a/"q"\b/é.html"#
         var sample = full
         sample.pending = [Pending(path: path, largest: 1, timesOver: 0)]
-        sample.webContent = [WebContent(pid: 1, path: path, footprint: 1)]
+        sample.webContent = [WebContent(pid: 1, path: path, usage: usage(1))]
         let attrs = try attrs(of: sample)
         XCTAssertEqual(attrs["tarmac.card.pending_events.path"] as? String, path)
         XCTAssertEqual(attrs["tarmac.webcontent.largest.path"] as? String, path)
@@ -217,39 +255,39 @@ final class SampleLineTests: XCTestCase {
         XCTAssertNoThrow(try object(line))
     }
 
-    func testReadingFillsTheAppTheDaemonAndEachWebContentFootprint() {
+    func testReadingFillsTheAppTheDaemonAndEachWebContentUsage() {
         var unread = full
-        unread.appFootprint = nil
-        unread.daemonFootprint = nil
+        unread.app = nil
+        unread.daemon = nil
         unread.webContent = [
-            WebContent(pid: 9201, path: "/a/dash.html", footprint: nil),
-            WebContent(pid: 9202, path: "/a/gone.md", footprint: nil),
+            WebContent(pid: 9201, path: "/a/dash.html", usage: nil),
+            WebContent(pid: 9202, path: "/a/gone.md", usage: nil),
         ]
-        let footprints: [Int32: UInt64] = [9156: 149_063_264, 9160: 6_504_928, 9201: 120_390_544]
+        let usages: [Int32: ProcessUsage?] = [9156: full.app, 9160: full.daemon, 9201: usage(120_390_544)]
 
-        let read = unread.reading(appPid: 9156) { footprints[$0] }
+        let read = unread.reading(appPid: 9156) { usages[$0] ?? nil }
 
         var expected = full
         expected.webContent = [
-            WebContent(pid: 9201, path: "/a/dash.html", footprint: 120_390_544),
-            WebContent(pid: 9202, path: "/a/gone.md", footprint: nil),
+            WebContent(pid: 9201, path: "/a/dash.html", usage: usage(120_390_544)),
+            WebContent(pid: 9202, path: "/a/gone.md", usage: nil),
         ]
         XCTAssertEqual(read, expected)
     }
 
-    func testReadingWithNoDaemonPidAsksForNoDaemonFootprint() {
+    func testReadingWithNoDaemonPidAsksForNoDaemonUsage() {
         var unread = full
         unread.daemonPid = nil
-        unread.daemonFootprint = nil
+        unread.daemon = nil
         unread.webContent = []
         var asked: [Int32] = []
 
         let read = unread.reading(appPid: 9156) {
             asked.append($0)
-            return 1
+            return usage(1)
         }
 
         XCTAssertEqual(asked, [9156])
-        XCTAssertNil(read.daemonFootprint)
+        XCTAssertNil(read.daemon)
     }
 }

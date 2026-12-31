@@ -1091,8 +1091,21 @@ there. So the app keeps a record of its own beside `tarmacd.log`:
   the terminal, markdown and HTML cards on those boards; and the largest count
   of pending pushed events of one HTML card since the sample before, with its
   path. Each memory value is a footprint in bytes (`ri_phys_footprint`, which
-  is what Activity Monitor shows), not a resident size (`ProcessFootprint`). A
+  is what Activity Monitor shows), not a resident size (`ProcessUsage`). A
   value that cannot be read is left out, with its partner keys.
+- **Energy and window time**, in the same line, to compare what the app uses
+  while its window is hidden and while it is not (#617 keeps App Nap off).
+  `tarmac.app.energy_nj` and `tarmac.daemon.energy_nj` are the nanojoules the
+  process has used since it started (`ri_energy_nj`);
+  `tarmac.webcontent.energy_nj` is an object of the same by pid, since a sum
+  would fall when a process ends. `tarmac.window.visible_ms` and
+  `tarmac.window.hidden_ms` count from the app's start and only while the Mac is
+  awake (`WindowTime`); hidden is a window with no part on screen: hidden,
+  minimized, fully covered or on another Space. All of them only grow, so the
+  use between two lines is their difference, taken for one `process.pid`
+  (`tarmac.daemon.pid` for the daemon). Apple does not document what
+  `ri_energy_nj` counts: compare with it, do not bill with it. WebKit's GPU and
+  Networking processes are not in it.
 - **`tarmac.card.pending_events.over_limit`** (`WARN`): one line when the
   pending events of one HTML card go over 1,000 (`HTMLCardSession.pendingLimit`).
   A card gives it once at most between two sample lines, so a card that goes
