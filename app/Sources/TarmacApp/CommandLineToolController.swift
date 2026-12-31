@@ -56,7 +56,8 @@ final class CommandLineToolController: NSObject, NSMenuItemValidation {
                 let stderr = Pipe()
                 process.executableURL = URL(fileURLWithPath: tool)
                 process.arguments = arguments
-                process.standardInput = FileHandle.nullDevice
+                // Ends with the app: the second process waits for that (`main.swift`).
+                process.standardInput = Pipe()
                 process.standardOutput = FileHandle.nullDevice
                 process.standardError = stderr
                 do { try process.run() } catch { return done.resume(returning: (-1, "")) }

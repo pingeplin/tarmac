@@ -6,7 +6,14 @@ if CommandLine.arguments.dropFirst() == [CommandLineTool.askArgument] {
     // Tarmac is in the Dock while the password window is open.
     let info = CFBundleGetInfoDictionary(CFBundleGetMainBundle()) as NSDictionary as? NSMutableDictionary
     info?["LSUIElement"] = true
-    FileHandle.standardError.write(Data(CommandLineTool.linkAsRoot(bundle: Bundle.main.bundlePath).utf8))
+    // It must not outlive the app: macOS would take it for the running Tarmac and start no
+    // other, also after an update. The app holds the other end of stdin.
+    Thread.detachNewThread {
+        _ = FileHandle.standardInput.readDataToEndOfFile()
+        _exit(0)
+    }
+    let problem = CommandLineTool.linkAsRoot(bundle: Bundle.main.bundlePath, home: NSHomeDirectory())
+    FileHandle.standardError.write(Data(problem.utf8))
     exit(0)
 }
 

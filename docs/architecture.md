@@ -1946,7 +1946,9 @@ runs it.
   second process of the app (`askArgument`, read in `main.swift` before anything else).
   In the app itself `NSAppleScript` would hold the main thread, and with it every
   terminal, while the password window is open; from `osascript` the window would not
-  say *Tarmac*. The second process takes no path: it links only its own CLI.
+  say *Tarmac*. The second process takes no path: it links the CLI of its own
+  bundle, after the same check of the place. It ends with the app (EOF on its stdin),
+  because macOS would take it for the running Tarmac and start no other.
 - **The result is read from the disk**, not from the exit code. A refused password
   shows nothing.
 - **The messages lie over the update's panel** (`SharedPanel`). OK takes the message

@@ -210,18 +210,25 @@ final class CommandLineToolTests: XCTestCase {
                 """), Tool.privilegedScript)
     }
 
-    /// The privileged step, less the words that ask for the password.
-    private func makeByScript(_ target: String) -> String {
+    func testRootLinksOnlyTheToolOfAnAppInApplications() {
+        XCTAssertEqual(
+            Tool.rootArguments(bundle: Self.app, home: Self.home), [Tool.shellText, target, "/usr/local/bin"])
+        XCTAssertNil(Tool.rootArguments(bundle: "/Users/someone/tarmac/dist/Tarmac.app", home: Self.home))
+    }
+
+    /// The privileged step, less the words that ask for the password; without them in the
+    /// script it must not run, because a password window would open.
+    private func makeByScript(_ target: String) throws -> String {
         let words = " with administrator privileges"
-        XCTAssertEqual(Tool.privilegedScript.components(separatedBy: words).count, 2)
-        return Tool.linkAsRoot(
-            target: target, folder: folder, script: Tool.privilegedScript.replacingOccurrences(of: words, with: ""))
+        let range = try XCTUnwrap(Tool.privilegedScript.range(of: words), Tool.privilegedScript)
+        return Tool.run(
+            Tool.privilegedScript.replacingCharacters(in: range, with: ""), [Tool.shellText, target, folder])
     }
 
     func testTheTargetSurvivesTheWayThroughTheScript() throws {
         try makeFolder()
         for bundle in Self.oddBundles {
-            XCTAssertEqual(makeByScript(Tool.target(bundle: bundle)), "")
+            XCTAssertEqual(try makeByScript(Tool.target(bundle: bundle)), "")
             XCTAssertEqual(Tool.look(at: link), .link(to: bundle + "/Contents/MacOS/tarmac"))
         }
     }
@@ -229,11 +236,12 @@ final class CommandLineToolTests: XCTestCase {
     func testAFailureOfTheScriptGivesItsReason() throws {
         try makeFolder()
         try Data().write(to: URL(fileURLWithPath: link))
-        XCTAssertEqual(result(.other, makeByScript(target)), .failed("File exists."))
-        let refused = Tool.linkAsRoot(target: target, folder: folder, script: "error number -128")
+        XCTAssertEqual(result(.other, try makeByScript(target)), .failed("File exists."))
+        let refused = Tool.run("error number -128", [])
         XCTAssertTrue(refused.hasSuffix("(-128)"), refused)
         XCTAssertNil(result(.nothing, refused))
-        XCTAssertNotEqual(Tool.linkAsRoot(target: target, folder: folder, script: "on on"), "")
+        let broken = Tool.run("on on", [])
+        XCTAssertGreaterThan(broken.count, " (-2741)".count, broken)
     }
 
     func testALinkIntoAnotherTarmacIsReplacedOnTheDisk() throws {

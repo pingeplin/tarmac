@@ -94,7 +94,7 @@ public enum CommandLineTool {
 
     /// The app starts itself with this one argument for the step that needs a password:
     /// macOS names the asking process in the window, and waiting there would hold the
-    /// main thread. It takes no path, so nobody can have Tarmac ask for another link.
+    /// main thread. It takes no path: it links the CLI of its own bundle.
     public static let askArgument = "--install-command-line-tool"
 
     static let privilegedScript = """
@@ -107,22 +107,26 @@ public enum CommandLineTool {
 
     /// Asks for the password and holds the thread until the user has answered.
     /// Empty, or what went wrong.
-    public static func linkAsRoot(bundle: String) -> String {
-        linkAsRoot(target: target(bundle: bundle), folder: folder, script: privilegedScript)
+    public static func linkAsRoot(bundle: String, home: String) -> String {
+        rootArguments(bundle: bundle, home: home).map { run(privilegedScript, $0) } ?? ""
     }
 
-    static func linkAsRoot(target: String, folder: String, script: String) -> String {
-        let arguments = NSAppleEventDescriptor.list()
-        for argument in [shellText, target, folder] {
-            arguments.insert(NSAppleEventDescriptor(string: argument), at: 0)
-        }
+    /// Nil for an app that may not make the link, however it was started.
+    static func rootArguments(bundle: String, home: String) -> [String]? {
+        guard refusal(bundle: bundle, home: home, found: { .nothing }) == nil else { return nil }
+        return [shellText, target(bundle: bundle), folder]
+    }
+
+    static func run(_ script: String, _ arguments: [String]) -> String {
+        let list = NSAppleEventDescriptor.list()
+        for argument in arguments { list.insert(NSAppleEventDescriptor(string: argument), at: 0) }
         // The event that `osascript` sends for `on run {…}`.
-        let run = NSAppleEventDescriptor(
+        let event = NSAppleEventDescriptor(
             eventClass: AEEventClass(kCoreEventClass), eventID: AEEventID(kAEOpenApplication), targetDescriptor: nil,
             returnID: AEReturnID(kAutoGenerateReturnID), transactionID: AETransactionID(kAnyTransactionID))
-        run.setParam(arguments, forKeyword: keyDirectObject)
+        event.setParam(list, forKeyword: keyDirectObject)
         var error: NSDictionary?
-        NSAppleScript(source: script)?.executeAppleEvent(run, error: &error)
+        NSAppleScript(source: script)?.executeAppleEvent(event, error: &error)
         guard let error else { return "" }
         let message = error[NSAppleScript.errorMessage] as? String ?? ""
         return "\(message) (\(error[NSAppleScript.errorNumber] as? Int ?? 0))"
