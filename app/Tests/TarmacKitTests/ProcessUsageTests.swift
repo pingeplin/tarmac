@@ -11,12 +11,25 @@ final class ProcessUsageTests: XCTestCase {
 
     /// "Work uses energy".
     func testWorkInThisProcessRaisesItsEnergy() throws {
-        let before = try XCTUnwrap(ProcessUsage.of(getpid())).energyNJ
+        try XCTSkipIf(isVirtualMachine, "macOS counts no energy in a virtual machine")
+        let before = try XCTUnwrap(XCTUnwrap(ProcessUsage.of(getpid())).energyNJ)
         let deadline = Date(timeIntervalSinceNow: 10)
         while Date() < deadline {
-            if try XCTUnwrap(ProcessUsage.of(getpid())).energyNJ > before { return }
+            if try XCTUnwrap(XCTUnwrap(ProcessUsage.of(getpid())).energyNJ) > before { return }
         }
         XCTFail("the energy stayed at \(before) nJ")
+    }
+
+    /// "Energy that is not counted is not 0". It can fail only where macOS
+    /// counts none, as on a CI runner.
+    func testTheEnergyIsNeverGivenAs0() throws {
+        XCTAssertNotEqual(try XCTUnwrap(ProcessUsage.of(getpid())).energyNJ, 0)
+    }
+
+    private var isVirtualMachine: Bool {
+        var present: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        return sysctlbyname("kern.hv_vmm_present", &present, &size, nil, 0) == 0 && present == 1
     }
 
     /// "Unknown pid has no usage".

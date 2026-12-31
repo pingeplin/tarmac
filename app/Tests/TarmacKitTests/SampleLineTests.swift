@@ -19,7 +19,7 @@ final class SampleLineTests: XCTestCase {
         return time
     }
 
-    private func usage(_ footprint: UInt64, energyNJ: UInt64 = 0) -> ProcessUsage {
+    private func usage(_ footprint: UInt64, energyNJ: UInt64? = nil) -> ProcessUsage {
         ProcessUsage(footprint: footprint, energyNJ: energyNJ)
     }
 
@@ -91,6 +91,19 @@ final class SampleLineTests: XCTestCase {
         XCTAssertNil(attrs["tarmac.app.memory.footprint"])
         XCTAssertNil(attrs["tarmac.app.energy_nj"])
         XCTAssertNotNil(attrs["tarmac.daemon.pid"])
+    }
+
+    /// "Energy that is not counted is left out".
+    func testEnergyThatIsNotCountedIsLeftOutAndTheFootprintsStay() throws {
+        var sample = full
+        sample.app = usage(1)
+        sample.daemon = usage(2)
+        sample.webContent = [WebContent(pid: 1, path: "/a/one.html", usage: usage(3))]
+        let attrs = try attrs(of: sample)
+        for process in ["app", "daemon", "webcontent"] {
+            XCTAssertNil(attrs["tarmac.\(process).energy_nj"], process)
+            XCTAssertNotNil(attrs["tarmac.\(process).memory.footprint"], process)
+        }
     }
 
     func testTheWindowsTimeIsLeftOutWhenItIsNotKnown() throws {

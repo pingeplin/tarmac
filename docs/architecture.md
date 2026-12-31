@@ -1103,7 +1103,8 @@ there. So the app keeps a record of its own beside `tarmacd.log`:
   awake (`WindowTime`); hidden is a window with no part on screen: hidden,
   minimized, fully covered or on another Space. All of them only grow, so the
   use between two lines is their difference, taken for one `process.pid`
-  (`tarmac.daemon.pid` for the daemon). Apple does not document what
+  (`tarmac.daemon.pid` for the daemon). Where macOS counts no energy, as in a
+  virtual machine, those keys are left out. Apple does not document what
   `ri_energy_nj` counts: compare with it, do not bill with it. WebKit's GPU and
   Networking processes are not in it.
 - **`tarmac.card.pending_events.over_limit`** (`WARN`): one line when the

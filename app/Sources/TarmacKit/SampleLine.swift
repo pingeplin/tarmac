@@ -100,12 +100,12 @@ public enum SampleLine {
         ]
         if let app = sample.app {
             attrs["tarmac.app.memory.footprint"] = number(app.footprint)
-            attrs["tarmac.app.energy_nj"] = number(app.energyNJ)
+            attrs["tarmac.app.energy_nj"] = app.energyNJ.map(number)
         }
         if let pid = sample.daemonPid, let daemon = sample.daemon {
             attrs["tarmac.daemon.pid"] = number(pid)
             attrs["tarmac.daemon.memory.footprint"] = number(daemon.footprint)
-            attrs["tarmac.daemon.energy_nj"] = number(daemon.energyNJ)
+            attrs["tarmac.daemon.energy_nj"] = daemon.energyNJ.map(number)
         }
         if let time = sample.windowTime {
             attrs["tarmac.window.visible_ms"] = number(time.visibleNs / 1_000_000)
@@ -122,8 +122,12 @@ public enum SampleLine {
             attrs["tarmac.webcontent.largest.memory.footprint"] = number(top.usage.footprint)
             attrs["tarmac.webcontent.largest.path"] = .string(top.path)
             // By pid: a sum would fall when a process ends.
-            attrs["tarmac.webcontent.energy_nj"] = .object(
-                Dictionary(uniqueKeysWithValues: processes.map { (String($0.pid), number($0.usage.energyNJ)) }))
+            let energy = processes.compactMap { process in
+                process.usage.energyNJ.map { (String(process.pid), number($0)) }
+            }
+            if !energy.isEmpty {
+                attrs["tarmac.webcontent.energy_nj"] = .object(Dictionary(uniqueKeysWithValues: energy))
+            }
         }
         return line(event: "tarmac.sample", severity: "INFO", attrs: attrs, resource: resource, atMs: atMs)
     }
