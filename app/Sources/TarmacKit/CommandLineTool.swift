@@ -97,7 +97,8 @@ public enum CommandLineTool {
         let script = """
             on run {shellText, target, folder}
             do shell script "/bin/sh -c " & quoted form of shellText & " sh " & quoted form of target \
-            & " " & quoted form of folder with administrator privileges
+            & " " & quoted form of folder \
+            with prompt "Tarmac wants to install the tarmac command in \(Self.folder)." with administrator privileges
             end run
             """
         return ["-e", script, shellText, target, folder]

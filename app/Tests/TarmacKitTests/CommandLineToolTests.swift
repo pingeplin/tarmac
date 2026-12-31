@@ -202,6 +202,15 @@ final class CommandLineToolTests: XCTestCase {
         }
     }
 
+    func testThePasswordWindowSaysWhatIsInstalled() {
+        let script = Tool.privileged(target: target, folder: folder).joined(separator: "\n")
+        XCTAssertTrue(
+            script.contains(
+                """
+                with prompt "Tarmac wants to install the tarmac command in /usr/local/bin." with administrator privileges
+                """), script)
+    }
+
     func testTheTargetSurvivesTheWayThroughOsascript() throws {
         try makeFolder()
         for bundle in Self.oddBundles {

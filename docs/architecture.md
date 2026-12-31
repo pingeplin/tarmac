@@ -1944,7 +1944,8 @@ runs it.
 - **One shell text** makes the link, first as the user. Code 77 says that the folder
   needs an administrator, and only then the same text runs again through `osascript`,
   in a child process: `NSAppleScript` would hold the main thread, and with it every
-  terminal, while the password window is open.
+  terminal, while the password window is open. One line of ours in that window says what
+  is installed and where.
 - **The result is read from the disk**, not from the exit code. A refused password
   shows nothing.
 - **The messages lie over the update's panel** (`SharedPanel`). OK takes the message
