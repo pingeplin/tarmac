@@ -284,8 +284,7 @@ public final class DaemonClient: @unchecked Sendable {
     }
 
     /// issue #41: ask for one terminal's scrollback ring. Exactly one
-    /// `scrollback` comes back, even for an unknown terminal — but a daemon that
-    /// predates the type never answers, so the caller bounds its wait.
+    /// `scrollback` comes back, even for an unknown terminal.
     public func scrollbackRequest(termID: String) {
         send(.scrollbackRequest(termID: termID))
     }

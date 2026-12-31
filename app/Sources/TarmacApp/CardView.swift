@@ -543,13 +543,14 @@ final class CardView: NSView, ThemeFollowing {
 
     /// Every card casts a shadow: deeper for the prime terminal, and for a
     /// card held by a gesture. Its metrics are world units, so they take the
-    /// zoom like the rest of the chrome.
+    /// zoom like the rest of the chrome. A positive height is down, because the
+    /// view is flipped.
     private func applyShadow() {
         let (alpha, drop, blur): (CGFloat, CGFloat, CGFloat) =
             lifted ? (0.6, 18, 22) : prime ? (0.6, 22, 25) : (0.5, 16, 19)
         let shadow = NSShadow()
         shadow.shadowColor = NSColor.black.withAlphaComponent(alpha)
-        shadow.shadowOffset = NSSize(width: 0, height: -scale.length(drop))
+        shadow.shadowOffset = NSSize(width: 0, height: scale.length(drop))
         shadow.shadowBlurRadius = scale.length(blur)
         self.shadow = shadow
     }
