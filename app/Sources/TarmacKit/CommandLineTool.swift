@@ -92,16 +92,40 @@ public enum CommandLineTool {
         /bin/ln -s -- "$1" "$2/"
         """
 
-    /// The arguments of `osascript` that run the shell text as root.
-    public static func privileged(target: String, folder: String) -> [String] {
-        let script = """
-            on run {shellText, target, folder}
-            do shell script "/bin/sh -c " & quoted form of shellText & " sh " & quoted form of target \
-            & " " & quoted form of folder \
-            with prompt "Tarmac wants to install the tarmac command in \(Self.folder)." with administrator privileges
-            end run
-            """
-        return ["-e", script, shellText, target, folder]
+    /// The app starts itself with this one argument for the step that needs a password:
+    /// macOS names the asking process in the window, and waiting there would hold the
+    /// main thread. It takes no path, so nobody can have Tarmac ask for another link.
+    public static let askArgument = "--install-command-line-tool"
+
+    static let privilegedScript = """
+        on run {shellText, target, folder}
+        do shell script "/bin/sh -c " & quoted form of shellText & " sh " & quoted form of target \
+        & " " & quoted form of folder \
+        with prompt "Tarmac wants to install the tarmac command in \(folder)." with administrator privileges
+        end run
+        """
+
+    /// Asks for the password and holds the thread until the user has answered.
+    /// Empty, or what went wrong.
+    public static func linkAsRoot(bundle: String) -> String {
+        linkAsRoot(target: target(bundle: bundle), folder: folder, script: privilegedScript)
+    }
+
+    static func linkAsRoot(target: String, folder: String, script: String) -> String {
+        let arguments = NSAppleEventDescriptor.list()
+        for argument in [shellText, target, folder] {
+            arguments.insert(NSAppleEventDescriptor(string: argument), at: 0)
+        }
+        // The event that `osascript` sends for `on run {…}`.
+        let run = NSAppleEventDescriptor(
+            eventClass: AEEventClass(kCoreEventClass), eventID: AEEventID(kAEOpenApplication), targetDescriptor: nil,
+            returnID: AEReturnID(kAutoGenerateReturnID), transactionID: AETransactionID(kAnyTransactionID))
+        run.setParam(arguments, forKeyword: keyDirectObject)
+        var error: NSDictionary?
+        NSAppleScript(source: script)?.executeAppleEvent(run, error: &error)
+        guard let error else { return "" }
+        let message = error[NSAppleScript.errorMessage] as? String ?? ""
+        return "\(message) (\(error[NSAppleScript.errorNumber] as? Int ?? 0))"
     }
 
     /// Nil when the user refused the password.

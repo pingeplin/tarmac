@@ -1942,10 +1942,11 @@ runs it.
 - **It replaces only a link into a `Tarmac.app`.** Any other `tarmac` stays, and the
   message names it.
 - **One shell text** makes the link, first as the user. Code 77 says that the folder
-  needs an administrator, and only then the same text runs again through `osascript`,
-  in a child process: `NSAppleScript` would hold the main thread, and with it every
-  terminal, while the password window is open. One line of ours in that window says what
-  is installed and where.
+  needs an administrator, and only then the same text runs again as `root`, from a
+  second process of the app (`askArgument`, read in `main.swift` before anything else).
+  In the app itself `NSAppleScript` would hold the main thread, and with it every
+  terminal, while the password window is open; from `osascript` the window would not
+  say *Tarmac*. The second process takes no path: it links only its own CLI.
 - **The result is read from the disk**, not from the exit code. A refused password
   shows nothing.
 - **The messages lie over the update's panel** (`SharedPanel`). OK takes the message

@@ -42,8 +42,10 @@ final class CommandLineToolController: NSObject, NSMenuItemValidation {
     private func makeLink() async -> String {
         let (target, folder) = (CommandLineTool.target(bundle: bundle), CommandLineTool.folder)
         let own = await Self.run("/bin/sh", ["-c", CommandLineTool.shellText, "sh", target, folder])
-        guard own.status == CommandLineTool.needsPassword else { return own.stderr }
-        return await Self.run("/usr/bin/osascript", CommandLineTool.privileged(target: target, folder: folder)).stderr
+        guard own.status == CommandLineTool.needsPassword, let app = Bundle.main.executablePath else {
+            return own.stderr
+        }
+        return await Self.run(app, [CommandLineTool.askArgument]).stderr
     }
 
     private nonisolated static func run(_ tool: String, _ arguments: [String]) async -> (status: Int32, stderr: String)
