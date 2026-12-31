@@ -950,8 +950,8 @@ after a request still gets its one-time `output` replay.
 is capped at 256 KiB, well inside the 16 MiB frame limit, so the reply is never
 chunked. Receiving it is the app's single history source for that terminal: it
 discards whatever it was holding for the term and writes these bytes, then
-resumes live output. An older daemon never replies, so the app stops holding after
-2 s.
+resumes live output. The app holds until the reply or the end of the connection;
+a daemon older than v0.10.0 never replies.
 
 | key | type | missing ⇒ | semantics |
 |---|---|---|---|
