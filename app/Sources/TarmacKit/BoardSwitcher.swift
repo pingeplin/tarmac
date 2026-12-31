@@ -200,3 +200,10 @@ public enum BoardSwitcher {
         return parts.joined(separator: " · ")
     }
 }
+
+extension BoardSwitcher {
+    /// The running terminals of all boards, visited or not.
+    public static func runningTerminals(_ boards: [BoardSummary]) -> Int {
+        boards.reduce(0) { $0 + $1.running }
+    }
+}

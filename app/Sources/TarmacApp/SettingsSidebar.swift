@@ -70,6 +70,7 @@ final class SettingsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
         case .fonts: "textformat"
         case .theme: "circle.lefthalf.filled"
         case .documents: "doc.text"
+        case .updates: "arrow.down.circle"
         }
     }
 }

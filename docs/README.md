@@ -65,7 +65,7 @@ paths, no relative links.
 | Doc | What it is |
 | --- | --- |
 | [`proposed/v4c-editable-docs.md`](proposed/v4c-editable-docs.md) | Editable doc cards, borrowed focus, write-conflict banner. Captured from mocks; never started. Doc cards are read-only today. |
-| [`designs/2612.0005_dmg_install_and_in_app_updates.md`](designs/2612.0005_dmg_install_and_in_app_updates.md) | Install from the DMG, link the CLI from a menu item, update in the app with Sparkle, retire the Homebrew tap (#619). Approved. Only the release plumbing is built, no user-facing part. |
+| [`designs/2612.0005_dmg_install_and_in_app_updates.md`](designs/2612.0005_dmg_install_and_in_app_updates.md) | Install from the DMG, link the CLI from a menu item, update in the app with Sparkle, retire the Homebrew tap (#619). Approved. The release plumbing and the update notice are built; the CLI menu item, the DMG window and the end of the tap are not. |
 
 ## HISTORICAL
 

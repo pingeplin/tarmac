@@ -13,14 +13,14 @@ final class OverlayStackTests: XCTestCase {
     }
 
     func testThePillsAreUnderTheCornerControlsAndTheSwitcherIsOverEverything() {
-        XCTAssertEqual(OverlayStack.backToFront, [.hints, .zoomControl, .minimap, .inbox, .toasts, .switcher])
+        XCTAssertEqual(OverlayStack.backToFront, [.hints, .zoomControl, .minimap, .update, .inbox, .toasts, .switcher])
     }
 
     /// The pills keep clear of the corner controls drawn over them. The inbox
     /// narrows the pills' area instead, and the switcher covers the whole
     /// board.
-    func testThePillsKeepClearOfTheZoomControlTheMinimapAndTheToasts() {
-        XCTAssertEqual(OverlayStack.pillChrome, [.zoomControl, .minimap, .toasts])
+    func testThePillsKeepClearOfTheZoomControlTheMinimapTheUpdatePanelAndTheToasts() {
+        XCTAssertEqual(OverlayStack.pillChrome, [.zoomControl, .minimap, .update, .toasts])
         for layer in OverlayStack.pillChrome { XCTAssertGreaterThan(layer.zIndex, OverlayStack.hints.zIndex) }
     }
 

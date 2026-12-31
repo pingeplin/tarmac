@@ -17,6 +17,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // swift-format-ignore: NeverUseImplicitlyUnwrappedOptionals
     /// The Settings item holds its target weakly too.
     private var settings: SettingsWindowController!
+    // set in applicationDidFinishLaunching; every read without ? runs after it
+    // swift-format-ignore: NeverUseImplicitlyUnwrappedOptionals
+    /// So does *Check for Updates…*.
+    private var updates: UpdateController!
     private let closeHider = WindowCloseHider()
     /// Held for the app's life: App Nap would stop a hidden app from reading
     /// the daemon's socket for longer than the daemon waits (#617).
@@ -72,14 +76,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.contentView = rootView
 
         quitGuard = QuitGuardController(window: window, warning: WarnBeforeQuit(prefs: prefs))
-        settings = SettingsWindowController(fonts: fonts, theme: theme, documents: documents)
-        NSApp.mainMenu = MainMenu.build(quitGuard: quitGuard, settings: settings)
+        updates = UpdateController(
+            version: client.appVersion ?? "dev", rootView: rootView,
+            runningTerminals: { [weak controller] in controller?.runningTerminals ?? 0 },
+            showWindow: { [closeHider] in closeHider.show() }
+        )
+        controller.onTerminalsChanged = { [weak updates] in updates?.terminalsChanged() }
+        settings = SettingsWindowController(fonts: fonts, theme: theme, documents: documents, updates: updates)
+        NSApp.mainMenu = MainMenu.build(quitGuard: quitGuard, settings: settings, updates: updates)
 
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         controller.focusPrimeTerminal()
 
         controller.start()
+        updates.start(environment: environment)
         #if DEBUG
             scheduleDevSnapshot()
             devDriver.start(DevVerbs(controller: controller, quitGuard: quitGuard, window: window))

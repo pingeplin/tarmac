@@ -1019,8 +1019,7 @@ the pinned file or a mirror. Ways out: mirror the zip, build from
 ### The Sparkle dependency
 
 [Sparkle](https://sparkle-project.org) 2.11.2 (MIT) is the updater framework.
-**It is linked and shipped, but no code starts it yet**, so the app makes no
-update request.
+What the user sees of it is Tarmac's own (*Updates*, below).
 
 - **Where it comes from.** A `binaryTarget` in `app/Package.swift`: the release
   zip Sparkle publishes, pinned by its checksum. SwiftPM downloads it. The same
@@ -1788,13 +1787,15 @@ overshoots, at most 10 (see below); a pill that cannot clear a card is drawn
 under the cards), the zoom
 control (bottom-left: `−`, percent, `+`, fit — steps of ×1.2 about the viewport
 centre; fit frames every card with a 10 % margin), the minimap (bottom-right;
-cards coloured by signal, click to re-centre), the inbox panel, toasts (at
+cards coloured by signal, click to re-centre), the update panel (*Updates*,
+below), the inbox panel, toasts (at
 most three, 7 s each, stacked upward from 8 points above the minimap, so the
 two never overlap — `ToastStackLayout`), and the switcher. A first-visit
 restore with cold spawns shows a **`restored` toast** (`RestoreToast`, spec
 2612.0003 D6): it takes no key and no
 click, and its lines are below (*Restore and reconnect*). A 27-point status bar sits below
-the board: `attached` or the link's reason, and the card count. The window
+the board: `attached` or the link's reason, the update mark (a long reason gives
+way to it, `StatusBarLayout`), and the card count. The window
 title names the active board.
 
 Only terminals signal, one signal each (`CardSignal.of`, spec
@@ -1819,7 +1820,7 @@ card with no pill, and within one rank it can pick an older, higher-`z` card
 than the pills show. No pill counts the rest: the inbox lists every signal.
 
 A pill keeps clear of the visible cards and of the corner chrome drawn over
-it — the zoom control, the minimap and the shown toasts
+it — the zoom control, the minimap, an open update panel and the shown toasts
 (`OverlayStack.pillChrome`; `OffscreenHintLayout.stackPills`): it
 moves along its edge to the nearest free gap; in the first placing, a bottom
 pill tries the nearest one on its left first. An edge that still leaves a pill
@@ -1904,11 +1905,44 @@ close. `⌘Q` stays guarded while it is hidden.
 Quitting sends nothing but the flushed layout. The daemon and its terminals
 outlive the app.
 
+### Updates
+
+Spec 2612.0006. `UpdateController` owns Sparkle's `SPUUpdater`, `UpdateDriver` is
+its `SPUUserDriver`, and `UpdateNotice` in `TarmacKit` is the state: it takes
+events and gives the mark and the panel, and knows nothing of Sparkle.
+
+- **Who updates.** `UpdaterGate`: only a release build with none of
+  `TARMAC_SOCKET`, `TARMAC_STATE`, `TARMAC_CONFIG_DIR`, `TARMAC_DEV_SOCKET` and
+  `TARMAC_DAEMON` set. The app that an update relaunches does not inherit them, so
+  a pinned one would come back on the installed app's daemon. Without an updater
+  *Check for Updates…* and the switch in Settings are disabled, and Sparkle's
+  settings are not read, because they would be the installed app's.
+- **The daily check only sets the mark**, `↑ 0.30.0 available` in the status bar.
+  Its find is answered with *dismiss* at once: an offer that waits keeps Sparkle's
+  session open, and then no later daily check runs. A click on the mark, and *Check
+  for Updates…*, start a new check, so the panel offers what is newest then.
+- **A request waits for Sparkle.** Sparkle ignores a check while it has a session
+  open, and it opens one for its own searches too. The panel shows *Checking for
+  updates* at once, and the check starts when `sessionInProgress` turns false.
+- **Update is the only consent.** Nothing is downloaded before it, and the panel
+  says how many terminals restart, on all boards. After it Tarmac installs and
+  restarts with no second question; Cancel is there until unpacking starts. The
+  panel's buttons take no press for half a second after they changed (`PressGate`),
+  because Update comes up where Cancel was. An
+  update restarts the daemon, whose version is always the app's.
+- **The panel takes no key.** Neither it nor the mark takes first responder.
+- **Failures** are worded by the phase and by whether a signature failed; the codes
+  go to the system's log (`/usr/bin/log show --predicate 'category == "update"'`). A refused administrator password closes the panel.
+- **The daily check's switch** is Sparkle's own setting, in the app's user defaults,
+  not in `app-prefs.json`.
+- **In a debug build** `TARMAC_DEV_UPDATE=<state>` shows one state
+  (`UpdateNotice.dev`), since such a build has no updater.
+
 ### Settings
 
 **Fonts and the Settings window** (`FontSettings`, `SettingsWindowController`).
 *Settings…* (`⌘,`) in the app menu opens one window. A sidebar lists its
-panes (`SettingsPane`): *Fonts*, *Theme* and *Documents*. The window opens on *Fonts* the
+panes (`SettingsPane`): *Fonts*, *Theme*, *Documents* and *Updates*. The window opens on *Fonts* the
 first time in a session and later on the pane it last showed. The *Fonts*
 pane has a row for each `FontRole`:
 
