@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -286,18 +287,18 @@ async fn app_session(daemon: Arc<Daemon>, stream: UnixStream, app_version: Optio
     let (generation, cancel) = daemon.install_app(tx.clone(), app_version).await;
     info!("app connected (generation {generation})");
 
-    tokio::spawn(app_writer::write_frames(wr, rx, cancel.clone(), app_writer::APP_WRITE_LIMIT));
+    let writer = tokio::spawn(app_writer::write_frames(wr, rx, cancel.clone(), app_writer::APP_WRITE_LIMIT));
 
     let mut conn = AppConn { tx, replayed: HashSet::new(), told_elsewhere: false };
     send_active_board(&daemon, &mut conn).await;
     daemon.resend_secret_marks();
 
-    loop {
+    let read_error = loop {
         let payload = tokio::select! {
-            _ = cancel.cancelled() => break,
+            _ = cancel.cancelled() => break None,
             res = frame::read_async(&mut rd) => match res {
                 Ok(p) => p,
-                Err(_) => break,
+                Err(e) => break Some(e),
             },
         };
         match proto::decode(&payload) {
@@ -306,10 +307,19 @@ async fn app_session(daemon: Arc<Daemon>, stream: UnixStream, app_version: Optio
                 daemon.push(Msg::Err { msg: format!("malformed frame: {e}") }).await;
             }
         }
-    }
+    };
 
     daemon.remove_app(generation).await;
-    info!("app disconnected (generation {generation})");
+    let reason = match read_error {
+        Some(e) if e.kind() == ErrorKind::UnexpectedEof => "the app closed the connection".into(),
+        Some(e) => format!("a read from the app failed: {e}"),
+        // Cancelled, by the writer or by `install_app`: the writer has ended too.
+        None => match writer.await? {
+            Err(e) => format!("{e:#}"),
+            Ok(()) => "a newer app connection took its place".into(),
+        },
+    };
+    info!("app disconnected (generation {generation}): {reason}");
     Ok(())
 }
 
