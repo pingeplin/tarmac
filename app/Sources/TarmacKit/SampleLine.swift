@@ -3,7 +3,7 @@ import Darwin
 /// The lines of the app's sample log (spec 2611.0004): one JSON object each,
 /// shaped after the OpenTelemetry log data model — a time, a severity, an event
 /// name, attributes and a resource. Every memory value is a footprint in bytes
-/// (`ProcessFootprint`), never a resident size, so no key borrows
+/// (`ProcessUsage`), never a resident size, so no key borrows
 /// `process.memory.usage`. Keys are sorted (`JSONValue.jsonString`), so the
 /// text of a line is stable.
 public enum SampleLine {
@@ -20,17 +20,17 @@ public enum SampleLine {
         }
     }
 
-    /// A card's web view whose content process is known: `footprint` is nil
+    /// A card's web view whose content process is known: `usage` is nil
     /// when that process could not be read.
     public struct WebContent: Equatable, Sendable {
         public let pid: Int32
         public let path: String
-        public let footprint: UInt64?
+        public let usage: ProcessUsage?
 
-        public init(pid: Int32, path: String, footprint: UInt64?) {
+        public init(pid: Int32, path: String, usage: ProcessUsage?) {
             self.pid = pid
             self.path = path
-            self.footprint = footprint
+            self.usage = usage
         }
     }
 
@@ -49,9 +49,10 @@ public enum SampleLine {
     }
 
     public struct Sample: Equatable, Sendable {
-        public var appFootprint: UInt64?
+        public var app: ProcessUsage?
         public var daemonPid: Int32?
-        public var daemonFootprint: UInt64?
+        public var daemon: ProcessUsage?
+        public var windowTime: WindowTime?
         public var boardsCount: Int
         public var boardsLoaded: Int
         public var cardsHTML: Int
@@ -61,13 +62,14 @@ public enum SampleLine {
         public var webContent: [WebContent]
 
         public init(
-            appFootprint: UInt64?, daemonPid: Int32?, daemonFootprint: UInt64?,
+            app: ProcessUsage?, daemonPid: Int32?, daemon: ProcessUsage?, windowTime: WindowTime?,
             boardsCount: Int, boardsLoaded: Int, cardsHTML: Int, cardsMarkdown: Int, cardsTerminal: Int,
             pending: [Pending], webContent: [WebContent]
         ) {
-            self.appFootprint = appFootprint
+            self.app = app
             self.daemonPid = daemonPid
-            self.daemonFootprint = daemonFootprint
+            self.daemon = daemon
+            self.windowTime = windowTime
             self.boardsCount = boardsCount
             self.boardsLoaded = boardsLoaded
             self.cardsHTML = cardsHTML
@@ -77,13 +79,13 @@ public enum SampleLine {
             self.webContent = webContent
         }
 
-        /// The sample with its footprints read: the app's, the daemon's and
-        /// each web content process's. The reads are not for the main actor.
-        public func reading(appPid: Int32, _ footprint: (Int32) -> UInt64?) -> Sample {
+        /// The sample with its usages read: the app's, the daemon's and each web
+        /// content process's. The reads are not for the main actor.
+        public func reading(appPid: Int32, _ usage: (Int32) -> ProcessUsage?) -> Sample {
             var read = self
-            read.appFootprint = footprint(appPid)
-            read.daemonFootprint = daemonPid.flatMap(footprint)
-            read.webContent = webContent.map { WebContent(pid: $0.pid, path: $0.path, footprint: footprint($0.pid)) }
+            read.app = usage(appPid)
+            read.daemon = daemonPid.flatMap(usage)
+            read.webContent = webContent.map { WebContent(pid: $0.pid, path: $0.path, usage: usage($0.pid)) }
             return read
         }
     }
@@ -96,21 +98,36 @@ public enum SampleLine {
             "tarmac.cards.markdown": number(sample.cardsMarkdown),
             "tarmac.cards.terminal": number(sample.cardsTerminal),
         ]
-        if let bytes = sample.appFootprint { attrs["tarmac.app.memory.footprint"] = number(bytes) }
-        if let pid = sample.daemonPid, let bytes = sample.daemonFootprint {
+        if let app = sample.app {
+            attrs["tarmac.app.memory.footprint"] = number(app.footprint)
+            attrs["tarmac.app.energy_nj"] = app.energyNJ.map(number)
+        }
+        if let pid = sample.daemonPid, let daemon = sample.daemon {
             attrs["tarmac.daemon.pid"] = number(pid)
-            attrs["tarmac.daemon.memory.footprint"] = number(bytes)
+            attrs["tarmac.daemon.memory.footprint"] = number(daemon.footprint)
+            attrs["tarmac.daemon.energy_nj"] = daemon.energyNJ.map(number)
+        }
+        if let time = sample.windowTime {
+            attrs["tarmac.window.visible_ms"] = number(time.visibleNs / 1_000_000)
+            attrs["tarmac.window.hidden_ms"] = number(time.hiddenNs / 1_000_000)
         }
         let pending = largest(sample.pending)
         attrs["tarmac.card.pending_events.max"] = number(pending?.largest ?? 0)
         attrs["tarmac.card.pending_events.over_limit.times"] = number(sample.pending.reduce(0) { $0 + $1.timesOver })
         if let pending { attrs["tarmac.card.pending_events.path"] = .string(pending.path) }
         let processes = distinctReadable(sample.webContent)
-        if let top = processes.max(by: { $0.bytes < $1.bytes }) {
+        if let top = processes.max(by: { $0.usage.footprint < $1.usage.footprint }) {
             attrs["tarmac.webcontent.processes.count"] = number(processes.count)
-            attrs["tarmac.webcontent.memory.footprint"] = number(processes.reduce(0) { $0 + $1.bytes })
-            attrs["tarmac.webcontent.largest.memory.footprint"] = number(top.bytes)
+            attrs["tarmac.webcontent.memory.footprint"] = number(processes.reduce(0) { $0 + $1.usage.footprint })
+            attrs["tarmac.webcontent.largest.memory.footprint"] = number(top.usage.footprint)
             attrs["tarmac.webcontent.largest.path"] = .string(top.path)
+            // By pid: a sum would fall when a process ends.
+            let energy = processes.compactMap { process in
+                process.usage.energyNJ.map { (String(process.pid), number($0)) }
+            }
+            if !energy.isEmpty {
+                attrs["tarmac.webcontent.energy_nj"] = .object(Dictionary(uniqueKeysWithValues: energy))
+            }
         }
         return line(event: "tarmac.sample", severity: "INFO", attrs: attrs, resource: resource, atMs: atMs)
     }
@@ -136,12 +153,12 @@ public enum SampleLine {
 
     /// One entry for each readable pid, named by its first card in the input:
     /// cards that share a process count it once.
-    private static func distinctReadable(_ entries: [WebContent]) -> [(path: String, bytes: UInt64)] {
+    private static func distinctReadable(_ entries: [WebContent]) -> [(pid: Int32, path: String, usage: ProcessUsage)] {
         var seen: Set<Int32> = []
-        var processes: [(path: String, bytes: UInt64)] = []
+        var processes: [(pid: Int32, path: String, usage: ProcessUsage)] = []
         for entry in entries {
-            guard let bytes = entry.footprint, seen.insert(entry.pid).inserted else { continue }
-            processes.append((entry.path, bytes))
+            guard let usage = entry.usage, seen.insert(entry.pid).inserted else { continue }
+            processes.append((entry.pid, entry.path, usage))
         }
         return processes
     }

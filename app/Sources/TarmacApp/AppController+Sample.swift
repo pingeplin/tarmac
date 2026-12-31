@@ -5,7 +5,7 @@ extension AppController {
     // MARK: - Sample log
 
     func startSampling() {
-        sampleLog.start(intervalSeconds: Self.sampleIntervalSeconds)
+        sampleLog.start(intervalSeconds: Self.sampleIntervalSeconds, window: window)
     }
 
     /// The seam for the live check is compiled out of a release build.
@@ -19,11 +19,11 @@ extension AppController {
 
     /// The counts are over the boards this app has built; each HTML card's
     /// pending peak is taken, and so reset, here: that take is also what lets
-    /// the card give its next over-limit line. The footprints are
-    /// left unread: `SampleLog` reads them off the main actor.
+    /// the card give its next over-limit line. The usages and the window's
+    /// time are left out: `SampleLog` has them.
     func gatherSample() -> SampleLine.Sample {
         var sample = SampleLine.Sample(
-            appFootprint: nil, daemonPid: daemonSession.daemonPid, daemonFootprint: nil,
+            app: nil, daemonPid: daemonSession.daemonPid, daemon: nil, windowTime: nil,
             boardsCount: boardMetas.count, boardsLoaded: boards.count,
             cardsHTML: 0, cardsMarkdown: 0, cardsTerminal: 0, pending: [], webContent: []
         )
@@ -42,7 +42,7 @@ extension AppController {
                     sample.cardsMarkdown += 1
                 }
                 if let pid = card.docBody?.webProcessID {
-                    sample.webContent.append(SampleLine.WebContent(pid: pid, path: path.string, footprint: nil))
+                    sample.webContent.append(SampleLine.WebContent(pid: pid, path: path.string, usage: nil))
                 }
             }
         }
