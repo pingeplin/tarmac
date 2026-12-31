@@ -213,6 +213,7 @@ final class CommandLineToolTests: XCTestCase {
     func testRootLinksOnlyTheToolOfAnAppInApplications() {
         XCTAssertEqual(
             Tool.rootArguments(bundle: Self.app, home: Self.home), [Tool.shellText, target, "/usr/local/bin"])
+        XCTAssertNotNil(Tool.rootArguments(bundle: "/Users/someone/Applications/Tarmac.app", home: Self.home))
         XCTAssertNil(Tool.rootArguments(bundle: "/Users/someone/tarmac/dist/Tarmac.app", home: Self.home))
     }
 
@@ -220,9 +221,9 @@ final class CommandLineToolTests: XCTestCase {
     /// script it must not run, because a password window would open.
     private func makeByScript(_ target: String) throws -> String {
         let words = " with administrator privileges"
-        let range = try XCTUnwrap(Tool.privilegedScript.range(of: words), Tool.privilegedScript)
+        _ = try XCTUnwrap(Tool.privilegedScript.range(of: words), Tool.privilegedScript)
         return Tool.run(
-            Tool.privilegedScript.replacingCharacters(in: range, with: ""), [Tool.shellText, target, folder])
+            Tool.privilegedScript.replacingOccurrences(of: words, with: ""), [Tool.shellText, target, folder])
     }
 
     func testTheTargetSurvivesTheWayThroughTheScript() throws {
