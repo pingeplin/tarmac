@@ -5,15 +5,13 @@ import Foundation
 /// answer lands, live output is held instead of shown, so the ring reaches the
 /// card before anything produced since.
 ///
-/// Owns no clock and sends nothing: the caller sends the `scrollback_request`
-/// after `attach`, and calls `expire` with the generation `attach` returned once
-/// `awaitTimeoutMs` has passed.
+/// Sends nothing: the caller sends the `scrollback_request` after `attach`.
+///
+/// The hold has no time limit. The daemon always answers, and what is held can
+/// be its replay of the ring, whose queries must not be answered again (#618).
 public struct ScrollbackGate {
     /// Held bytes per terminal — the daemon's own ring size.
     public static let bufferCapBytes = 256 * 1024
-    /// How long a card waits for its `scrollback` before showing live output
-    /// instead. A daemon built before the request existed never answers.
-    public static let awaitTimeoutMs = 2000
 
     /// What a card does with bytes the gate lets through.
     public enum Release: Equatable, Sendable {
@@ -24,30 +22,25 @@ public struct ScrollbackGate {
     }
 
     private let capBytes: Int
-    /// Terminals whose request is outstanding, by the generation of the attach
-    /// that sent it. The generation is what lets a deadline recognise that the
-    /// mount it was armed for is already gone.
-    private var awaiting: [String: UInt64] = [:]
+    /// Terminals whose request is outstanding.
+    private var awaiting: Set<String> = []
     private var held: [String: [Data]] = [:]
-    private var lastGeneration: UInt64 = 0
 
     public init(capBytes: Int = ScrollbackGate.bufferCapBytes) {
         self.capBytes = capBytes
     }
 
     public func isAwaiting(_ termID: String) -> Bool {
-        awaiting[termID] != nil
+        awaiting.contains(termID)
     }
 
     func heldBytes(_ termID: String) -> Int {
         held[termID, default: []].reduce(0) { $0 + $1.count }
     }
 
-    /// A terminal card mounted. Returns the generation its deadline must carry.
-    public mutating func attach(_ termID: String) -> UInt64 {
-        lastGeneration += 1
-        awaiting[termID] = lastGeneration
-        return lastGeneration
+    /// A terminal card mounted.
+    public mutating func attach(_ termID: String) {
+        awaiting.insert(termID)
     }
 
     /// One `output` chunk: shown now, or nil while it is held.
@@ -59,7 +52,7 @@ public struct ScrollbackGate {
 
     /// The daemon's answer: the ring, which replaces what the card shows, or nil
     /// for a terminal that is not awaiting (a second reply, a card removed
-    /// mid-request, a request that already timed out).
+    /// mid-request).
     ///
     /// What was held is discarded, not shown: it was already in the daemon's
     /// snapshot, and everything produced after the snapshot arrives after this
@@ -71,33 +64,24 @@ public struct ScrollbackGate {
     /// same, as bridge.rs drops it: on a card that was re-mounted it repeats
     /// the history the card already shows.
     public mutating func scrollback(_ termID: String, _ bytes: Data) -> Release? {
-        guard awaiting.removeValue(forKey: termID) != nil else { return nil }
+        guard awaiting.remove(termID) != nil else { return nil }
         held[termID] = nil
         return bytes.isEmpty ? .append([]) : .replace(bytes)
     }
 
-    /// No reply is coming: the held chunks, oldest first, or nil when
-    /// `generation` is not the outstanding attach — the card was answered,
-    /// removed, or remounted, and a remount's own deadline still stands.
-    ///
-    /// They are appended: what was held is a fragment of the output, and a card
-    /// that already shows its history must not lose it to one.
-    public mutating func expire(_ termID: String, generation: UInt64) -> Release? {
-        guard awaiting[termID] == generation else { return nil }
-        awaiting[termID] = nil
-        return .append(held.removeValue(forKey: termID) ?? [])
-    }
-
     /// A card was removed for good.
     public mutating func forget(_ termID: String) {
-        awaiting[termID] = nil
+        awaiting.remove(termID)
         held[termID] = nil
     }
 
     /// The socket died, so no outstanding request will be answered. Returns what
-    /// each terminal was holding, oldest first, to append as `expire` does.
+    /// each terminal was holding, oldest first.
+    ///
+    /// It is appended: what was held is a fragment of the output, and a card
+    /// that already shows its history must not lose it to one.
     public mutating func clearAwaiting() -> [String: Release] {
-        awaiting = [:]
+        awaiting = []
         defer { held = [:] }
         return held.mapValues(Release.append)
     }

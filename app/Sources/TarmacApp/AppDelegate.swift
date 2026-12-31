@@ -18,6 +18,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The Settings item holds its target weakly too.
     private var settings: SettingsWindowController!
     private let closeHider = WindowCloseHider()
+    /// Held for the app's life: App Nap would stop a hidden app from reading
+    /// the daemon's socket for longer than the daemon waits (#617).
+    private let awake = ProcessInfo.processInfo.beginActivity(
+        options: .userInitiatedAllowingIdleSystemSleep, reason: "live terminals"
+    )
     #if DEBUG
         private let devDriver = DevDriver()
     #endif
