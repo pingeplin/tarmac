@@ -2,6 +2,10 @@ import AppKit
 import TarmacKit
 
 if CommandLine.arguments.dropFirst() == [CommandLineTool.askArgument] {
+    // Read by macOS when the script registers this process: without it a second
+    // Tarmac is in the Dock while the password window is open.
+    let info = CFBundleGetInfoDictionary(CFBundleGetMainBundle()) as NSDictionary as? NSMutableDictionary
+    info?["LSUIElement"] = true
     FileHandle.standardError.write(Data(CommandLineTool.linkAsRoot(bundle: Bundle.main.bundlePath).utf8))
     exit(0)
 }
