@@ -44,6 +44,8 @@
 	<string>NSApplication</string>
 	<key>SUFeedURL</key>
 	<string>https://github.com/pingeplin/tarmac/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>mAEUaqRqik27vh4XaaPi4rfcOzyBQzj7JoFf1zpo+FY=</string>
 	<key>SURequireSignedFeed</key>
 	<true/>
 	<key>SURequireFeedBundleIdentifier</key>
