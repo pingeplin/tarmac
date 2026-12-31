@@ -18,11 +18,17 @@ to decide before running it and what to do when a step fails.
 
 - **Version.** If `x.y.z` is omitted, look at `git tag` + commits since the last
   tag and propose the bump (feat → minor, fix-only → patch). Confirm it with the
-  user — the command publishes, and nothing after it asks again.
+  user — the command publishes, and nothing after it asks again. `x.y.z` only:
+  the script refuses `x.y.z-beta`, because the tap takes every version and
+  Sparkle would never offer the final one to who has the beta.
+- **Is the update notice in the app yet?** The cask says `auto_updates true` and
+  the bundle carries Sparkle, but no code starts it (#619). **Cut no release from
+  `main` until that code has landed**: a user of such a release would have no
+  updater. Remove this item when it lands.
 - **Summary.** One short phrase for the commit subject
   `release: x.y.z — <summary>`.
 - **Tree.** A fresh release starts from a clean `main`, level with
-  `origin/main`. A resumed one may sit on `release-x.y.z` with the three release
+  `origin/main`. A resumed one may sit on `release-x.y.z` with the four release
   files stamped. The script refuses anything else.
 
 ## Credentials (NOT in this repo)
@@ -33,6 +39,15 @@ This skill is git-tracked, so secrets live elsewhere — pull them from the
 - `NOTARY_PROFILE` — the `notarytool` keychain profile name (its app-specific
   password lives in 1Password). First `codesign` of a release may pop a keychain
   prompt for the Developer ID key — the user should click **Always Allow**.
+- **The update-signing key**: in the login keychain under the account `tarmac`.
+  Its public half is `SUPublicEDKey` in `packaging/Info.plist`, and every
+  installed copy trusts only that one. Sparkle's tools read it and can each pop a
+  keychain prompt. Never run `generate_keys` without `-p` here: it makes a new key
+  when it finds none.
+  **There must be one offline backup** (`generate_keys --account tarmac -x
+  <file>`, kept in 1Password, the file then deleted). Without the key, an
+  installed copy takes no update until it has seen the feed's signature fail for
+  20 days, counted from its own first failed check.
 
 ## Run
 
@@ -51,29 +66,37 @@ as long as the release runs.
 
 What it does, in order — each step is skipped when GitHub shows it already landed:
 
-1. **Build** — `scripts/dmg.sh`: stamps `VERSION` into `core/Cargo.toml` +
+1. **Key** — gets Sparkle's tools (`swift package resolve`) and stops unless the
+   keychain's update-signing key is the one in `packaging/Info.plist`.
+2. **Build** — `scripts/dmg.sh`: stamps `VERSION` into `core/Cargo.toml` +
    `Cargo.lock`, runs `scripts/bundle.sh` (which stamps the bundle's
    `Info.plist`; the committed plist keeps its `0.0.0` placeholders), signs
-   inside-out, builds, notarizes and staples `dist/Tarmac-x.y.z.dmg`.
-2. **Cask** — stamps `version` + `sha256` into `packaging/Casks/tarmac.rb`.
-3. **Gatekeeper** — mounts the dmg and requires
+   inside-out, builds and signs `dist/Tarmac-x.y.z.dmg`, notarizes and staples it.
+3. **Cask** — stamps `version` + `sha256` into `packaging/Casks/tarmac.rb`.
+4. **Appcast** — makes `appcast.xml` in `packaging/`, the signed feed with this version
+   as its one item, and checks the version, the address and both signatures.
+   Never edit or reformat it: it is signed over its exact bytes.
+5. **Gatekeeper** — mounts the dmg and requires
    `spctl -a -t exec` → `Notarized Developer ID` on the app inside, at version
    `x.y.z`.
-4. **Release PR** — branch `release-x.y.z` rebuilt from this tree, the three
-   files (cask, `core/Cargo.toml`, `core/Cargo.lock`), signed-off commit, HTTPS
+6. **Release PR** — branch `release-x.y.z` rebuilt from this tree, the four
+   files (cask, appcast, `core/Cargo.toml`, `core/Cargo.lock`), signed-off commit, HTTPS
    force-push, PR (an open one is reused), waits for the checks, squash-merges.
-5. **GitHub release** — `vx.y.z` on the bump commit, with the dmg. A draft left
+7. **GitHub release** — `vx.y.z` on the bump commit, with the dmg and the
+   appcast of `main`, in one call: the feed moves only when both are up. A draft left
    by an interrupted upload is replaced.
-6. **Tap** — PRs the committed cask into `pingeplin/homebrew-tarmac`, merges it.
-7. **Verify** — downloads the published dmg and compares its sha256 with the
-   cask on `main` and the cask in the tap, then fast-forwards local `main`.
+8. **Tap** — PRs the committed cask into `pingeplin/homebrew-tarmac`, merges it.
+9. **Verify** — downloads the published dmg and compares its sha256 with the
+   cask on `main` and the cask in the tap, downloads the feed from the address
+   every installed copy reads and compares it with the appcast on `main`, then
+   fast-forwards local `main`.
 
 It ends on `==> released vx.y.z`. Anything else is a failed step: read the
 `FATAL:` line, fix the cause, and **run the same command again, from where it
 stopped** — it resumes. Going back to a clean `main` first also works, but
 un-stamps `core/Cargo.toml`, so the dmg is rebuilt and notarized again.
 
-`make dmg` (same variables, no `SUMMARY`) runs step 1 alone and publishes nothing.
+`make dmg` (same variables, no `SUMMARY`) runs step 2 alone and publishes nothing.
 
 ## When a step fails
 
@@ -124,7 +147,6 @@ un-stamps `core/Cargo.toml`, so the dmg is rebuilt and notarized again.
   can leave the PR `OPEN`; then retry the merge once yourself, and if that is
   refused too, stop and tell the user.
   Re-run the release — it picks up from the merged PR.
-- A pre-release `VERSION` (`x.y.z-beta`) works; nothing parses it.
 - **The libghostty-vt pin is not a release-time decision.** `GHOSTTY_COMMIT` and
   `GHOSTTY_VT_SHA256` in `scripts/fetch-ghostty-vt.sh` move together, in their
   own change with `make test` green — never bump it while cutting a release.

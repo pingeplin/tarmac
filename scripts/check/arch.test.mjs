@@ -54,6 +54,7 @@ const summaries = (run) => run.err.filter((line) => line.startsWith("✗ ")).map
 
 const KIT_IMPORTS = "TarmacKit must not import AppKit, WebKit or a sibling target";
 const TERM_IMPORTS = "TarmacTerm must not import TarmacKit or TarmacApp";
+const SPARKLE = "Sparkle is imported outside TarmacApp";
 const BUNDLE = "Bundle.module is used outside BundledResource";
 const SIGNAL = "a signal is sent outside TermHandle::kill";
 const SWIFT_SIGNAL = "kill(2) is called in Swift outside the app's wiring and the tests' fence";
@@ -66,6 +67,21 @@ test("Tree with no broken rule exits 0 silently: a repository that breaks no rul
   const run = arch(repo({ [`${KIT}/A.swift`]: "import Foundation\n", "app/Tests/TarmacKitTests/ATests.swift": "import XCTest\n" }));
 
   assert.deepEqual(run, { code: 0, out: "", err: [""] });
+});
+
+test("Sparkle is imported only by the app: an import of it in TarmacKit or TarmacTerm is reported at its line, and one in TarmacApp is not", () => {
+  const run = arch(
+    repo({
+      [`${KIT}/A.swift`]: "import Foundation\nimport Sparkle\n",
+      "app/Tests/TarmacKitTests/ATests.swift": "import XCTest\n",
+      "app/Sources/TarmacTerm/B.swift": "import Sparkle\n",
+      "app/Sources/TarmacApp/C.swift": "import Sparkle\n",
+    }),
+  );
+
+  assert.equal(run.code, 1);
+  assert.deepEqual(summaries(run), [SPARKLE]);
+  assert.deepEqual(places(run), [`${KIT}/A.swift:2`, "app/Sources/TarmacTerm/B.swift:1"]);
 });
 
 test("Kit imports of UI modules are reported / Import forms are all reported: every form of a forbidden import in TarmacKit is reported at its line", () => {
