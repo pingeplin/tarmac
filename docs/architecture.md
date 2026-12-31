@@ -931,6 +931,13 @@ starts the application, and `AppDelegate` reads the preferences and builds one
 window (1100×700, also its minimum content size), the menu bar, and an
 `AppController`. The app carries no font file: every face is one the Mac has.
 
+**A copy on a read-only disk does not start** (`MoveFirst`, #634): the DMG, or the path
+from which macOS runs a translocated app. `main.swift` asks before it makes the
+`AppDelegate`, shows one alert that says to move Tarmac to the Applications folder, and
+ends. So no daemon runs from the DMG. It would outlive the app, keep the DMG from being
+ejected, serve the installed app too, and hang once the DMG is gone. A newer DMG does
+not replace the daemon of the installed app either.
+
 ### Layering
 
 Three targets with one-way dependencies (`app/Package.swift`):
@@ -1961,8 +1968,8 @@ without it. `CommandLineTool` in `TarmacKit` decides, `CommandLineToolController
 runs it.
 
 - **Only an app in `/Applications` or `~/Applications` makes the link.** That is
-  checked before the disk, so a dev build, the `.dmg` and a translocated app are told
-  to move and never ask for a password.
+  checked before the disk, so a dev build and an app in Downloads are told to move and
+  never ask for a password.
 - **It replaces only a link into a `Tarmac.app`.** Any other `tarmac` stays, and the
   message names it.
 - **One shell text** makes the link, first as the user. Code 77 says that the folder
