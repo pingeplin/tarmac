@@ -89,6 +89,8 @@ final class CommandLineToolTests: XCTestCase {
             ("ln: /usr/local/bin//tarmac: File exists\n", "File exists."),
             ("0:9: execution error: Not allowed. (-60007)", "Not allowed."),
             ("0:19: execution error: 發生類型-60007的錯誤。 (-60007)\n", "發生類型-60007的錯誤。"),
+            ("0:9: execution error: Stop! (1)", "Stop!"), ("0:9: execution error: 停！ (1)", "停！"),
+            ("0:9: execution error: Why? (1)", "Why?"), ("0:9: execution error: 為什麼？ (1)", "為什麼？"),
             ("", "The command failed."), ("\n", "The command failed."),
         ] {
             for found in [Tool.Found.nothing, Self.old, .other] {
