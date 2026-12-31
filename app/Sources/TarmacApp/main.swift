@@ -24,6 +24,19 @@ signal(SIGPIPE, SIG_IGN)
 
 let app = NSApplication.shared
 app.setActivationPolicy(.regular)
+if MoveFirst.isNeeded(bundle: Bundle.main.bundlePath) {
+    // Before the delegate, which starts the daemon or replaces the one that runs.
+    app.finishLaunching()
+    app.activate(ignoringOtherApps: true)
+    let alert = NSAlert()
+    alert.messageText = MoveFirst.title
+    alert.informativeText = MoveFirst.body
+    alert.addButton(withTitle: MoveFirst.button)
+    // Without this the open alert refuses a Quit from the Dock and stops a logout.
+    alert.window.preventsApplicationTerminationWhenModal = false
+    alert.runModal()
+    exit(0)
+}
 let delegate = AppDelegate()
 app.delegate = delegate
 app.run()
