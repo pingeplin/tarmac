@@ -957,14 +957,15 @@ applies the answer; the rule is where the test is.
 ### The libghostty-vt dependency
 
 libghostty-vt is the terminal-emulation library of
-[Ghostty](https://github.com/ghostty-org/ghostty) (MIT), and the Swift
-package's only dependency outside the SDK. Tarmac does not build it: it
-downloads the archive Ghostty's own CI compiled.
+[Ghostty](https://github.com/ghostty-org/ghostty) (MIT), and one of the Swift
+package's two dependencies outside the SDK; the other is
+[Sparkle](#the-sparkle-dependency). Tarmac does not build it: it downloads the
+archive Ghostty's own CI compiled.
 
 **What is linked.** The XCFramework holds static archives. The package links
 its macOS slice (`libghostty-vt.a`, arm64 and x86_64; the bundle is arm64-only)
-into the executable, so a built `Tarmac.app` has no `Contents/Frameworks` and no
-dynamic reference to the library; nothing is fetched at install or run time.
+into the executable, so a built `Tarmac.app` has no dynamic reference to the
+library; nothing is fetched at install or run time.
 Every build stages it through the one script — `make app`, `make test`, CI
 (`.github/workflows/test.yml`, cached on the script's hash) and
 `scripts/dmg.sh` by way of `scripts/bundle.sh` — so a released `.dmg`
@@ -1014,6 +1015,30 @@ signature is no longer published.
 **How long the file stays.** Retention is undocumented; a fresh checkout needs
 the pinned file or a mirror. Ways out: mirror the zip, build from
 `libghostty-vt-source.tar.gz`, or pin a tag.
+
+### The Sparkle dependency
+
+[Sparkle](https://sparkle-project.org) 2.11.2 (MIT) is the updater framework.
+What the user sees of it is Tarmac's own (*Updates*, below).
+
+- **Where it comes from.** A `binaryTarget` in `app/Package.swift`: the release
+  zip Sparkle publishes, pinned by its checksum. SwiftPM downloads it. The same
+  zip holds the tools `scripts/release.sh` signs updates with. Only `TarmacApp`
+  depends on it; `make arch-check` refuses an import of it in `TarmacKit` and
+  `TarmacTerm`.
+- **Where it is found.** `scripts/bundle.sh` puts it in `Contents/Frameworks`
+  without its XPC services, which only a sandboxed app uses. The executable gets
+  a run path for the bundle and one for an unbundled build, where SwiftPM puts the
+  framework beside the binary.
+- **What an installed copy trusts.** `packaging/Info.plist` names the feed
+  (`releases/latest/download/appcast.xml`) and the public key. The feed and the
+  `.dmg` must both be signed with that key. The private key is only in the
+  maintainer's login keychain, and a release stops before it builds when the two
+  do not match.
+- **The feed.** `appcast.xml` in `packaging/` holds one item, the newest version.
+  The first release with Sparkle creates it. `scripts/release.sh` makes it from the stapled `.dmg`, commits it beside the
+  cask, and uploads the bytes that are on `main`. It is signed over its exact
+  bytes, so it is never edited by hand.
 
 ### The daemon link
 
@@ -1776,13 +1801,15 @@ overshoots, at most 10 (see below); a pill that cannot clear a card is drawn
 under the cards), the zoom
 control (bottom-left: `−`, percent, `+`, fit — steps of ×1.2 about the viewport
 centre; fit frames every card with a 10 % margin), the minimap (bottom-right;
-cards coloured by signal, click to re-centre), the inbox panel, toasts (at
+cards coloured by signal, click to re-centre), the update panel (*Updates*,
+below), the inbox panel, toasts (at
 most three, 7 s each, stacked upward from 8 points above the minimap, so the
 two never overlap — `ToastStackLayout`), and the switcher. A first-visit
 restore with cold spawns shows a **`restored` toast** (`RestoreToast`, spec
 2612.0003 D6): it takes no key and no
 click, and its lines are below (*Restore and reconnect*). A 27-point status bar sits below
-the board: `attached` or the link's reason, and the card count. The window
+the board: `attached` or the link's reason, the update mark (a long reason gives
+way to it, `StatusBarLayout`), and the card count. The window
 title names the active board.
 
 Only terminals signal, one signal each (`CardSignal.of`, spec
@@ -1807,7 +1834,7 @@ card with no pill, and within one rank it can pick an older, higher-`z` card
 than the pills show. No pill counts the rest: the inbox lists every signal.
 
 A pill keeps clear of the visible cards and of the corner chrome drawn over
-it — the zoom control, the minimap and the shown toasts
+it — the zoom control, the minimap, an open update panel and the shown toasts
 (`OverlayStack.pillChrome`; `OffscreenHintLayout.stackPills`): it
 moves along its edge to the nearest free gap; in the first placing, a bottom
 pill tries the nearest one on its left first. An edge that still leaves a pill
@@ -1892,11 +1919,70 @@ close. `⌘Q` stays guarded while it is hidden.
 Quitting sends nothing but the flushed layout. The daemon and its terminals
 outlive the app.
 
+### Updates
+
+Spec 2612.0006. `UpdateController` owns Sparkle's `SPUUpdater`, `UpdateDriver` is
+its `SPUUserDriver`, and `UpdateNotice` in `TarmacKit` is the state: it takes
+events and gives the mark and the panel, and knows nothing of Sparkle.
+
+- **Who updates.** `UpdaterGate`: only a release build with none of
+  `TARMAC_SOCKET`, `TARMAC_STATE`, `TARMAC_CONFIG_DIR`, `TARMAC_DEV_SOCKET` and
+  `TARMAC_DAEMON` set. The app that an update relaunches does not inherit them, so
+  a pinned one would come back on the installed app's daemon. Without an updater
+  *Check for Updates…* and the switch in Settings are disabled, and Sparkle's
+  settings are not read, because they would be the installed app's.
+- **The daily check only sets the mark**, `↑ 0.30.0 available` in the status bar.
+  Its find is answered with *dismiss* at once: an offer that waits keeps Sparkle's
+  session open, and then no later daily check runs. A click on the mark, and *Check
+  for Updates…*, start a new check, so the panel offers what is newest then.
+- **A request waits for Sparkle.** Sparkle ignores a check while it has a session
+  open, and it opens one for its own searches too. The panel shows *Checking for
+  updates* at once, and the check starts when `sessionInProgress` turns false.
+- **Update is the only consent.** Nothing is downloaded before it, and the panel
+  says how many terminals restart, on all boards. After it Tarmac installs and
+  restarts with no second question; Cancel is there until unpacking starts. The
+  panel's buttons take no press for half a second after they changed (`PressGate`),
+  because Update comes up where Cancel was. An
+  update restarts the daemon, whose version is always the app's.
+- **The panel takes no key.** Neither it nor the mark takes first responder.
+- **Failures** are worded by the phase and by whether a signature failed; the codes
+  go to the system's log (`/usr/bin/log show --predicate 'category == "update"'`). A
+  refused administrator password closes the panel.
+- **The daily check's switch** is Sparkle's own setting, in the app's user defaults,
+  not in `app-prefs.json`.
+- **In a debug build** `TARMAC_DEV_UPDATE=<state>` shows one state
+  (`UpdateNotice.dev`), since such a build has no updater.
+
+### The command line tool
+
+Spec 2612.0007. *Install Command Line Tool…* links `/usr/local/bin/tarmac` to the
+CLI in the running bundle, for shells outside Tarmac; its own terminals find the CLI
+without it. `CommandLineTool` in `TarmacKit` decides, `CommandLineToolController`
+runs it.
+
+- **Only an app in `/Applications` or `~/Applications` makes the link.** That is
+  checked before the disk, so a dev build, the `.dmg` and a translocated app are told
+  to move and never ask for a password.
+- **It replaces only a link into a `Tarmac.app`.** Any other `tarmac` stays, and the
+  message names it.
+- **One shell text** makes the link, first as the user. Code 77 says that the folder
+  needs an administrator, and only then the same text runs again as `root`, from a
+  second process of the app (`askArgument`, read in `main.swift` before anything else).
+  In the app itself `NSAppleScript` would hold the main thread, and with it every
+  terminal, while the password window is open; from `osascript` the window would not
+  say *Tarmac*. The second process takes no path: it links the CLI of its own
+  bundle, after the same check of the place. It ends with the app (EOF on its stdin),
+  because macOS would take it for the running Tarmac and start no other.
+- **The result is read from the disk**, not from the exit code. A refused password
+  shows nothing.
+- **The messages lie over the update's panel** (`SharedPanel`). OK takes the message
+  away and does not reach the update; *Check for Updates…* takes it away too.
+
 ### Settings
 
 **Fonts and the Settings window** (`FontSettings`, `SettingsWindowController`).
 *Settings…* (`⌘,`) in the app menu opens one window. A sidebar lists its
-panes (`SettingsPane`): *Fonts*, *Theme* and *Documents*. The window opens on *Fonts* the
+panes (`SettingsPane`): *Fonts*, *Theme*, *Documents* and *Updates*. The window opens on *Fonts* the
 first time in a session and later on the pane it last showed. The *Fonts*
 pane has a row for each `FontRole`:
 
@@ -2505,10 +2591,9 @@ Known shortfalls of the native app, each with the file a fix would start in.
   Ghostty builds into libghostty-vt, the Rust crates linked into the two
   binaries (`cargo tree -e normal,no-proc-macro`) — were written by hand on
   2026-10-02, so a new dependency or a Ghostty bump needs them updated by
-  hand. Two things it does not cover: the
-  copy of `tarmac` at the root of the `.dmg` has its notices only inside
-  `Tarmac.app`, and an x86_64 build would link simdutf's CPU detection, which
-  carries a BSD notice of its own. `NOTICE`, `THIRD-PARTY-LICENSES`.
+  hand; so does a Sparkle bump, whose licence file lists the parts it carries.
+  It does not cover an x86_64 build, which would link simdutf's CPU detection,
+  with a BSD notice of its own. `NOTICE`, `THIRD-PARTY-LICENSES`.
 - **libghostty-vt is a download that only Ghostty keeps.** The build fetches one
   pinned commit's prebuilt archive, its retention is undocumented, and the build
   checks its hash but not Ghostty's signature, which the repo keeps for a check

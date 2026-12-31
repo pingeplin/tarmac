@@ -1,11 +1,14 @@
 import AppKit
 
 /// The menu bar: the standard set the Tauri app shows (its `Menu::default`),
-/// plus *Settings…* and, directly above Quit, *Warn Before Quitting*. Tarmac's
-/// own commands are keys on the board, not menu items.
+/// plus *Check for Updates…*, *Settings…*, *Install Command Line Tool…* and,
+/// directly above Quit, *Warn Before Quitting*. Tarmac's own commands are keys on the board, not menu items.
 @MainActor
 enum MainMenu {
-    static func build(quitGuard: QuitGuardController, settings: SettingsWindowController) -> NSMenu {
+    static func build(
+        quitGuard: QuitGuardController, settings: SettingsWindowController, updates: UpdateController,
+        commandLineTool: CommandLineToolController
+    ) -> NSMenu {
         let name = NSRunningApplication.current.localizedName ?? "Tarmac"
         let main = NSMenu()
 
@@ -16,13 +19,19 @@ enum MainMenu {
         quit.target = quitGuard
         let openSettings = item("Settings…", SettingsWindowController.showAction, ",")
         openSettings.target = settings
+        let checkForUpdates = item("Check for Updates…", UpdateController.checkAction)
+        checkForUpdates.target = updates
+        let installTool = item("Install Command Line Tool…", CommandLineToolController.installAction)
+        installTool.target = commandLineTool
         main.addItem(
             submenu(
                 name,
                 [
                     item("About \(name)", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
+                    checkForUpdates,
                     .separator(),
                     openSettings,
+                    installTool,
                     .separator(),
                     submenuItem("Services", services),
                     .separator(),

@@ -17,6 +17,13 @@ final class BoardSwitcherTests: XCTestCase {
         BoardSwitcher.BoardSummary(boardID: "board-2", name: nil, running: 0, bell: 0, cards: 0, isLive: false),
     ]
 
+    /// 2612.0006 "The running count is the sum of all boards"
+    func testTheRunningCountIsTheSumOfAllBoards() {
+        let boards = [sum("board-0", running: 2), sum("board-1"), sum("never-visited", running: 1)]
+        XCTAssertEqual(BoardSwitcher.runningTerminals(boards), 3)
+        XCTAssertEqual(BoardSwitcher.runningTerminals([]), 0)
+    }
+
     // MARK: - liveness() (P5: honest per-board liveness)
 
     func testVisitedBoardUsesLocalSignalsNotDaemonCount() {

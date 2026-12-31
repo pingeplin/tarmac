@@ -26,13 +26,29 @@ let package = Package(
         .binaryTarget(name: "GhosttyVt", path: "Vendor/ghostty-vt.xcframework"),
         .target(name: "TarmacTerm", dependencies: ["GhosttyVt"], swiftSettings: strict),
         .testTarget(name: "TarmacTermTests", dependencies: ["TarmacTerm", "GhosttyVt"]),
+        // The zip also holds the tools scripts/release.sh signs updates with, so
+        // the framework and the tools are always one version.
+        .binaryTarget(
+            name: "Sparkle",
+            url:
+                "https://github.com/sparkle-project/Sparkle/releases/download/2.11.2/Sparkle-for-Swift-Package-Manager.zip",
+            checksum: "0510ce38ba0f7404ea1898c90eb6126990f995fca74e6d0e6145651e5896fa68"
+        ),
         .executableTarget(name: "tarmac-smoke", dependencies: ["TarmacKit"]),
         .executableTarget(name: "tarmac-term-demo", dependencies: ["TarmacKit", "TarmacTerm"]),
         .executableTarget(
             name: "TarmacApp",
-            dependencies: ["TarmacKit", "TarmacTerm"],
+            dependencies: ["TarmacKit", "TarmacTerm", "Sparkle"],
             resources: [.copy("Resources/DocTemplate.html"), .copy("Resources/Web")],
-            swiftSettings: strict
+            swiftSettings: strict,
+            // Where Sparkle.framework is: in the bundle, then beside an unbundled
+            // build. SwiftPM adds a path for the second case in some packages only.
+            linkerSettings: [
+                .unsafeFlags([
+                    "-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks",
+                    "-Xlinker", "-rpath", "-Xlinker", "@executable_path",
+                ])
+            ]
         ),
     ]
 )

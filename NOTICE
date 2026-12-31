@@ -73,6 +73,33 @@ Terminal emulation (linked into tarmac-app)
       under the terms reproduced in THIRD-PARTY-LICENSES.
 
 
+Updates (Sparkle.framework, in Contents/Frameworks)
+---------------------------------------------------
+
+  Sparkle 2.11.2 (https://sparkle-project.org)
+
+    Copyright (c) 2006-2013 Andy Matuschak
+    Copyright (c) 2009-2013 Elgato Systems GmbH
+    Copyright (c) 2011-2014 Kornel Lesiński
+    Copyright (c) 2015-2017 Mayur Pawashe
+    Copyright (c) 2014 C.W. Betts
+    Copyright (c) 2014 Petroules Corporation
+    Copyright (c) 2014 Big Nerd Ranch
+    MIT License
+
+    Its licence names four more works, under the terms reproduced in
+    THIRD-PARTY-LICENSES:
+
+    bspatch.c and bsdiff.c, from bsdiff 4.3
+      Copyright 2003-2005 Colin Percival
+    sais-lite
+      Copyright (c) 2008-2010 Yuta Mori
+    Ed25519 (https://github.com/orlp/ed25519)
+      Copyright (c) 2015 Orson Peters
+    SUSignatureVerifier.m
+      Copyright (c) 2011 Mark Hamlin
+
+
 Rust crates (linked into tarmacd and tarmac)
 --------------------------------------------
 

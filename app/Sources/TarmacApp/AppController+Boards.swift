@@ -71,6 +71,7 @@ extension AppController {
 
     /// Re-renders an open switcher after a board, card, bell or exit changed.
     func refreshSwitcherIfOpen() {
+        onTerminalsChanged?()
         guard switcherOpen else { return }
         renderSwitcher()
     }
@@ -97,6 +98,8 @@ extension AppController {
             rows: switcherRows(), state: switcherState, nowMs: WallClock.nowMs
         )
     }
+
+    var runningTerminals: Int { BoardSwitcher.runningTerminals(boardSummaries()) }
 
     /// One summary per board in the daemon's order. Until the first
     /// `board_list` arrives the active board stands alone, so the switcher

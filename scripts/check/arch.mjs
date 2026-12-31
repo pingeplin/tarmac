@@ -327,6 +327,12 @@ const RULES = [
     find: forbiddenImports("app/Sources/TarmacTerm/", ["TarmacKit", "TarmacApp"]),
   },
   {
+    summary: "Sparkle is imported outside TarmacApp",
+    why: "the updater belongs to the app's wiring: TarmacKit decides without it, and the terminal card stands alone",
+    fix: "call Sparkle from TarmacApp, and pass plain values to the other target",
+    find: (tree) => [KIT, "app/Sources/TarmacTerm/"].flatMap((directory) => forbiddenImports(directory, ["Sparkle"])(tree)),
+  },
+  {
     summary: "Bundle.module is used outside BundledResource",
     why: "a built Tarmac.app has no package bundle, so Bundle.module traps there; BundledResource asks Bundle.main first",
     fix: "look the resource up through BundledResource",

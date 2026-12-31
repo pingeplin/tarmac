@@ -26,6 +26,13 @@ VERSION="${VERSION:?set VERSION to the version being released}"
 DIST="$ROOT/dist"
 APP="$DIST/Tarmac.app"
 DMG="$DIST/Tarmac-$VERSION.dmg"
+# How Finder shows the volume (scripts/dmg-window.py). It names the volume, the two
+# items and the picture's path, and it was tried on HFS+: keep them as they are.
+WINDOW="$ROOT/packaging/dmg/window.DS_Store"
+BACKGROUND="$ROOT/packaging/dmg/background.tiff"
+for file in "$WINDOW" "$BACKGROUND"; do
+  [ -f "$file" ] || { echo "missing: $file" >&2; exit 1; }
+done
 
 # 0. Stamp the Cargo version so CARGO_PKG_VERSION is the shipped version: the
 #    app's bundle version is stamped from the same $VERSION (scripts/bundle.sh),
@@ -39,29 +46,38 @@ cargo update --workspace --manifest-path "$ROOT/core/Cargo.toml"
 # 1. (re)assemble the unsigned bundle
 VERSION="$VERSION" "$ROOT/scripts/bundle.sh"
 
+sign() { codesign --force --timestamp --sign "$DEVID_IDENTITY" "$@"; }
+
 # 2. sign INSIDE-OUT, no --deep: the embedded Mach-Os first, the app last.
 #    Hardened runtime with no entitlements — nothing in the app generates code;
 #    the JIT behind doc cards runs in WebKit's own content process. --timestamp
 #    needs network access (Apple's TSA).
 echo "==> signing (identity: $DEVID_IDENTITY)"
-codesign --force --options runtime --timestamp --sign "$DEVID_IDENTITY" "$APP/Contents/MacOS/tarmacd"
-codesign --force --options runtime --timestamp --sign "$DEVID_IDENTITY" "$APP/Contents/MacOS/tarmac"
-codesign --force --options runtime --timestamp --sign "$DEVID_IDENTITY" "$APP"
+SPARKLE="$APP/Contents/Frameworks/Sparkle.framework"
+for code in "$SPARKLE/Versions/B/Autoupdate" "$SPARKLE/Versions/B/Updater.app" "$SPARKLE" \
+  "$APP/Contents/MacOS/tarmacd" "$APP/Contents/MacOS/tarmac" "$APP"; do
+  sign --options runtime "$code"
+done
 codesign --verify --strict --verbose=2 "$APP"
 
 # 3. stage the .dmg: the app, a drag-target symlink to /Applications, and the
-#    standalone `tarmac` CLI at the root (the cask's `binary` stanza links it).
-#    The copy carries the signature step 2 embedded in the binary.
+#    window that shows the drag.
 echo "==> staging .dmg layout"
 STAGE="$(mktemp -d "${TMPDIR:-/tmp}/tarmac-dmg.XXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
 cp -R "$APP" "$STAGE/Tarmac.app"
-cp "$APP/Contents/MacOS/tarmac" "$STAGE/tarmac"
 ln -s /Applications "$STAGE/Applications"
+mkdir "$STAGE/.background"
+cp "$BACKGROUND" "$STAGE/.background/background.tiff"
+cp "$WINDOW" "$STAGE/.DS_Store"
 
 echo "==> building $DMG"
 rm -f "$DMG" "$DMG.src"
-hdiutil create -volname "Tarmac" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
+hdiutil create -volname "Tarmac" -srcfolder "$STAGE" -ov -fs HFS+ -format UDZO "$DMG"
+# Sparkle accepts an update signed with a new update key only when the dmg
+# carries our Developer ID.
+sign "$DMG"
+codesign --verify --strict --verbose=2 "$DMG"
 
 # 4. notarize the .dmg, then staple it (offline Gatekeeper). notarytool
 #    inspects the .app inside the dmg.
