@@ -3,6 +3,7 @@
 
 mod common;
 
+use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -406,6 +407,54 @@ fn a_daemon_started_at_256_files_logs_that_it_raised_the_limit() {
 
 // With no `TARMAC_STATE`, the state file is in the channel's directory under
 // `HOME` (docs/protocol.md), whatever the daemon's working directory is.
+/// The line the daemon logs at the end of its first app connection.
+fn first_disconnect_line(daemon: &mut TestDaemon) -> String {
+    let stderr = daemon.child.stderr.take().expect("stderr is piped");
+    BufReader::new(stderr)
+        .lines()
+        .map(Result::unwrap)
+        .find(|line| line.contains("app disconnected (generation 1)"))
+        .expect("the daemon logs the disconnect")
+}
+
+fn daemon_with_a_read_log() -> TestDaemon {
+    TestDaemon::start_with(|cmd| {
+        cmd.env("NO_COLOR", "1").stderr(Stdio::piped());
+    })
+}
+
+#[test]
+fn the_log_says_that_the_app_closed_its_connection() {
+    let mut daemon = daemon_with_a_read_log();
+
+    drop(daemon.connect_app_drained());
+
+    let line = first_disconnect_line(&mut daemon);
+    assert!(line.ends_with(": the app closed the connection"), "{line}");
+}
+
+#[test]
+fn the_log_names_a_failed_read_from_the_app() {
+    let mut daemon = daemon_with_a_read_log();
+    let mut app = daemon.connect_app_drained();
+
+    app.0.write_all(&u32::MAX.to_be_bytes()).unwrap();
+
+    let line = first_disconnect_line(&mut daemon);
+    assert!(line.contains(": a read from the app failed: "), "{line}");
+}
+
+#[test]
+fn the_log_says_that_a_newer_app_took_the_place() {
+    let mut daemon = daemon_with_a_read_log();
+    let _old = daemon.connect_app_drained();
+
+    let _new = daemon.connect_app_drained();
+
+    let line = first_disconnect_line(&mut daemon);
+    assert!(line.ends_with(": a newer app connection took its place"), "{line}");
+}
+
 #[test]
 fn with_no_state_path_given_the_state_is_saved_under_home() {
     let mut home = None;

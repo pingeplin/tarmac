@@ -267,7 +267,9 @@ the writer ends: a waiting send returns an error, and the session ends, so the
 app reconnects and gets a full restore. A frame still in the channel is lost,
 as on any disconnect. The limit is for one frame, not for a send: an app that
 reads each frame within the limit is never cut off, and a sender can wait for
-each frame ahead of it. A monotonic generation guard ensures a late teardown of an evicted
+each frame ahead of it. The daemon logs why each app connection ended: the
+limit, a failed read or write, the app closed it, or a newer app took its place.
+A monotonic generation guard ensures a late teardown of an evicted
 connection can't clobber the new app's slot.
 
 **Subscribers** (spec 2611.0012). A `cli` session that sends `Subscribe` stays
@@ -1018,6 +1020,11 @@ the pinned file or a mirror. Ways out: mirror the zip, build from
 `DaemonClient` (`app/Sources/TarmacKit/DaemonClient.swift`) is the one long-lived
 connection. It runs on a thread of its own and delivers `Message`s and
 `ConnectionStatus` changes to the main queue, in order.
+
+The app holds a `ProcessInfo` activity for its whole life (`AppDelegate`), which
+keeps App Nap off. With App Nap, macOS lowers the priority of a hidden app, and
+on a busy Mac its reads then stop for longer than the daemon's `APP_WRITE_LIMIT`
+(#617). The activity does not stop the Mac's idle sleep.
 
 - **Connect.** Resolve the socket (`ChannelPaths`: `TARMAC_SOCKET`, else the
   per-channel default); a path too long for `sockaddr_un` fails with a reason
