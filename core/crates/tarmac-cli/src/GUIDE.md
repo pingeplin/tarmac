@@ -521,14 +521,14 @@ so a wrap point can never move and text can never reflow under the user's hands.
 
 What follows from that:
 
-- **Your canvas is the card.** A default card is **392 × 310** CSS pixels, and
+- **Your canvas is the card.** A new card is **840 × 640** CSS pixels, and
   that is what ordinary layout resolves against: `width: 50%` fills half the
   card, and `px`, `rem`, and font sizes all behave normally — 15px text looks
   like 15px.
 - **But `vw`, `vh`, `window.innerWidth`, and media queries report three times
   that.** The frozen reference is a real viewport 3× the card, so `100vw` is
-  about 1176px on a 392px-wide card and overflows it badly, and
-  `@media (min-width: 1000px)` matches on a card barely wider than a phone.
+  about 2520px on an 840px-wide card and overflows it badly, and
+  `@media (min-width: 1000px)` matches on a card narrower than 1000px.
   **Lay out with percentages; never size anything in `vw`/`vh`, and do not write
   breakpoints.** This is about queries of size: a
   `@media (prefers-color-scheme: dark)` query is safe. If you need the card's width as a number, measure a full-width

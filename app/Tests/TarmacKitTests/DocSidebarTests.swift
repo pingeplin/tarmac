@@ -22,6 +22,11 @@ final class DocSidebarTests: XCTestCase {
         DocSidebar.apply(action, stored: stored, overlayOpen: overlayOpen, cardWidth: cardWidth)
     }
 
+    /// The narrowest text a docked sidebar leaves, not the width of a new doc.
+    func testTheTextKeepsItsOwnMinimumWidth() {
+        XCTAssertEqual(DocSidebar.textMinimum, 392)
+    }
+
     /// "Wide threshold switches between docked and strip".
     func testACardIsWideFrom632() {
         XCTAssertEqual(mode(632), .docked(240))

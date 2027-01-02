@@ -7,7 +7,7 @@ public enum DocSidebar {
     public static let maximum = 420.0
     public static let strip = 30.0
     public static let grip = 8.0
-    public static let textMinimum = Double(Placement.docSize.width)
+    public static let textMinimum = 392.0
     /// How far the card's scroll thumb reaches in from the body's edge.
     public static let thumbReach = Double(ScrollIndicator.width + ScrollIndicator.inset)
     /// The thumb's reach from the card's own edge, with the strip's border and

@@ -9,11 +9,11 @@ import CoreGraphics
 /// World space is top-down/flipped (larger y is lower), like `BoardTransform`.
 public enum Placement {
     /// The boot terminal frame and the doc size and gaps.
-    public static let termFrame = CGRect(x: 80, y: 80, width: 470, height: 330)
+    public static let termFrame = CGRect(x: 80, y: 80, width: 960, height: 640)
     /// The viewport a board opens at when none was persisted: on the boot
     /// terminal, the one card such a board has.
     public static let openingViewport = BoardFly.destination(showing: termFrame)
-    public static let docSize = CGSize(width: 392, height: 310)
+    public static let docSize = CGSize(width: 840, height: 640)
     public static let gapX: CGFloat = 86
     public static let gapY: CGFloat = 40
     /// The rings around the owner `firstFreeSlot` tries before it stacks.
