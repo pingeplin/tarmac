@@ -98,7 +98,7 @@ scenario suite is `scripts/qa/smoke.mjs`, run by `make qa` against a live
    universal and single-sourced.
 
 2. **The terminal keeps focus.** Typing always reaches the prime terminal.
-   Agent-driven events, while you work, may only *mark* (dots, pulses, toasts) —
+   Agent-driven events, while you work, may only *mark* (dots, pills, toasts) —
    they never switch your view or take your keystrokes.
 
 3. **Position is memory.** Card frames, z-order, each doc's attachment to its
@@ -157,7 +157,7 @@ binary; an app that has neither names no version.
 | --- | --- | --- | --- |
 | Lifecycle | `Hello {role, v, app_version?}` | C→D | handshake |
 | | `HelloOk {v, daemon_version?, daemon_pid?, app_version?, app_connected?}` | D→C | accept |
-| | `Ack` | D→cli | generic success (reply to `open`, `push`, `report` and `resume`); the end of a `subscribe` snapshot |
+| | `Ack` | D→cli | generic success (reply to `open`, `push`, `report` and `resume`); the end of a `subscribe` snapshot; the first answer to `SecretGet` and `SecretList` |
 | | `Err {msg}` | D→C | error notice (closes the link on a handshake error) |
 | Docs | `Open {path, term_id?, board_id?}` | cli/app→D | surface a doc |
 | | `DocRead {path}` | app→D | mark a doc read |
@@ -167,7 +167,7 @@ binary; an app that has neither names no version.
 | | `DataFile {board_id, path, file?}` | app→D | name (or, with no `file`, clear) the data file a doc reads; the daemon reports it with `file_event`s |
 | | `Push {path, value}` | cli→D | one JSON value, as text, for the loaded HTML cards of an open doc; `ack` once it is queued for the app, else `err` |
 | | `DocEvent {path, value}` | D→app | that value, for each card of the doc (`path` is the registry's key); no reply |
-| Terminal I/O | `SpawnTerm {term_id, cols, rows, cwd?, cmd?, board_id?, inherit_cwd_from?}` | app→D | create a PTY card |
+| Terminal I/O | `SpawnTerm {term_id, cols, rows, cwd?, cmd?, board_id?, inherit_cwd_from?, succeeds?}` | app→D | create a PTY card |
 | | `Input {term_id, bytes, typed?, hold?}` | app→D | keystrokes and mouse reports; `typed` marks the user's own input, which reads a report; `hold` has the daemon write the bytes once the shell takes keys |
 | | `Output {term_id, bytes}` | D→app | raw PTY output (≤64 KiB chunks) |
 | | `Resize {term_id, cols, rows}` | app→D | resize the PTY |
@@ -195,7 +195,7 @@ binary; an app that has neither names no version.
 | | `ScrollbackRequest {term_id}` | app→D | re-send one term's scrollback ring now |
 | | `Scrollback {term_id, bytes}` | D→app | that ring, one frame per request |
 | Layout | `Layout {dock, tiles, board?, board_id?}` | app→D | layout snapshot for a board |
-| | `Restore {docs, tiles?, board?, board_id?, live_terms?}` | D→app | full board state to mount |
+| | `Restore {docs, tiles?, board?, board_id?, live_terms?, term_records?}` | D→app | full board state to mount |
 | Boards | `BoardList {boards, active}` | D→app | all boards + active id |
 | | `BoardSwitch {board_id}` | app→D | make a board active |
 | | `BoardCreate` | app→D | mint a fresh board |
@@ -430,8 +430,9 @@ pair of them is `batch` → `busy` in the reader. A closure that runs under
 of the first rule is `BoardDelete`: snapshot the board's term_ids under `term_boards` and
 drop; clone their `Arc<TermHandle>`s under `terms` and drop; **kill with no lock
 held**; then `Daemon::delete_board`; then recompute counts and re-push. No
-notify or file-system call is made under `doc_counts` or any other lock; notify
-is called on the watcher thread alone. `Daemon::look` takes its own lock before
+notify or file-system call is made under `doc_counts` or `boards`; notify
+is called on the watcher thread alone. The secret log appends each line under a
+lock of its own (`AuditLog.writing`). `Daemon::look` takes its own lock before
 `boards`, never while `boards` is held, and releases it before any push.
 
 ### Terminal sessions
@@ -822,11 +823,13 @@ have stopped for its timeout, so a file written with shorter gaps got no
 The watch set is one per daemon, not per board. The daemon counts the
 registered docs in each directory (`Daemon.doc_counts`), one for each board
 that has the doc, and a directory is watched while it has a count.
-`Daemon::new` counts each restored doc. After that, three `Daemon` methods
-are the only code that changes the count, with the `boards` lock released:
-`open_doc` adds one **before** it registers the doc (and takes it off again
-when the doc was already on that board), `close_doc` and `delete_board` take
-one off for each doc **after** they removed it. So the count is never below
+`Daemon::new` counts each restored doc. After that, only `acquire_watch` and
+`release_watch` change the count, with the `boards` lock released. A data
+file's directory reaches them through `count_data_dir` and `release_data_dir`
+(above), a doc's through three `Daemon` methods: `open_doc` adds one **before**
+it registers the doc (and takes it off again when the doc was already on that
+board), `close_doc` and `delete_board` take one off for each doc **after** they
+removed it. So the count is never below
 the number of registered docs.
 
 notify's `watch` and `unwatch` read the directory themselves, so they are
@@ -851,7 +854,8 @@ watch after taking the path into the stream, when FSEvents does not create or
 start the new stream, and a directory not in the set is never unwatched. A
 watch over notify's FSEvents path budget (a twelfth of the soft
 `RLIMIT_NOFILE`) fails with the path taken back and the stream left running. If the thread panics, it logs an error and is not
-restarted; every open that needs a new watch then fails at its limit.
+restarted; every open that needs a new watch then fails at once, with the
+same error as one that got no answer within the limit.
 
 Every open sends `Reconcile`. Only the first doc of a directory waits for
 the answer, within `READ_LIMIT`: no answer, a directory that is out, or a
@@ -1086,7 +1090,8 @@ on a busy Mac its reads then stop for longer than the daemon's `APP_WRITE_LIMIT`
   15 s, ten attempts in all (`Reconnect`); then `could not reconnect to tarmacd`
   and nothing more.
 - **Requests** are fire-and-forget. While no handshake has completed they are
-  queued, unbounded and in order, and go out after the next one does.
+  queued, unbounded and in order, and go out after the next one does. A
+  capture's answer is dropped instead: its `req_id` belongs to the lost link.
 - A frame that does not decode is skipped; only a stream that can no longer be
   read ends the connection.
 
@@ -1151,7 +1156,7 @@ there. So the app keeps a record of its own beside `tarmacd.log`:
   drops the line. No directory is made.
 - **Web content pids.** WebKit has no public API for them. The app reads the
   SPI `_webProcessIdentifier`, and only when the web view `responds(to:)` it;
-  0 (before the first load commits) is unknown. Without the SPI, the four
+  0 (before the first load commits) is unknown. Without the SPI, the five
   `tarmac.webcontent.*` keys are left out and nothing else changes.
 - **Threads.** The counts and pids are gathered on the main actor; the
   footprints are read and the line is appended on one serial utility queue
@@ -1661,8 +1666,8 @@ browser.
   reaches each card that reads it, on every built board, and every
   registration is sent again at `hello_ok`; a closed card and a removed board
   are forgotten. A card that is told of a change reads the file off the main
-  thread, one read at a time, and none while culled (it reads once when back
-  in view): `CardDataRead` resolves both files, refuses a data file that is
+  thread, one read at a time, and none while culled, unless a capture is open
+  (it reads once when back in view): `CardDataRead` resolves both files, refuses a data file that is
   not under the resolved HTML file's directory by whole components, as bytes,
   or that has a hidden name below it, reads the resolved file within
   `FileBytes.sizeCap` and takes it only as UTF-8 that passes `StrictJSON`. A
@@ -1694,7 +1699,7 @@ browser.
   stops none of the texts after it. `window.tarmac.data` is not touched.
 - **Cull pause.** A culled card's document is sent `cull`, and the shim pauses
   its `requestAnimationFrame`, `setInterval` and `setTimeout` schedulers until
-  the card is shown again.
+  the card is shown again. An open capture runs them meanwhile.
 - **Console.** Relayed output collects in a per-card buffer of the last 500
   entries (`CardConsole`), each kept to a 1000-character line that ends in
   `… (+N more)` when it was cut; the badge and the panel catch up at most every
@@ -1872,8 +1877,8 @@ items (the app's own, from `Bell` and `Exit`, fed before any card check), one
 of each per terminal, newest first, at most 200. `⌘I` or the title-bar button
 (`InboxTitlebarButton`, a trailing `NSTitlebarAccessoryViewController`,
 `inbox · N`, in the system's colours) opens a transient panel flush right,
-`min(360, width / 3)` wide and the board area's height, at z 60. It is never
-docked: the board keeps its frame, nothing pans, and the off-screen test, the
+`min(360, width / 3)` wide (the 360 scales with the Interface size) and the
+board area's height, at z 60. It is never docked: the board keeps its frame, nothing pans, and the off-screen test, the
 pills, the minimap and the toasts keep to the area it leaves uncovered. Each
 row reads its kind tag (the `ChipView` form), `report · during <proc>`, `bell`
 or the exit toast's words, its age, the quote (one line of inline markdown, cut
@@ -2208,7 +2213,8 @@ restore, and a board that the daemon's `BoardList` no longer has owes none
 (`PendingPersists.keep`): the daemon ignores a `Layout` for a board it does not
 have. The snapshot
 (`LayoutTiles`) carries `dock` (doc paths in open order),
-live terminal tiles with `x, y, w, h, z, term_id` (dead cards are left out), doc
+terminal tiles with `x, y, w, h, z, term_id` (dead cards are left out, but for
+those lost to a daemon restart), doc
 tiles with `loose` = not attached and the markdown card's sidebar choice
 (`sidebar_w`, `sidebar_open`, each only when set), the live viewport, and `board_id`. A
 `Layout` replaces the board's tiles only: the daemon's `term_records` stay.
@@ -2534,7 +2540,8 @@ Known shortfalls of the native app, each with the file a fix would start in.
   Accessibility. `app/Sources/TarmacApp/Dev/DevInput.swift`.
 - **A font role takes a family's regular face**, so one weight of a family
   cannot be chosen over another. The Interface size scales the chrome's fonts
-  only: its paddings and fixed bar heights stay as they are.
+  and some sizes that hold text (button heights, panel and toast widths), but
+  its paddings and fixed bar heights stay as they are.
   `app/Sources/TarmacApp/SettingsWindowController.swift`.
 - **The size field of the Settings window reads `.` as the decimal mark** in
   every locale, and Escape does not cancel a typed text: it is applied, or

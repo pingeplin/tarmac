@@ -112,11 +112,11 @@ Built and shipped on `main`:
   per-board persisted layout + viewport.
 - **`tarmac open` → cards** with gravity (docs follow their terminal) and dashed
   **provenance edges**.
-- **Honest signals**: foreground process name, file-change pulse, terminal bell,
+- **Honest signals**: foreground process name, file-change mark, terminal bell,
   exit codes — each from a real OS fact.
 - **Wayfinding**: minimap, zoom control, and offscreen signal pills.
-- **Terminal primacy**: a prime card, multiple terminal cards (`⌘T`), `⌥`-tab
-  cycling, dead cards on exit (no auto-respawn).
+- **Terminal primacy**: a prime card, multiple terminal cards (`⌘T`), dead
+  cards on exit (no auto-respawn).
 - **Multiple boards**: a `⌘K` switcher with live per-board running / bell / card
   counts, `⌘1`–`9` jump to the filtered rows, create (`⌘N`) / rename (`⌘E`) /
   delete (`⌘⌫`, refuses the last board).
@@ -165,11 +165,11 @@ Full design: **[`docs/architecture.md`](docs/architecture.md)**. Wire contract:
 
 Requires macOS 26+, a Rust toolchain with edition 2024, and a Swift 6.2+
 toolchain (Xcode). Node.js is needed only for the repo's own checks
-(`make docs-check`, `make fmt-check`, `make dco-check`) and the QA scripts. Everything goes
-through the `Makefile`:
+(`make test`, `make lint`, `make fmt-check`, `make dco-check`, `make mutants`),
+`make fmt` and the QA scripts. Everything goes through the `Makefile`:
 
 ```sh
-make setup   # once per clone: git settings a checkout cannot carry (blame skips the reformat commits)
+make setup   # once per clone: the git hooks (needs lefthook) and blame that skips the reformat commits
 make core    # cargo build the daemon, CLI, and protocol crate
 make app     # stage the pinned libghostty-vt, then swift build the native app
 make test    # docs-check + arch-check + check-script tests + cargo test (core) + swift test (app)
@@ -184,7 +184,8 @@ config directory to this worktree's `.dev/` (so a dev build never touches an
 installed Tarmac), sets
 `TARMAC_DAEMON` (so the app auto-spawns the freshly built daemon) and prefixes
 `PATH` with the debug build dir (so `tarmac open` inside the app's own terminals
-resolves the freshly built CLI). The CLI itself is just:
+resolves the freshly built CLI). The CLI's main commands
+(`tarmac --help` lists them all):
 
 ```sh
 tarmac open <path>     # surface a markdown file as a card on the active board
@@ -199,8 +200,9 @@ tarmac skill install   # install a SKILL.md that points coding agents at that gu
 tarmac hooks install   # make Claude Code report blocked and done on its terminal card
 ```
 
-`open`, `push`, `report`, `term new`, `secret` and `--version` are the verbs that talk to the daemon,
-and so does `tarmac hooks run claude`, the entry that the hooks call.
+`open`, `push`, `report`, `resume`, `term new`, `terms`, `capture`, `events`,
+`wait`, `secret` and `--version` are the verbs that talk to the daemon, and so
+does `tarmac hooks run claude`, the entry that the hooks call.
 `tarmac hooks install` merges four hooks into Claude Code's `settings.json`
 (with `--scope project`, the project's personal settings.local.json), after a
 `.tarmac-backup`; `tarmac hooks status` checks them and

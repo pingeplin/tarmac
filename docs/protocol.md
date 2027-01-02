@@ -133,7 +133,9 @@ app → daemon:
         cols/rows : uint
         cwd : string | nil        (nil → $HOME)
         cmd : [string, ...] | nil (nil → user's login shell: $SHELL else /bin/zsh, args: -il)
-        pty env: TERM=xterm-256color, rest inherited
+        pty env: TERM=xterm-256color, TARMAC_TERM_ID=<term_id>, and
+                 LC_CTYPE=en_US.UTF-8 when the daemon's own locale is not
+                 UTF-8; rest inherited
     {t:"input", term_id, bytes:<bin>, typed?:true, hold?:true}
                                             — `typed`: see A terminal's report;
                                               `hold`: see A terminal card from the cli
@@ -386,8 +388,8 @@ A BEL byte (`0x07`) outside an escape string was seen in the terminal's output
 stream. The daemon scans forwarded output chunks for such a `0x07` and pushes
 `bell` debounced to at most one per ~250 ms. A BEL that ends an OSC, or one
 inside a DCS, SOS, PM or APC payload, is not a bell. The app gives the term card
-an amber (`#fdbc4b`) signal that clears on the next keystroke to that terminal
-or when it regains focus.
+a signal in the theme's amber (`#fdbc4b` in Breeze Dark) that clears on the next
+keystroke to that terminal or when it regains focus.
 
 | key | type | missing ⇒ | semantics |
 |---|---|---|---|

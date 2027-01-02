@@ -6,8 +6,8 @@ that file surfaces as a live **card** next to the terminal that opened it, joine
 by a dashed provenance edge.
 
 Nothing here parses your output or infers your intent. A card appears because a
-process called `tarmac open`; it pulses because the file's mtime changed. The
-file is the entire interface.
+process called `tarmac open`; its header shows `✎ 3s` because the file's mtime
+changed. The file is the entire interface.
 
 This guide covers how to surface a file, how to say that you are blocked or
 done, how to let the user resume your session after a restart, how to wait on what Tarmac sees,
@@ -47,8 +47,9 @@ Open a file when it is worth a human's glance: a plan, a findings report, a diff
 summary, a chart. Prefer one substantial card over a stream of small ones.
 
 **Rewriting the file is the update path.** Write to the same path again and the
-card reloads and pulses cyan. There is no update command, no partial patch, and
-no need to re-run `tarmac open`. An HTML card can also take new data with no
+card reloads, and its header shows the time since the change (`✎ 3s`) for 30
+seconds. There is no update command, no partial patch, and no need to re-run
+`tarmac open`. An HTML card can also take new data with no
 reload: see *Data from a file* and *Events from a producer* below.
 
 ## Reporting blocked or done
@@ -446,7 +447,8 @@ that changes, name one JSON file in the card's directory (below).
   page. To keep one look in both themes, state it:
   `:root { color-scheme: light; }` (or `dark`).
 - Cards scrolled far off-viewport are **paused**: `requestAnimationFrame`,
-  `setTimeout`, and `setInterval` stop firing. On return, held timeouts and
+  `setTimeout`, and `setInterval` stop firing, except while `tarmac capture`
+  takes the card's picture. On return, held timeouts and
   frames flush once — an animation gets a **single** catch-up frame, not one per
   frame missed, and missed interval ticks are dropped entirely. Drive animation
   from the timestamp the frame callback receives, never from a counter you
@@ -652,7 +654,7 @@ card does not flash.
   could not be read or is not valid, is one line in the card's console. A file
   that is not there writes no line: the content comes when you make the file.
 - **A card out of view gets no content.** It gets the latest content once,
-  when it is back in view.
+  when it is back in view, or when `tarmac capture` takes its picture.
 
 ### Events from a producer
 
