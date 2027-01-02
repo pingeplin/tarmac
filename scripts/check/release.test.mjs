@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { chmodSync, copyFileSync, cpSync, existsSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -17,15 +16,12 @@ const REPO = "pingeplin/tarmac";
 const VERSION = "1.2.3";
 const KEY = "b3VyLWtleQ==";
 const APPCAST = "packaging/appcast.xml";
-const CASK = "packaging/Casks/tarmac.rb";
 const DMG = `dist/Tarmac-${VERSION}.dmg`;
 const TOOLS = "app/.build/artifacts/app/Sparkle/bin";
 const ADDRESS = `https://github.com/${REPO}/releases/download/v${VERSION}`;
 const FEED = `https://github.com/${REPO}/releases/latest/download/appcast.xml`;
 
-const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 const plist = (body) => `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>${body}</dict></plist>\n`;
-const cask = (version, sha) => `cask "tarmac" do\n  version "${version}"\n  sha256 "${sha}"\nend\n`;
 
 const item = ({ version = VERSION, url = `${ADDRESS}/Tarmac-${version}.dmg`, signature = ' sparkle:edSignature="dmg-ok"' } = {}) =>
   `        <item>\n            <sparkle:version>${version}</sparkle:version>\n            <enclosure url="${url}" length="4"${signature}></enclosure>\n        </item>\n`;
@@ -75,7 +71,7 @@ done
 case "$file" in
   *.xml) grep -q 'edSignature: feed-ok' "$file" ;;
   *) [ -n "$signature" ] || { echo "needs a signature" >&2; exit 1; }
-     [ "$signature" = dmg-ok ] && [ "\${DMG_SIGNATURE:-ok}" = ok ] ;;
+     [ "$signature" = dmg-ok ] && [ "$(cat "$file")" = dmg1 ] ;;
 esac`),
 };
 
@@ -91,17 +87,15 @@ case "$1 $2" in
   "pr create") echo "https://github.com/x/y/pull/7" ;;
   "pr checks") [ ! -f "$STATE/checks-fail" ] || { echo "a check failed"; exit 1; }; echo ok ;;
   "pr merge")
-    remote="$REMOTE"; case " $* " in *homebrew-tarmac*) remote="$TAP_REMOTE" ;; esac
-    git -C "$remote" update-ref refs/heads/main "refs/heads/release-$VERSION_UNDER_TEST" ;;
+    git -C "$REMOTE" update-ref refs/heads/main "refs/heads/release-$VERSION_UNDER_TEST" ;;
   "pr view") echo MERGED ;;
-  "api "*) git -C "$TAP_REMOTE" show main:Casks/tarmac.rb ;;
 esac`),
   curl: sh(`
 url= out=
 while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift 2 ;; -*) shift ;; *) url="$1"; shift ;; esac; done
 case "$url" in
   ${FEED}) file="$STATE/published.xml"; [ -f "$file" ] || file="$STATE/asset-appcast.xml"; [ ! -f "$STATE/no-feed" ] || exit 22 ;;
-  *.dmg) file="$STATE/asset-$(basename "$url")" ;;
+  *.dmg) file="$STATE/published.dmg"; [ -f "$file" ] || file="$STATE/asset-$(basename "$url")" ;;
   *) exit 22 ;;
 esac
 if [ -n "$out" ]; then cp "$file" "$out"; else cat "$file"; fi`),
@@ -125,18 +119,16 @@ function executables(dir, files) {
 
 const lock = (version) => `[[package]]\nname = "tarmacd"\nversion = "${version}"\n`;
 
-const placesIn = (root) => ["remote.git", "tap.git", "checkout", "tap", "state", "bin"].map((name) => join(root, name));
+const placesIn = (root) => ["remote.git", "checkout", "state", "bin"].map((name) => join(root, name));
 
-/** A checkout level with its bare remote, a tap beside it, and every tool a stub. */
+/** A checkout level with its bare remote, and every tool a stub. */
 function makeTemplate() {
   const root = scratch();
-  const [remote, tapRemote, checkout, tap, state, bin] = placesIn(root);
-  for (const dir of [remote, tapRemote]) git(root, "init", "-q", "--bare", "-b", "main", dir);
-  for (const dir of [checkout, tap]) {
-    git(root, "init", "-q", "-b", "main", dir);
-    git(dir, "config", "user.email", "me@example.invalid");
-    git(dir, "config", "user.name", "Me");
-  }
+  const [remote, checkout, state, bin] = placesIn(root);
+  git(root, "init", "-q", "--bare", "-b", "main", remote);
+  git(root, "init", "-q", "-b", "main", checkout);
+  git(checkout, "config", "user.email", "me@example.invalid");
+  git(checkout, "config", "user.name", "Me");
   write(state, { "feed.xml": feed(item()), "app.plist": plist(`<key>CFBundleShortVersionString</key><string>${VERSION}</string>`), calls: "" });
   executables(join(state, "tools"), SPARKLE);
   executables(bin, ON_PATH);
@@ -145,7 +137,6 @@ function makeTemplate() {
     "core/Cargo.toml": '[workspace.package]\nversion = "1.2.2"\n',
     "core/Cargo.lock": lock("1.2.2"),
     "packaging/Info.plist": plist(`<key>CFBundleIdentifier</key><string>${APP}</string><key>SUPublicEDKey</key><string>${KEY}</string>`),
-    [CASK]: cask("1.2.2", "0".repeat(64)),
     [APPCAST]: feed(item({ version: "1.2.2" })),
   });
   executables(checkout, {
@@ -156,12 +147,9 @@ mkdir -p dist; printf dmg1 > "${DMG}"; git rev-parse HEAD > "${DMG}.src"`),
   });
   copyFileSync(RELEASE, join(checkout, "scripts/release.sh"));
   executables(join(checkout, TOOLS), SPARKLE);
-  write(tap, { "Casks/tarmac.rb": cask("1.2.2", "0".repeat(64)) });
-  for (const [dir, to] of [[checkout, remote], [tap, tapRemote]]) {
-    git(dir, "add", "-A");
-    git(dir, "commit", "-q", "-m", "start");
-    git(dir, "push", "-q", to, "main");
-  }
+  git(checkout, "add", "-A");
+  git(checkout, "commit", "-q", "-m", "start");
+  git(checkout, "push", "-q", remote, "main");
   return root;
 }
 
@@ -172,7 +160,7 @@ function fixture({ tools = true } = {}) {
   template ??= makeTemplate();
   const root = scratch();
   cpSync(template, root, { recursive: true });
-  const [remote, tapRemote, checkout, , state, bin] = placesIn(root);
+  const [remote, checkout, state, bin] = placesIn(root);
   if (!tools) rmSync(join(checkout, "app/.build"), { recursive: true });
   const calls = () => readFileSync(join(state, "calls"), "utf8").split("\n").filter(Boolean);
   const env = {
@@ -181,15 +169,12 @@ function fixture({ tools = true } = {}) {
     STATE: state,
     CALLS: join(state, "calls"),
     REMOTE: remote,
-    TAP_REMOTE: tapRemote,
     KEYCHAIN: KEY,
     VERSION,
     VERSION_UNDER_TEST: VERSION,
-    GIT_CONFIG_COUNT: "2",
+    GIT_CONFIG_COUNT: "1",
     GIT_CONFIG_KEY_0: `url.${remote}.insteadOf`,
     GIT_CONFIG_VALUE_0: `https://github.com/${REPO}`,
-    GIT_CONFIG_KEY_1: `url.${tapRemote}.insteadOf`,
-    GIT_CONFIG_VALUE_1: "https://github.com/pingeplin/homebrew-tarmac",
   };
   const bash = (script, vars = {}) => {
     const run = spawnSync("bash", ["-c", `source scripts/release.sh; ${script}`], { cwd: checkout, encoding: "utf8", env: { ...env, ...vars } });
@@ -222,37 +207,35 @@ const refused = (run, fixed, pattern) => {
 
 // ------------------------------------------------------------- push_pr
 
-for (const repo of [REPO, "pingeplin/homebrew-tarmac"]) {
-  test(`push_pr gives only the PR number of ${repo}, though a pre-push hook prints`, () => {
-    const root = scratch();
-    const [remote, checkout] = [join(root, "remote.git"), join(root, "checkout")];
-    git(root, "init", "-q", "--bare", remote);
-    git(root, "init", "-q", checkout);
-    git(checkout, "config", "user.email", "me@example.invalid");
-    git(checkout, "config", "user.name", "Me");
-    write(checkout, { "file.txt": "x\n" });
-    executables(checkout, {
-      ".git/hooks/pre-push": "#!/bin/sh\necho 'hook: running make test'\n",
-      "bin/gh": '#!/bin/sh\n[ "$1 $2" = "pr list" ] && echo 532\n',
-    });
-    git(checkout, "add", "file.txt");
-    git(checkout, "commit", "-q", "-m", "x");
-    git(checkout, "switch", "-q", "-c", "release-9.9.9");
-    const env = {
-      ...process.env,
-      PATH: `${join(checkout, "bin")}:${process.env.PATH}`,
-      GIT_CONFIG_COUNT: "1",
-      GIT_CONFIG_KEY_0: `url.${remote}.insteadOf`,
-      GIT_CONFIG_VALUE_0: `https://github.com/${repo}`,
-    };
-
-    const run = spawnSync("bash", ["-c", 'source "$1"; BRANCH=release-9.9.9; push_pr "$2" "$3" title body', "bash", RELEASE, checkout, repo], { encoding: "utf8", env });
-
-    assert.equal(run.status, 0, run.stderr);
-    assert.equal(run.stdout, "532\n");
-    assert.ok(run.stderr.includes("hook: running make test"), "the hook's output stays visible");
+test("push_pr gives only the PR number, though a pre-push hook prints", () => {
+  const root = scratch();
+  const [remote, checkout] = [join(root, "remote.git"), join(root, "checkout")];
+  git(root, "init", "-q", "--bare", remote);
+  git(root, "init", "-q", checkout);
+  git(checkout, "config", "user.email", "me@example.invalid");
+  git(checkout, "config", "user.name", "Me");
+  write(checkout, { "file.txt": "x\n" });
+  executables(checkout, {
+    ".git/hooks/pre-push": "#!/bin/sh\necho 'hook: running make test'\n",
+    "bin/gh": '#!/bin/sh\n[ "$1 $2" = "pr list" ] && echo 532\n',
   });
-}
+  git(checkout, "add", "file.txt");
+  git(checkout, "commit", "-q", "-m", "x");
+  git(checkout, "switch", "-q", "-c", "release-9.9.9");
+  const env = {
+    ...process.env,
+    PATH: `${join(checkout, "bin")}:${process.env.PATH}`,
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: `url.${remote}.insteadOf`,
+    GIT_CONFIG_VALUE_0: `https://github.com/${REPO}`,
+  };
+
+  const run = spawnSync("bash", ["-c", 'source "$1"; BRANCH=release-9.9.9; push_pr title body', "bash", RELEASE], { cwd: checkout, encoding: "utf8", env });
+
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.stdout, "532\n");
+  assert.ok(run.stderr.includes("hook: running make test"), "the hook's output stays visible");
+});
 
 // ------------------------------------------------- the update-signing key
 
@@ -345,16 +328,16 @@ for (const [name, text, why] of [
   });
 }
 
-for (const [name, text, vars] of [
-  ["whose DMG has no signature", feed(item({ signature: "" })), {}],
-  ["whose own signature is wrong", feed(item()).replace("feed-ok", "feed-bad"), {}],
-  ["whose DMG signature is wrong", feed(item()), { DMG_SIGNATURE: "bad" }],
+for (const [name, text] of [
+  ["whose DMG has no signature", feed(item({ signature: "" }))],
+  ["whose own signature is wrong", feed(item()).replace("feed-ok", "feed-bad")],
+  ["whose DMG signature is wrong", feed(item()).replace("dmg-ok", "dmg-bad")],
 ]) {
   test(`An appcast without a valid signature is refused: one ${name}`, () => {
     const f = fixture();
     write(f.state, { "feed.xml": text });
 
-    refused(f.release(vars), f, /signature/);
+    refused(f.release(), f, /signature/);
   });
 }
 
@@ -371,7 +354,7 @@ test("A run that stopped before the merge goes on with the same DMG and commit",
   write(f.state, { "checks-fail": "" });
   assert.notEqual(f.release().code, 0);
   const tip = git(f.checkout, "rev-parse", `release-${VERSION}`);
-  assert.deepEqual(git(f.checkout, "show", "--format=", "--name-only", tip.trim()).trim().split("\n").toSorted(), ["core/Cargo.lock", "core/Cargo.toml", CASK, APPCAST].toSorted());
+  assert.deepEqual(git(f.checkout, "show", "--format=", "--name-only", tip.trim()).trim().split("\n").toSorted(), ["core/Cargo.lock", "core/Cargo.toml", APPCAST].toSorted());
   rmSync(join(f.state, "checks-fail"));
 
   const run = f.release();
@@ -383,10 +366,10 @@ test("A run that stopped before the merge goes on with the same DMG and commit",
   assert.equal(git(f.checkout, "rev-parse", "origin/main"), tip);
 });
 
-/** A fixture whose main already pins the version and the DMG in dist/. */
+/** A fixture whose main already offers the version and the DMG in dist/. */
 function landed({ appcast = feed(item()), tools } = {}) {
   const f = fixture({ tools });
-  f.land({ [CASK]: cask(VERSION, sha256("dmg1")), [APPCAST]: appcast, "core/Cargo.toml": `version = "${VERSION}"\n`, "core/Cargo.lock": lock(VERSION) });
+  f.land({ [APPCAST]: appcast, "core/Cargo.toml": `version = "${VERSION}"\n`, "core/Cargo.lock": lock(VERSION) });
   write(f.checkout, { [DMG]: "dmg1" });
   return f;
 }
@@ -412,14 +395,19 @@ test("A run that stopped after the merge gets the tools again in a fresh clone",
   assert.equal(run.code, 0, run.err);
 });
 
-test("A DMG that is not the one main pins is not uploaded", () => {
-  const f = landed();
-  write(f.checkout, { [DMG]: "dmg2" });
+for (const [name, spoil] of [
+  ["another one", (f) => write(f.checkout, { [DMG]: "dmg2" })],
+  ["gone", (f) => rmSync(join(f.checkout, DMG))],
+]) {
+  test(`A DMG that is not the one main's appcast is signed for stops the release: it is ${name}`, () => {
+    const f = landed();
+    spoil(f);
 
-  refused(f.release(), f, /not in dist/);
+    refused(f.release(), f, /release a new version/);
 
-  assert.deepEqual(f.called("gh").filter((line) => line.startsWith("gh release create")), []);
-});
+    assert.deepEqual(f.called("gh").filter((line) => line.startsWith("gh release create")), []);
+  });
+}
 
 test("An appcast of main with a broken signature is not uploaded", () => {
   const f = landed({ appcast: feed(item()).replace("feed-ok", "feed-bad") });
@@ -440,3 +428,33 @@ for (const [name, files] of [
     refused(f.release(), f, /published appcast/);
   });
 }
+
+test("A published DMG that the appcast is not signed for fails the release", () => {
+  const f = landed();
+  write(f.state, { "published.dmg": "dmg2" });
+
+  refused(f.release(), f, /published dmg/);
+});
+
+test("A published release is checked again in a fresh clone", () => {
+  const f = landed({ tools: false });
+  write(f.state, { released: "", "asset-appcast.xml": feed(item()), "published.dmg": "dmg1" });
+  rmSync(join(f.checkout, DMG));
+
+  const run = f.release();
+
+  assert.equal(run.code, 0, run.err);
+  assert.match(run.out, /already published/);
+});
+
+test("The generated notes say how to install from the DMG and how to update", () => {
+  const f = fixture();
+
+  const run = f.release();
+
+  assert.equal(run.code, 0, run.err);
+  const notes = f.calls().join("\n");
+  assert.match(notes, /drag Tarmac to the Applications folder/);
+  assert.match(notes, /Check for Updates…/);
+  assert.doesNotMatch(notes, /brew/);
+});

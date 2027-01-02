@@ -1,13 +1,14 @@
 ---
 name: release
-description: Cut a notarized Tarmac macOS release — bump versions, build/sign/notarize/staple the .dmg, publish the GitHub release, and update the Homebrew tap. Use when the user says "release a new version", "cut a release", "ship vX.Y.Z", "publish a release", "bump the version and release", or "update the homebrew cask".
+description: Cut a notarized Tarmac macOS release — bump versions, build/sign/notarize/staple the .dmg, and publish the GitHub release that installed copies update to. Use when the user says "release a new version", "cut a release", "ship vX.Y.Z", "publish a release", or "bump the version and release".
 ---
 
 # /release [x.y.z] — cut a notarized macOS release
 
-Ship Tarmac as a notarized `.dmg` on GitHub Releases (`pingeplin/tarmac`) plus a
-self-hosted Homebrew cask in the tap repo `pingeplin/homebrew-tarmac`. Install
-line: `brew install pingeplin/tarmac/tarmac`. **arm64-only** for now.
+Ship Tarmac as a notarized `.dmg` on GitHub Releases (`pingeplin/tarmac`), with the
+signed feed from which installed copies update themselves. **arm64-only** for now.
+The Homebrew tap `pingeplin/homebrew-tarmac` is frozen at 0.29.1 on purpose (#619):
+no release touches it.
 
 The whole release is **one command, run on the maintainer's Mac** —
 `scripts/release.sh`. There is no CI release workflow on purpose: the Developer
@@ -19,12 +20,12 @@ to decide before running it and what to do when a step fails.
 - **Version.** If `x.y.z` is omitted, look at `git tag` + commits since the last
   tag and propose the bump (feat → minor, fix-only → patch). Confirm it with the
   user — the command publishes, and nothing after it asks again. `x.y.z` only:
-  the script refuses `x.y.z-beta`, because the tap takes every version and
-  Sparkle would never offer the final one to who has the beta.
+  the script refuses `x.y.z-beta`, because Sparkle would never offer the final
+  one to who has the beta.
 - **Summary.** One short phrase for the commit subject
   `release: x.y.z — <summary>`.
 - **Tree.** A fresh release starts from a clean `main`, level with
-  `origin/main`. A resumed one may sit on `release-x.y.z` with the four release
+  `origin/main`. A resumed one may sit on `release-x.y.z` with the three release
   files stamped. The script refuses anything else.
 
 ## Credentials (NOT in this repo)
@@ -68,24 +69,21 @@ What it does, in order — each step is skipped when GitHub shows it already lan
    `Cargo.lock`, runs `scripts/bundle.sh` (which stamps the bundle's
    `Info.plist`; the committed plist keeps its `0.0.0` placeholders), signs
    inside-out, builds and signs `dist/Tarmac-x.y.z.dmg`, notarizes and staples it.
-3. **Cask** — stamps `version` + `sha256` into `packaging/Casks/tarmac.rb`.
-4. **Appcast** — makes `appcast.xml` in `packaging/`, the signed feed with this version
+3. **Appcast** — makes `appcast.xml` in `packaging/`, the signed feed with this version
    as its one item, and checks the version, the address and both signatures.
    Never edit or reformat it: it is signed over its exact bytes.
-5. **Gatekeeper** — mounts the dmg and requires
+4. **Gatekeeper** — mounts the dmg and requires
    `spctl -a -t exec` → `Notarized Developer ID` on the app inside, at version
    `x.y.z`.
-6. **Release PR** — branch `release-x.y.z` rebuilt from this tree, the four
-   files (cask, appcast, `core/Cargo.toml`, `core/Cargo.lock`), signed-off commit, HTTPS
+5. **Release PR** — branch `release-x.y.z` rebuilt from this tree, the three
+   files (appcast, `core/Cargo.toml`, `core/Cargo.lock`), signed-off commit, HTTPS
    force-push, PR (an open one is reused), waits for the checks, squash-merges.
-7. **GitHub release** — `vx.y.z` on the bump commit, with the dmg and the
+6. **GitHub release** — `vx.y.z` on the bump commit, with the dmg and the
    appcast of `main`, in one call: the feed moves only when both are up. A draft left
    by an interrupted upload is replaced.
-8. **Tap** — PRs the committed cask into `pingeplin/homebrew-tarmac`, merges it.
-9. **Verify** — downloads the published dmg and compares its sha256 with the
-   cask on `main` and the cask in the tap, downloads the feed from the address
-   every installed copy reads and compares it with the appcast on `main`, then
-   fast-forwards local `main`.
+7. **Verify** — downloads the published dmg and checks it against its signature in
+   the appcast on `main`, downloads the feed from the address every installed
+   copy reads and compares it with that appcast, then fast-forwards local `main`.
 
 It ends on `==> released vx.y.z`. Anything else is a failed step: read the
 `FATAL:` line, fix the cause, and **run the same command again, from where it
@@ -96,15 +94,16 @@ un-stamps `core/Cargo.toml`, so the dmg is rebuilt and notarized again.
 
 ## When a step fails
 
-- **Never rebuild a dmg whose sha256 is already on `main`.** A rebuild does not
+- **Never rebuild a dmg whose appcast is already on `main`.** A rebuild does not
   reproduce the bytes. The script reuses the stapled dmg in `dist/` while the
   sources are unchanged (`dist/Tarmac-x.y.z.dmg.src` records the commit it was
-  built from), and refuses to go on if `main` pins a dmg that is no longer in
-  `dist/` — then the way out is a new version.
-- **Do not launch the result to "see if it runs".** `dist/Tarmac.app` and a
-  mounted copy are release builds: unpinned they attach to the *installed*
-  Tarmac's daemon and, the version being new, SIGTERM and replace it — every
-  open terminal dies. If a launch check is wanted, pin a scratch channel:
+  built from), and refuses to go on if the appcast on `main` is signed for a dmg that is no
+  longer in `dist/` — then the way out is a new version.
+- **Do not launch the result to "see if it runs".** `dist/Tarmac.app` is a release
+  build: unpinned it attaches to the *installed* Tarmac's daemon and, the version
+  being new, SIGTERMs and replaces it — every open terminal dies. (A mounted copy
+  only asks to be moved, and quits.) If a launch check is wanted, pin a scratch
+  channel:
   ```
   d=$(mktemp -d) && TARMAC_SOCKET="$d/tarmacd.sock" TARMAC_STATE="$d/state.json" TARMAC_CONFIG_DIR="$d/config" \
     dist/Tarmac.app/Contents/MacOS/tarmac-app

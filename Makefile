@@ -232,6 +232,6 @@ dmg:
 	$(ROOT)/scripts/dmg.sh
 
 # The whole release, from this Mac: `dmg`, then the version-bump PR, the GitHub
-# release, the Homebrew tap and a check of what was published. Re-run to resume.
+# release and a check of what was published. Re-run to resume.
 release:
 	$(ROOT)/scripts/release.sh

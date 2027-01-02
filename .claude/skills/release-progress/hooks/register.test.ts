@@ -58,16 +58,16 @@ test('a followed log draws the step it reached and its last line', async ($, on)
 })
 
 test('a narrow band names only the current step', async ($, on) => {
-  on('fs.read', () => ({ value: '==> Homebrew tap\n' }))
+  on('fs.read', () => ({ value: '==> GitHub release v9.9.9\n' }))
   await follow($)
   const ui = await $.ui.mount(NARROW)
 
-  expect(await ui.find({ type: 'Text', text: '▸ tap 7/8' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '▸ release 6/7' })).toBeDefined()
 })
 
 test('a release command with a tee is followed by itself', async ($, on) => {
   const clock = mock.clock(on)
-  on('fs.read', () => ({ value: '==> Homebrew tap\n' }))
+  on('fs.read', () => ({ value: '==> GitHub release v9.9.9\n' }))
   on('tool.call', { tool: 'Bash' }, () => ({ result: { stdout: '', stderr: '' } }) as never)
   await $.tool.call({
     tool: 'Bash',
@@ -76,7 +76,7 @@ test('a release command with a tee is followed by itself', async ($, on) => {
   await clock.advance(1000)
   const ui = await $.ui.mount(NARROW)
 
-  expect(await ui.find({ type: 'Text', text: '▸ tap 7/8' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '▸ release 6/7' })).toBeDefined()
 })
 
 test('the band leaves once the release is published', async ($, on) => {

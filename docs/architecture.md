@@ -142,7 +142,7 @@ writer task; with no app attached, `Daemon::push` drops the frame silently — s
 the PTY pump keeps running and filling scrollback even with the UI gone.
 `HelloOk.daemon_version` carries `env!("CARGO_PKG_VERSION")` — the workspace
 version in `core/Cargo.toml`, which `scripts/dmg.sh` stamps before the build —
-so the app can detect a stale daemon after a brew upgrade and restart it.
+so the app can detect a stale daemon after an update and restart it.
 (`make release` commits that bump, so an ad-hoc build carries the last released
 version.) The app names the same
 string in `Hello.app_version` (`AppVersion`,
@@ -1043,9 +1043,10 @@ What the user sees of it is Tarmac's own (*Updates*, below).
   maintainer's login keychain, and a release stops before it builds when the two
   do not match.
 - **The feed.** `appcast.xml` in `packaging/` holds one item, the newest version.
-  The first release with Sparkle creates it. `scripts/release.sh` makes it from the stapled `.dmg`, commits it beside the
-  cask, and uploads the bytes that are on `main`. It is signed over its exact
-  bytes, so it is never edited by hand.
+  `scripts/release.sh` makes it from the stapled `.dmg`, commits it in the release
+  PR, and uploads the bytes that are on `main`. It is signed over its exact
+  bytes, so it is never edited by hand. Its version and its signature for the
+  `.dmg` are also how a release that stopped knows what it had built.
 
 ### The daemon link
 
@@ -2413,7 +2414,7 @@ viewport.
 | **App relaunch** (daemon stays up) | **Survive** — re-bound on the first restore, history from the scrollback ring; reports and their read flags come back, every board's at the connect. The inbox's bell and exit items and its dismissals are lost | Restored from daemon memory |
 | **Daemon restart** | Lost — live shells, and their reports, died with the daemon. A running app marks their cards dead and toasts, and reopens each in place, with its recorded command, when its board is shown (spec 2612.0003); a freshly launched app cold-spawns new shells at the persisted frames, in their last folder. A resume command survives only when its agent was still running when the daemon went down; the cold-spawned card then runs it by itself at its shell's first output | Restored exactly from `state.json` |
 | **Red button / hide** | **Survive** — the app keeps running with its window hidden, and comes back on the next activation or Dock click | Untouched |
-| **Version-mismatch restart** (brew upgrade) | Cold-spawned on the new daemon, in their last folder (same as above). The app toasts the version change (`tarmacd restarted: <from> → <to>`) when a first-visit board has lost terminals; otherwise the existing reconnect toast is what the user sees | Restored from `state.json` via `Msg::Restore` on reconnect |
+| **Version-mismatch restart** (an update) | Cold-spawned on the new daemon, in their last folder (same as above). The app toasts the version change (`tarmacd restarted: <from> → <to>`) when a first-visit board has lost terminals; otherwise the existing reconnect toast is what the user sees | Restored from `state.json` via `Msg::Restore` on reconnect |
 
 ---
 

@@ -7,7 +7,6 @@ export const STEPS = [
   'gatekeeper',
   'PR',
   'release',
-  'tap',
   'verify',
 ] as const
 
@@ -19,8 +18,7 @@ const MARKS: readonly (readonly [RegExp, number])[] = [
   [/^Gatekeeper/, 3],
   [/^(release PR|the version bump is already on main)/, 4],
   [/^GitHub release/, 5],
-  [/^Homebrew tap/, 6],
-  [/^verifying/, 7],
+  [/^verifying/, 6],
 ]
 
 const DONE = /^(released v|v\S+ is already published)/
