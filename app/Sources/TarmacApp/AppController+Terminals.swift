@@ -355,8 +355,8 @@ extension AppController {
         }
     }
 
-    /// ⌘T. The new card becomes prime; keyboard focus and the selection stay
-    /// where they were.
+    /// ⌘T. The new card is selected, prime and has the keys before the next key
+    /// event, and the board pans if the card is not fully on screen.
     func spawnNewTerminal() {
         let board = activeBoard
         // Before its first restore a board is a placeholder the restore rebuilds.
@@ -378,9 +378,10 @@ extension AppController {
             BootTerminal.mint(), frame: CardFrame(rect: frame, z: z),
             spawn: SpawnRequest(inheritCwdFrom: CwdInherit.source(in: candidates)), on: board
         )
-        board.primeTermID = s.termID
-        updatePrimacy(on: board)
+        board.view.select(.term(s.termID))
+        setPrime(s.termID)
         spawnPending(on: board)
+        board.view.reveal(.term(s.termID))
         persistLayout(for: board)
         refreshSwitcherIfOpen()
     }

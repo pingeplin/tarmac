@@ -79,4 +79,80 @@ final class BoardFlyTests: XCTestCase {
             BoardViewport(zoom: 1, cx: 250, cy: 300)
         )
     }
+
+    // MARK: - Revealing a card
+
+    /// A 1000 × 600 view at 100 %: the world from (0, 0) to (1000, 600).
+    private let viewport = BoardViewport(zoom: 1, cx: 500, cy: 300)
+    private let viewSize = CGSize(width: 1000, height: 600)
+
+    private func reveal(_ card: CGRect) -> BoardViewport? {
+        BoardFly.destination(revealing: card, from: viewport, viewSize: viewSize)
+    }
+
+    func testRevealingACardFullyOnScreenMovesNothing() {
+        XCTAssertNil(reveal(CGRect(x: 100, y: 100, width: 400, height: 300)))
+    }
+
+    func testRevealingACardThatTouchesTheEdgesFromInsideMovesNothing() {
+        XCTAssertNil(reveal(CGRect(x: 0, y: 0, width: 1000, height: 600)))
+    }
+
+    func testRevealingACardCutAtTheRightPansOnlyUntilItsRightEdgeShows() {
+        XCTAssertEqual(
+            reveal(CGRect(x: 700, y: 100, width: 400, height: 300)), BoardViewport(zoom: 1, cx: 600, cy: 300))
+    }
+
+    func testRevealingACardCutAtTheLeftPansOnlyUntilItsLeftEdgeShows() {
+        XCTAssertEqual(
+            reveal(CGRect(x: -50, y: 100, width: 400, height: 300)), BoardViewport(zoom: 1, cx: 450, cy: 300))
+    }
+
+    func testRevealingACardCutAtTheBottomPansOnlyUntilItsBottomEdgeShows() {
+        XCTAssertEqual(
+            reveal(CGRect(x: 100, y: 350, width: 400, height: 300)), BoardViewport(zoom: 1, cx: 500, cy: 350))
+    }
+
+    func testRevealingACardCutAtTheTopPansOnlyUntilItsTopEdgeShows() {
+        XCTAssertEqual(
+            reveal(CGRect(x: 100, y: -20, width: 400, height: 300)), BoardViewport(zoom: 1, cx: 500, cy: 280))
+    }
+
+    func testRevealingACardFarOffScreenPansOnBothAxes() {
+        XCTAssertEqual(
+            reveal(CGRect(x: 5000, y: -4000, width: 400, height: 300)),
+            BoardViewport(zoom: 1, cx: 4900, cy: -3700))
+    }
+
+    /// On screen the view covers 2000 × 1200 of the world at 50 %.
+    func testRevealingKeepsTheZoomAndMeasuresTheViewInWorldUnits() {
+        let halved = BoardViewport(zoom: 0.5, cx: 500, cy: 300)
+        XCTAssertNil(
+            BoardFly.destination(
+                revealing: CGRect(x: 1100, y: 100, width: 400, height: 300), from: halved, viewSize: viewSize))
+        XCTAssertEqual(
+            BoardFly.destination(
+                revealing: CGRect(x: 1200, y: 100, width: 400, height: 300), from: halved, viewSize: viewSize),
+            BoardViewport(zoom: 0.5, cx: 600, cy: 300))
+    }
+
+    func testRevealingACardWiderThanTheViewShowsItsLeftEdge() {
+        XCTAssertEqual(
+            reveal(CGRect(x: 200, y: 100, width: 1200, height: 300)), BoardViewport(zoom: 1, cx: 700, cy: 300))
+        XCTAssertEqual(
+            reveal(CGRect(x: -100, y: 100, width: 1200, height: 300)), BoardViewport(zoom: 1, cx: 400, cy: 300))
+    }
+
+    func testRevealingACardTallerThanTheViewShowsItsTopEdge() {
+        XCTAssertEqual(
+            reveal(CGRect(x: 100, y: 200, width: 400, height: 700)), BoardViewport(zoom: 1, cx: 500, cy: 500))
+        XCTAssertEqual(
+            reveal(CGRect(x: 100, y: -50, width: 400, height: 700)), BoardViewport(zoom: 1, cx: 500, cy: 250))
+    }
+
+    func testRevealingOnABoardWithNoSizeMovesNothing() {
+        XCTAssertNil(
+            BoardFly.destination(
+                revealing: CGRect(x: 100, y: 100, width: 400, height: 300), from: viewport, viewSize: .zero))
+    }
 }
