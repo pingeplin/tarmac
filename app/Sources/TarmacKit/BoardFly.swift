@@ -36,4 +36,30 @@ public struct BoardFly: Equatable, Sendable {
     public static func destination(showing card: CGRect) -> BoardViewport {
         BoardViewport(zoom: 1, cx: card.midX, cy: card.midY)
     }
+
+    /// Where a fly that brings a whole card on screen lands: the shortest pan
+    /// from `viewport`, at its zoom. On an axis where the card is bigger than
+    /// the view, its left or top edge goes to the view's. Nil when the card is
+    /// already fully on screen, or when the board has no size yet.
+    public static func destination(
+        revealing card: CGRect, from viewport: BoardViewport, viewSize: CGSize
+    ) -> BoardViewport? {
+        guard viewSize.width > 0, viewSize.height > 0 else { return nil }
+        let target = BoardViewport(
+            zoom: viewport.zoom,
+            cx: center(viewport.cx, span: viewSize.width / viewport.zoom, revealing: card.minX...card.maxX),
+            cy: center(viewport.cy, span: viewSize.height / viewport.zoom, revealing: card.minY...card.maxY)
+        )
+        return target == viewport ? nil : target
+    }
+
+    /// One axis of `destination(revealing:from:viewSize:)`, in world units.
+    private static func center(
+        _ center: CGFloat, span: CGFloat, revealing card: ClosedRange<CGFloat>
+    ) -> CGFloat {
+        let low = card.lowerBound + span / 2
+        let high = card.upperBound - span / 2
+        // `low` is applied last, so it wins when the card is longer than the span.
+        return min(low, max(high, center))
+    }
 }

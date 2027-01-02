@@ -194,6 +194,17 @@ final class BoardView: NSView, ThemeFollowing {
         flyTo(BoardFly.destination(showing: card.worldFrame.rect))
     }
 
+    /// Pans just far enough to show the whole of `cardID`, and not at all when
+    /// it is on screen. Measured from where a fly in flight lands: the card may
+    /// be on screen now and not there.
+    func reveal(_ cardID: CardID) {
+        guard let card = cards[cardID],
+            let target = BoardFly.destination(
+                revealing: card.worldFrame.rect, from: flight.destination ?? viewport, viewSize: bounds.size)
+        else { return }
+        flyTo(target)
+    }
+
     /// Centers on the bounding box of every card with a 10 % margin a side.
     /// Does nothing on an empty board.
     func fitToCards() {
