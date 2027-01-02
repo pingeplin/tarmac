@@ -9,6 +9,8 @@ import TarmacKit
 @MainActor
 final class ViewportFlight {
     private var timer: Timer?
+    /// Where the fly in flight lands, or nil with none.
+    private(set) var destination: BoardViewport?
 
     func start(
         _ fly: BoardFly,
@@ -30,11 +32,13 @@ final class ViewportFlight {
         // Common modes: a fly keeps going while a menu or a drag tracks the mouse.
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
+        destination = fly.to
     }
 
     func cancel() {
         timer?.invalidate()
         timer = nil
+        destination = nil
     }
 
     /// The run loop holds the timer, so a flight released mid-fly would leave

@@ -1200,7 +1200,10 @@ over the body of the *selected* card it scrolls that card's content; anywhere
 else on the board it pans; with `⌃` held, or as a trackpad pinch, it zooms about
 the pointer. A fly eases the viewport over 300 ms (`BoardFly`; instant under
 Reduce Motion) and is cancelled by any pan, zoom or viewport jump; only a fly
-that lands is persisted.
+that lands is persisted. `⌘T` flies by the shortest pan that shows the whole new
+card, at the same zoom, and not at all when the card is on screen. On an axis
+where the card is bigger than the view, its left or top edge goes to the view's
+(`BoardFly.destination(revealing:from:viewSize:)`).
 
 ### Cards
 
@@ -1742,8 +1745,11 @@ window's first responder).
 - Keyboard focus is put on the board's prime terminal after the active board's
   first restore, on arriving at a board, after un-borrowing an
   HTML card, and when a key is typed while a console holds the keys and no card
-  is borrowed. `⌘T` makes the new terminal prime but moves neither focus nor
-  selection.
+  is borrowed.
+- `⌘T` selects the new terminal, makes it prime and gives it the keyboard, so
+  the next key reaches its shell. If the card is not fully on screen, the board
+  pans to it (*Pan, zoom, fly*). `tarmac term new` moves neither focus, selection
+  nor the viewport (principle 2).
 - Prime falls to the first live terminal in card order when the prime exits or
   dies (`TermPrime`).
 

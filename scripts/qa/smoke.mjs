@@ -779,9 +779,10 @@ async function quitGuardScenarios(term) {
     // The card enters `cards` before its terminal is up; a `proc` means the
     // daemon has spawned its shell, so ⌘W's close has a PTY to close.
     waitFor(term, `cards[${created}].term.proc != null`, "--timeout", "3000");
-    eq(json(pointer("focus", created)).focused_card, created, "focus the new terminal");
-    // ⌘W inside an HTML card's frame would hide the window (Q14).
-    eq(snapshot().active_element.tag, "TEXTAREA", "active_element.tag before ⌘W");
+    // No `focus` here: ⌘T itself selects the card and gives it the keys (#639).
+    const fresh = snapshot();
+    eq(fresh.focused_card, created, "the new terminal is selected");
+    eq(fresh.active_element.card, created, "the new terminal holds the keys");
 
     const closed = dev("press", "cmd+w");
     eq(closed.code, 0, "press cmd+w exit code");
