@@ -46,7 +46,6 @@ test('each release.sh marker advances one step', async () => {
     '==> Gatekeeper assessment',
     '==> release PR',
     '==> GitHub release v0.15.1',
-    '==> Homebrew tap',
     '==> verifying what was published',
   ]
 

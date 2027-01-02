@@ -31,6 +31,28 @@ import step, no setup. Surfaces appear the moment a real event produces them.
 
 ---
 
+## Install
+
+Tarmac needs a Mac with Apple silicon and macOS 26 or later.
+
+1. Download the `.dmg` from the [latest release](https://github.com/pingeplin/tarmac/releases/latest).
+2. Open it, and drag Tarmac onto the Applications folder.
+3. Open Tarmac from Applications.
+
+Terminals inside Tarmac find the `tarmac` command by themselves. To use it in
+other terminals too, choose *Tarmac ▸ Install Command Line Tool…*.
+
+**Updates.** Tarmac looks for a new version once a day and shows it in the status
+bar; *Tarmac ▸ Check for Updates…* looks at once. Nothing is downloaded until you
+press **Update**, which restarts Tarmac and your running terminals. The daily
+check can be turned off in Settings.
+
+**If you installed with Homebrew**, Tarmac 0.29.0 and later updates itself in the
+same way, and the cask gets no new versions. From an older version, run
+`brew update && brew upgrade pingeplin/tarmac/tarmac` one last time. If Homebrew
+skips the tap, run `brew trust pingeplin/tarmac` first. `brew uninstall` removes
+the app itself; your boards stay unless you add `--zap`.
+
 ## The idea
 
 - **The terminal is the body; docs are summons.** Tarmac is "a terminal that
@@ -206,9 +228,9 @@ stderr an installed shim that is out of date.
 | `core/` | Rust cargo workspace (edition 2024): `tarmac-protocol` (wire types + codec + conformance vectors), `tarmacd` (the daemon), `tarmac-cli` (the `tarmac` CLI). |
 | `app/` | SwiftPM package (Swift 6, macOS 26+): `TarmacKit` (the Swift wire codec, the daemon client and every pure decision — where the tests are), `TarmacTerm` (the terminal card, on libghostty-vt), `TarmacApp` (the AppKit shell). |
 | `docs/` | Engineering docs — see the [docs map](#docs) below. |
-| `scripts/` | `fetch-ghostty-vt.sh` (stage the pinned XCFramework), `bundle.sh` (unsigned `.app`), `dmg.sh` (sign + notarized `.dmg`), `dmg-window.py` (writes how Finder shows the `.dmg`; run by hand), `release.sh` (the whole release: `dmg.sh`, then the bump PR, the GitHub release and the Homebrew tap), `docs-check.mjs`, the check scripts and their tests in `scripts/check/` (`fmt.mjs`, the formatter check, and `report.mjs`, which words every failed check), and the QA driver's scenario suites in `scripts/qa/`. |
+| `scripts/` | `fetch-ghostty-vt.sh` (stage the pinned XCFramework), `bundle.sh` (unsigned `.app`), `dmg.sh` (sign + notarized `.dmg`), `dmg-window.py` (writes how Finder shows the `.dmg`; run by hand), `release.sh` (the whole release: `dmg.sh`, then the bump PR and the GitHub release), `docs-check.mjs`, the check scripts and their tests in `scripts/check/` (`fmt.mjs`, the formatter check, and `report.mjs`, which words every failed check), and the QA driver's scenario suites in `scripts/qa/`. |
 | `qa/` | Hand-run QA records and the probe pages they use. Those dated before 2026-10 were run against the Tauri app. |
-| `packaging/` | The bundle's `Info.plist`, icon, the Homebrew cask, the window of the `.dmg` (`dmg/`), and the signed update feed of the newest release (`appcast.xml`). |
+| `packaging/` | The bundle's `Info.plist`, icon, the window of the `.dmg` (`dmg/`), and the signed update feed of the newest release (`appcast.xml`). |
 | `Makefile` | The build / test / run entrypoint. |
 
 ## Tests
