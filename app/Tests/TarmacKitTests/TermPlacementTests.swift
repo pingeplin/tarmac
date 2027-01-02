@@ -17,16 +17,15 @@ final class TermPlacementTests: XCTestCase {
     func testWithNoPrimeItCirclesTheBootFrame() {
         XCTAssertEqual(
             TermPlacement.newTerminalFrame(prime: nil, existing: []),
-            CGRect(x: 636, y: 80, width: 470, height: 330)
+            CGRect(x: 1126, y: 80, width: 960, height: 640)
         )
     }
 
-    /// The size is the boot size whatever the prime card was resized to.
-    func testTheSizeIsAlwaysTheBootSize() {
+    func testANewTerminalTakesTheSizeOfThePrime() {
         let prime = CGRect(x: 0, y: 0, width: 800, height: 600)
         XCTAssertEqual(
             TermPlacement.newTerminalFrame(prime: prime, existing: [prime]),
-            CGRect(x: 886, y: 0, width: 470, height: 330)
+            CGRect(x: 886, y: 0, width: 800, height: 600)
         )
     }
 
@@ -37,16 +36,16 @@ final class TermPlacementTests: XCTestCase {
         let doc = Placement.firstFreeSlot(owner: prime, existing: [prime])
         XCTAssertEqual(
             TermPlacement.newTerminalFrame(prime: prime, existing: [prime, doc]),
-            CGRect(x: 80, y: 450, width: 470, height: 330)
+            CGRect(x: 80, y: 760, width: 960, height: 640)
         )
     }
 
     func testTheFirstGeometryLessTerminalTakesTheBootFrame() {
-        XCTAssertEqual(TermPlacement.restoredFrame(index: 0), CGRect(x: 80, y: 80, width: 470, height: 330))
+        XCTAssertEqual(TermPlacement.restoredFrame(index: 0), CGRect(x: 80, y: 80, width: 960, height: 640))
     }
 
     func testLaterGeometryLessTerminalsStepDownRight() {
-        XCTAssertEqual(TermPlacement.restoredFrame(index: 1), CGRect(x: 123, y: 120, width: 470, height: 330))
-        XCTAssertEqual(TermPlacement.restoredFrame(index: 3), CGRect(x: 209, y: 200, width: 470, height: 330))
+        XCTAssertEqual(TermPlacement.restoredFrame(index: 1), CGRect(x: 123, y: 120, width: 960, height: 640))
+        XCTAssertEqual(TermPlacement.restoredFrame(index: 3), CGRect(x: 209, y: 200, width: 960, height: 640))
     }
 }

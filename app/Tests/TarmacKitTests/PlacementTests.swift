@@ -6,7 +6,10 @@ import XCTest
 /// Where a `tarmac open` doc lands on the board: the first free slot in the
 /// rings around the owning terminal, and the M1 scatter fallback.
 final class PlacementTests: XCTestCase {
-    private let owner = Placement.termFrame
+    /// The ring rule is tested with sizes of its own, so that it does not move
+    /// when a default card size does.
+    private let owner = CGRect(x: 80, y: 80, width: 470, height: 330)
+    private let size = CGSize(width: 392, height: 310)
 
     // MARK: - openingViewport
 
@@ -14,11 +17,12 @@ final class PlacementTests: XCTestCase {
     /// of the board whatever the window's size.
     func testTheOpeningViewportCentresTheBootTerminalAtFullZoom() {
         let opening = Placement.openingViewport
+        let boot = Placement.termFrame
         XCTAssertEqual(opening.zoom, 1)
         for board in [CGSize(width: 1100, height: 650), CGSize(width: 2200, height: 1300)] {
             let middle = CGPoint(x: board.width / 2, y: board.height / 2)
             let onScreen = BoardTransform.worldToView(
-                CGPoint(x: owner.midX, y: owner.midY),
+                CGPoint(x: boot.midX, y: boot.midY),
                 zoom: opening.zoom, center: CGPoint(x: opening.cx, y: opening.cy), viewportCenter: middle
             )
             XCTAssertEqual(onScreen, middle, "board \(board)")
@@ -48,22 +52,33 @@ final class PlacementTests: XCTestCase {
     // MARK: - firstFreeSlot
 
     private func doc(_ x: CGFloat, _ y: CGFloat) -> CGRect {
-        CGRect(origin: CGPoint(x: x, y: y), size: Placement.docSize)
+        CGRect(origin: CGPoint(x: x, y: y), size: size)
     }
 
     /// `count` docs opened one after another from `terminal`, each placed with
     /// the terminal and every earlier doc on the board.
     private func place(_ count: Int, around terminal: CGRect) -> [CGRect] {
         (0..<count).reduce(into: []) { placed, _ in
-            placed.append(Placement.firstFreeSlot(owner: terminal, existing: [terminal] + placed))
+            placed.append(slot(around: terminal, existing: [terminal] + placed))
         }
+    }
+
+    private func slot(around terminal: CGRect, existing: [CGRect]) -> CGRect {
+        Placement.firstFreeSlot(owner: terminal, existing: existing, size: size)
+    }
+
+    func testANewDocTakesTheDefaultSizeRightOfTheBootTerminal() {
+        XCTAssertEqual(
+            Placement.firstFreeSlot(owner: Placement.termFrame, existing: [Placement.termFrame]),
+            CGRect(x: 1126, y: 80, width: 840, height: 640)
+        )
     }
 
     private let bigTerminal = CGRect(x: 80, y: 80, width: 720, height: 460)
 
     func testFirstDocLandsAtTheAnchorRightOfTheOwnerAtItsTop() {
         XCTAssertEqual(
-            Placement.firstFreeSlot(owner: owner, existing: []),
+            slot(around: owner, existing: []),
             CGRect(x: 80 + 470 + 86, y: 80, width: 392, height: 310)
         )
         XCTAssertEqual(place(1, around: owner), [doc(636, 80)])
@@ -105,9 +120,7 @@ final class PlacementTests: XCTestCase {
     func testSixDocsSurroundTheirTerminalWithinOneDocAndAGap() {
         for terminal in [owner, bigTerminal] {
             let docs = place(6, around: terminal)
-            let reach = terminal.insetBy(
-                dx: -(Placement.docSize.width + Placement.gapX), dy: -(Placement.docSize.height + Placement.gapY)
-            )
+            let reach = terminal.insetBy(dx: -(size.width + Placement.gapX), dy: -(size.height + Placement.gapY))
             for d in docs { XCTAssertTrue(reach.contains(d), "\(d) around \(terminal)") }
             let sides = Set(
                 docs.flatMap { d -> [String] in
@@ -136,7 +149,7 @@ final class PlacementTests: XCTestCase {
     /// The slot takes the size it is given, and that size sets how many slots
     /// fit along each side.
     func testASlotTakesTheSizeItIsGiven() {
-        let size = Placement.termFrame.size
+        let size = CGSize(width: 470, height: 330)
         let first = Placement.firstFreeSlot(owner: bigTerminal, existing: [bigTerminal], size: size)
         XCTAssertEqual(first, CGRect(origin: CGPoint(x: 886, y: 80), size: size))
         var taken = [bigTerminal, first]
@@ -150,19 +163,19 @@ final class PlacementTests: XCTestCase {
     func testAnExistingCardWithinTheCollisionInsetStillCountsAsOccupied() {
         let first = Placement.firstFreeSlot(owner: owner, existing: [])
         let near = first.offsetBy(dx: 4, dy: 0)
-        XCTAssertNotEqual(Placement.firstFreeSlot(owner: owner, existing: [near]), first)
+        XCTAssertNotEqual(slot(around: owner, existing: [near]), first)
     }
 
     func testStacksAtTheFirstSlotWhenEveryRingIsOccupied() {
         let everything = CGRect(x: -1e6, y: -1e6, width: 2e7, height: 2e7)
-        XCTAssertEqual(Placement.firstFreeSlot(owner: owner, existing: [everything]), doc(636, 80))
+        XCTAssertEqual(slot(around: owner, existing: [everything]), doc(636, 80))
     }
 
     // MARK: - scatterFrame
 
     func testScatterFillsATwoColumnGridRightOfTheTerminal() {
         let baseX = Placement.termFrame.maxX + Placement.gapX
-        XCTAssertEqual(Placement.scatterFrame(slot: 0), CGRect(x: 636, y: 80, width: 392, height: 310))
+        XCTAssertEqual(Placement.scatterFrame(slot: 0), CGRect(x: 1126, y: 80, width: 840, height: 640))
         let s1 = Placement.scatterFrame(slot: 1)
         XCTAssertEqual(s1.minX, baseX + Placement.docSize.width + Placement.gapX, "slot 1 is column 1 of the same row")
         XCTAssertEqual(s1.minY, Placement.termFrame.minY)
@@ -172,9 +185,9 @@ final class PlacementTests: XCTestCase {
     }
 
     func testTheLayoutConstantsMatchTheDocumentedGrid() {
-        XCTAssertEqual(Placement.termFrame, CGRect(x: 80, y: 80, width: 470, height: 330))
-        XCTAssertEqual(Placement.docSize.width, 392)
-        XCTAssertEqual(Placement.docSize.height, 310)
+        XCTAssertEqual(Placement.termFrame, CGRect(x: 80, y: 80, width: 960, height: 640))
+        XCTAssertEqual(Placement.docSize.width, 840)
+        XCTAssertEqual(Placement.docSize.height, 640)
         XCTAssertEqual(Placement.gapX, 86)
         XCTAssertEqual(Placement.gapY, 40)
         XCTAssertEqual(TermPlacement.cascadeDX, 43)
@@ -189,21 +202,21 @@ final class PlacementTests: XCTestCase {
     /// The neighbour starts 4 pt past the first slot's right edge, so only the 8 pt
     /// inset makes it collide: with no inset, or one that shrinks, the slot is free.
     func testACardJustPastTheSlotsRightEdgeStillCollidesThroughTheInset() {
-        let first = Placement.firstFreeSlot(owner: owner, existing: [])
-        let neighbour = CGRect(x: first.maxX + 4, y: first.minY, width: 100, height: Placement.docSize.height)
-        XCTAssertEqual(Placement.firstFreeSlot(owner: owner, existing: [neighbour]), doc(80, 450))
+        let first = slot(around: owner, existing: [])
+        let neighbour = CGRect(x: first.maxX + 4, y: first.minY, width: 100, height: size.height)
+        XCTAssertEqual(slot(around: owner, existing: [neighbour]), doc(80, 450))
     }
 
     func testACardJustBelowTheSlotStillCollidesThroughTheInset() {
-        let first = Placement.firstFreeSlot(owner: owner, existing: [])
-        let below = CGRect(x: first.minX, y: first.maxY + 4, width: Placement.docSize.width, height: 20)
-        XCTAssertEqual(Placement.firstFreeSlot(owner: owner, existing: [below]), doc(80, 450))
+        let first = slot(around: owner, existing: [])
+        let below = CGRect(x: first.minX, y: first.maxY + 4, width: size.width, height: 20)
+        XCTAssertEqual(slot(around: owner, existing: [below]), doc(80, 450))
     }
 
     func testACardMoreThanTheInsetAwayDoesNotCollide() {
-        let first = Placement.firstFreeSlot(owner: owner, existing: [])
-        let clear = CGRect(x: first.maxX + 9, y: first.minY, width: 20, height: Placement.docSize.height)
-        XCTAssertEqual(Placement.firstFreeSlot(owner: owner, existing: [clear]), first)
+        let first = slot(around: owner, existing: [])
+        let clear = CGRect(x: first.maxX + 9, y: first.minY, width: 20, height: size.height)
+        XCTAssertEqual(slot(around: owner, existing: [clear]), first)
     }
 
     /// Every ring before the last blocked: the slot is the first of the last
@@ -211,11 +224,10 @@ final class PlacementTests: XCTestCase {
     func testTheScanReachesTheLastRing() {
         let inner = CGFloat(Placement.ringCount - 1)
         let blocked = owner.insetBy(
-            dx: -inner * (Placement.docSize.width + Placement.gapX),
-            dy: -inner * (Placement.docSize.height + Placement.gapY)
+            dx: -inner * (size.width + Placement.gapX), dy: -inner * (size.height + Placement.gapY)
         )
         XCTAssertEqual(
-            Placement.firstFreeSlot(owner: owner, existing: [blocked]),
+            slot(around: owner, existing: [blocked]),
             doc(blocked.maxX + Placement.gapX, blocked.minY)
         )
     }

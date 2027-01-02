@@ -1211,6 +1211,13 @@ A card (`CardView`) is a 30-high header over a body inside a 1-wide border
 (`CardBox`), identified as a terminal by `term_id` or a doc by path (`CardID`),
 and placed by a world-space `CardFrame {x, y, w, h, z}`.
 
+- **A new card's size.** A new doc is 840×640. A new terminal, from `⌘T` or
+  `tarmac term new`, takes the size of the terminal it is placed beside, so a
+  size the user chose carries on (`TermPlacement.newTerminalFrame`). With no
+  terminal to take it from, as for a board's first one, it is 960×640
+  (`Placement.termFrame`, `Placement.docSize`). A card with a saved frame
+  keeps it. A new card takes the first slot that overlaps no card
+  (`Placement.firstFreeSlot`).
 - **Selection.** One card per board can be selected: it wears the teal border
   and its body takes the wheel. A press on a card selects and raises it —
   except on a header control or a doc's link, which act by themselves
@@ -1459,13 +1466,14 @@ handlers they post to. No cookies, cache or storage outlive the app.
   entry of the current section (the last heading above a reading line 24px
   below the view's top, or the last one at the doc's end) is marked in the
   agent colour, and a click on an entry scrolls its heading to 8px below the
-  top. The mode is `DocSidebar`'s: a card of 632 or wider docks it (160–420,
-  standard 240) and the text re-wraps beside it; a narrower card shows a 30px
-  strip with `{}`, `≡` and a tick per `#`/`##` heading, whose icon slides the
-  panel over the text, with no re-wrap, until a press on the text or the icon
-  again. A drag of the grip on its inner edge resizes it live, below 160
-  collapses it, and a double-click sets 240; a doc with no fields and no
-  heading has none, which the page alone decides from what it rendered.
+  top. The mode is `DocSidebar`'s: a card of 632 or wider, as a new one is,
+  docks it (160–420, standard 240) and the text re-wraps beside it; a
+  narrower card shows a 30px strip with `{}`, `≡` and a tick per `#`/`##`
+  heading, whose icon slides the panel over the text, with no re-wrap, until
+  a press on the text or the icon again. A drag of the grip on its inner
+  edge resizes it live, below 160 collapses it, and a double-click sets 240;
+  a doc with no fields and no heading has none, which the page alone decides
+  from what it rendered.
   `CardView` holds the card's choice (`DocSidebar.Stored`: a width and open),
   and the doc tile keeps it as `sidebar_w`/`sidebar_open` (spec 2611.0024): a
   restore seeds the card through `DocSidebar.restored`, which drops a width

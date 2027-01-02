@@ -8,7 +8,7 @@ final class BoardRestoreTests: XCTestCase {
     private typealias Term = BoardRestore.Term
     private typealias Doc = BoardRestore.Doc
 
-    private let boot = CGRect(x: 80, y: 80, width: 470, height: 330)
+    private let boot = CGRect(x: 80, y: 80, width: 960, height: 640)
     /// The frame `termTile` gives.
     private let tileFrame = CGRect(x: 10, y: 20, width: 500, height: 300)
 
@@ -145,8 +145,8 @@ final class BoardRestoreTests: XCTestCase {
             restored.terms.map(\.frame),
             [
                 CGRect(x: 10, y: 20, width: 500, height: 300),
-                CGRect(x: 123, y: 120, width: 470, height: 330),
-                CGRect(x: 166, y: 160, width: 470, height: 330),
+                CGRect(x: 123, y: 120, width: 960, height: 640),
+                CGRect(x: 166, y: 160, width: 960, height: 640),
             ]
         )
         XCTAssertEqual(restored.terms.map(\.z), [3, 0, 0])
@@ -189,9 +189,9 @@ final class BoardRestoreTests: XCTestCase {
         XCTAssertEqual(
             restored.docs.map(\.frame),
             [
-                CGRect(x: 636, y: 80, width: 392, height: 310),
-                CGRect(x: 1114, y: 80, width: 392, height: 310),
-                CGRect(x: 636, y: 430, width: 392, height: 310),
+                CGRect(x: 1126, y: 80, width: 840, height: 640),
+                CGRect(x: 2052, y: 80, width: 840, height: 640),
+                CGRect(x: 1126, y: 760, width: 840, height: 640),
             ]
         )
         XCTAssertEqual(restored.docs.map(\.z), [0, 0, 0])
@@ -204,7 +204,7 @@ final class BoardRestoreTests: XCTestCase {
             [bare("/gone.md"), docTile("/placed.md"), bare("/a.md")],
             docs: [registered("/placed.md"), registered("/a.md")]
         )
-        XCTAssertEqual(restored.docs.last?.frame, CGRect(x: 636, y: 80, width: 392, height: 310))
+        XCTAssertEqual(restored.docs.last?.frame, CGRect(x: 1126, y: 80, width: 840, height: 640))
     }
 
     // MARK: - provenance

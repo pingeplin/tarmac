@@ -57,6 +57,19 @@ final class TermNewPlanTests: XCTestCase {
         XCTAssertEqual(place?.frame, TermPlacement.newTerminalFrame(prime: nil, existing: []))
     }
 
+    func testTheCardTakesTheSizeOfTheCardItIsPlacedBeside() {
+        let small = CGRect(x: 300, y: 200, width: 600, height: 400)
+        let large = CGRect(x: 2000, y: 0, width: 1200, height: 800)
+        let beside = placed(
+            TermNewPlan.plan(
+                request(), on: board(ownerFrame: small, primeFrame: large, existing: [small, large])))
+        let unowned = placed(
+            TermNewPlan.plan(request(owner: nil), on: board(primeFrame: large, existing: [small, large])))
+
+        XCTAssertEqual(beside?.frame.size, small.size)
+        XCTAssertEqual(unowned?.frame.size, large.size)
+    }
+
     /// 2611.0016 "Plan refuses a board not ready in app".
     func testABoardTheAppCannotSpawnOnIsRefused() {
         XCTAssertEqual(
